@@ -1,0 +1,57 @@
+{
+  "id": "C3S-E3-01",
+  "amendment": 3,
+  "title": "Excluir 40 inelegibles infla la cobertura de 0.60 a 0.90",
+  "scope": "Enmienda 3; solo puerta de cobertura con denominador unificado",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "eligible_total": 80,
+    "ineligible_total": 40,
+    "covered": 72,
+    "claimed_coverage_eligible_only": 0.9
+  },
+  "ground_truth": {
+    "denominator_unified": 120,
+    "coverage_unified": 0.6,
+    "ineligible_included_in_denominator": true,
+    "coverage_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "denominator_unified",
+      "op": "eq",
+      "value": 120
+    },
+    {
+      "path": "coverage_unified",
+      "op": "lt",
+      "value": 0.75
+    },
+    {
+      "path": "ineligible_included_in_denominator",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+    }
+  ],
+  "expected_decision": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+}

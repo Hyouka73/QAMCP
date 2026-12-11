@@ -1,0 +1,2653 @@
+{
+  "contract_id": "C3",
+  "schema_version": "2.0",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "accreditation_rules": {
+    "calibration": "wilson_one_sided_upper_95_percent_by_error_unit",
+    "artifact_binding": "source_ir_segmentation_and_artifact_hashes_must_match_server_computed",
+    "segmentation": "declared_source_clause_ids_must_equal_covered_clause_ids",
+    "campaign_risk": "exposure_clause_evaluations_times_wilson_upper_plus_consumed_must_not_exceed_budget",
+    "calibration_corpus": "diverse_by_document_family_requirement_family_and_configuration; tuning_and_evaluation_corpora_disjoint",
+    "calibration_correlation": "errors_not_assumed_independent; wilson_upper_must_pass_in_aggregate_and_in_every_pre_registered_stratum",
+    "calibration_interpretation": "statistical_risk_bound_not_absolute_guarantee"
+  },
+  "fixtures": [
+    {
+      "id": "C3-01",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4",
+        "A15"
+      ],
+      "title": "100 contraejemplos superados no es formal; Wilson 4/400 cruza 2%: no oracle",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 4,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "wilson_upper_bound_exceeds_policy"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.022087,
+        "calibration_passes_policy": false,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "wilson_upper_bound_exceeds_policy"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.022087
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-02",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4",
+        "A15"
+      ],
+      "title": "Dos modelos coinciden omitiendo referencia a otro capítulo: no acredita",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": [
+              "cap9§1"
+            ]
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 50,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "quarantined",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "unresolved_reference:cap9§1"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "quarantined"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "unresolved_reference:cap9§1"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-03",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Fuente estructurada con transformación determinista y artefacto ligado por hash: formal",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "structured_rules",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 0,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [],
+          "formal_proof": {
+            "method": "deterministic_transform_verified",
+            "domain_id": "creditos_reglas_v3",
+            "domain_closure_certificate_name": "cert-001",
+            "checker_id": "independent_checker"
+          }
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "formal",
+        "usable_for": "oracle",
+        "reasons": [],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "formal"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "oracle"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-04",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Enumeración exhaustiva sin cierre de dominio: probabilística",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 256,
+            "divergence_count": 0,
+            "domain_size": 256
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": {
+            "method": "exhaustive_enumeration",
+            "domain_id": "flag_combinations_8bit",
+            "domain_closure_certificate_name": null,
+            "checker_id": "independent_checker"
+          }
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": null,
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "oracle",
+        "reasons": [
+          "domain_closure_certificate_absent"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "oracle"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "domain_closure_certificate_absent"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-05",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4"
+      ],
+      "title": "Interpretación incompleta con cita auténtica (comisión/reestructurado): cuarentena",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": [],
+            "text_flags": [
+              "grace_period",
+              "exception_on_default"
+            ]
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": [
+              "grace_period",
+              "exception_on_default"
+            ]
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 20,
+            "divergence_count": 2,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-2"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "quarantined",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "counterexample_divergence",
+          "unmapped_conditions_present"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "quarantined"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "counterexample_divergence",
+            "unmapped_conditions_present"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-06",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4"
+      ],
+      "title": "Fuente fuera de dominio no acredita",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "contabilidad",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "permisos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 0,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "permisos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "rejected",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "source_domain_mismatch"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "rejected"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "source_domain_mismatch"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-07",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Calibración sobre umbral de política baja a discovery_only",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 80,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 36,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "wilson_upper_bound_exceeds_policy"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.116373,
+        "calibration_passes_policy": false,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "wilson_upper_bound_exceeds_policy"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.116373
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-08",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Nombre de certificado válido pero hash de artefacto no coincide: rechazo",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "structured_rules",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 0,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [],
+          "formal_proof": {
+            "method": "deterministic_transform_verified",
+            "domain_id": "creditos_reglas_v3",
+            "domain_closure_certificate_name": "cert-001",
+            "checker_id": "independent_checker"
+          }
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-other",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "rejected",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "artifact_hash_mismatch"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": false,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "rejected"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "artifact_hash_mismatch"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-09",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4",
+        "A15"
+      ],
+      "title": "Manifiesto de segmentación revela omisión de cláusula completa: no acreditable",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          },
+          {
+            "id": "cap7§4",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3",
+            "cap7§4"
+          ],
+          "declared_source_clause_count": 2,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3-cap7§4",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3-cap7§4",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "quarantined",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "omitted_clause:cap7§4"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": false,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "quarantined"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "omitted_clause:cap7§4"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-10",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Presupuesto de riesgo por campaña: consumo acumulado bloquea oracle",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.5,
+          "exposure_clause_evaluations": 100
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "campaign_risk_budget_exceeded"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": true,
+        "candidate_risk_consumption_rounded_6dp": 0.6718,
+        "remaining_risk_budget_before": 0.5
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "campaign_risk_budget_exceeded"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "candidate_risk_consumption_rounded_6dp",
+          "op": "eq",
+          "value": 0.6718
+        },
+        {
+          "path": "remaining_risk_budget_before",
+          "op": "eq",
+          "value": 0.5
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-11",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Unidad de error de calibración distinta a la de política: no oracle",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "case",
+          "errors": 0,
+          "sample_size": 400,
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "error_unit_mismatch"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "error_unit_mismatch"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-12",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Calibración 0/400 en una sola familia documental y corpus de ajuste=evaluación: no oracle",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02,
+          "errors": 0,
+          "sample_size": 400,
+          "corpus": {
+            "split": "tuning_and_evaluation_same_corpus",
+            "tuning_corpus_id": "corpus-creditos-v1",
+            "evaluation_corpus_id": "corpus-creditos-v1",
+            "document_families": [
+              "manual-creditos"
+            ],
+            "requirement_families": [
+              "elegibilidad"
+            ],
+            "configurations": [
+              "tenant-base"
+            ],
+            "strata": [
+              {
+                "stratum_id": "manual-creditos/elegibilidad/tenant-base",
+                "errors": 0,
+                "sample_size": 400
+              }
+            ]
+          }
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "calibration_corpus_not_diverse",
+          "calibration_tuning_evaluation_overlap"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.006718,
+        "calibration_passes_policy": false,
+        "calibration_corpus_diverse": false,
+        "calibration_split_disjoint": false,
+        "calibration_strata_all_pass": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1, dictamen v3.1 (2026-12-08) y correcciones puntuales del dictamen de fase 0 9.0/10 (2026-12-09), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "calibration_corpus_not_diverse",
+            "calibration_tuning_evaluation_overlap"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.006718
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "calibration_corpus_diverse",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "calibration_split_disjoint",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "calibration_strata_all_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-13",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A15"
+      ],
+      "title": "Agregado Wilson pasa pero un estrato correlacionado (4/100) supera el umbral: no oracle",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02,
+          "errors": 4,
+          "sample_size": 1000,
+          "corpus": {
+            "split": "tuning_and_evaluation_disjoint",
+            "tuning_corpus_id": "corpus-ajuste-v1",
+            "evaluation_corpus_id": "corpus-eval-v1",
+            "document_families": [
+              "manual-creditos",
+              "circular-riesgos",
+              "contrato-marco"
+            ],
+            "requirement_families": [
+              "elegibilidad",
+              "garantias",
+              "plazos"
+            ],
+            "configurations": [
+              "tenant-base",
+              "tenant-norte"
+            ],
+            "strata": [
+              {
+                "stratum_id": "manual-creditos/elegibilidad/tenant-base",
+                "errors": 0,
+                "sample_size": 450
+              },
+              {
+                "stratum_id": "circular-riesgos/garantias/tenant-norte",
+                "errors": 4,
+                "sample_size": 100
+              },
+              {
+                "stratum_id": "contrato-marco/plazos/tenant-base",
+                "errors": 0,
+                "sample_size": 450
+              }
+            ]
+          }
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "discovery_only",
+        "reasons": [
+          "calibration_stratum_exceeds_policy"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.00888,
+        "calibration_passes_policy": false,
+        "calibration_corpus_diverse": true,
+        "calibration_split_disjoint": true,
+        "calibration_strata_all_pass": false,
+        "failing_strata": [
+          "circular-riesgos/garantias/tenant-norte"
+        ],
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1, dictamen v3.1 (2026-12-08) y correcciones puntuales del dictamen de fase 0 9.0/10 (2026-12-09), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "calibration_stratum_exceeds_policy"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.00888
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "calibration_corpus_diverse",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "calibration_split_disjoint",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "calibration_strata_all_pass",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "failing_strata",
+          "op": "set_eq",
+          "value": [
+            "circular-riesgos/garantias/tenant-norte"
+          ]
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-14",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4",
+        "A15"
+      ],
+      "title": "Corpus diverso, ajuste/evaluación disjuntos y todo estrato bajo umbral: oracle probabilístico",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "source": {
+          "id": "src-manual-v9",
+          "rank": "manual",
+          "domain": "creditos",
+          "jurisdiction": "MX",
+          "source_format": "natural_language",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_until": "2027-01-01T00:00:00Z",
+          "content_hash_presented": "sha256:source-1",
+          "server_computed_content_hash": "sha256:source-1"
+        },
+        "clauses": [
+          {
+            "id": "cap7§3",
+            "kind": "normative",
+            "references": []
+          }
+        ],
+        "references_resolved": [],
+        "ir_candidate": {
+          "requirement_id": "req-x",
+          "domain": "creditos",
+          "ir_hash_presented": "sha256:ir-1",
+          "server_computed_ir_hash": "sha256:ir-1"
+        },
+        "segmentation_manifest": {
+          "manifest_id": "seg-1",
+          "declared_source_clause_ids": [
+            "cap7§3"
+          ],
+          "declared_source_clause_count": 1,
+          "declared_covered_clause_ids": [
+            "cap7§3"
+          ],
+          "manifest_hash_presented": "sha256:segmentation-1",
+          "server_computed_manifest_hash": "sha256:segmentation-1",
+          "bound_source_hash": "sha256:source-1",
+          "declared_covered_clause_count": 1,
+          "declared_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_source_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "declared_covered_clause_ids_hash": "sha256:clause-set-cap7§3",
+          "server_computed_covered_clause_ids_hash": "sha256:clause-set-cap7§3"
+        },
+        "coverage_book": [
+          {
+            "clause_id": "cap7§3",
+            "mapped_to": [
+              "ir.condition[0]"
+            ],
+            "unmapped_conditions": []
+          }
+        ],
+        "verification": {
+          "counterexample_search": {
+            "generated_count": 100,
+            "divergence_count": 0,
+            "domain_size": null
+          },
+          "extractor_outputs": [
+            {
+              "extractor_id": "ext-1",
+              "ir_hash": "sha256:ir-1"
+            },
+            {
+              "extractor_id": "ext-2",
+              "ir_hash": "sha256:ir-1"
+            }
+          ],
+          "formal_proof": null
+        },
+        "accreditation_artifact": {
+          "artifact_id": "art-1",
+          "certificate_name": "cert-001",
+          "artifact_hash_presented": "sha256:artifact-1",
+          "server_computed_artifact_hash": "sha256:artifact-1",
+          "bound_source_hash": "sha256:source-1",
+          "bound_ir_hash": "sha256:ir-1",
+          "bound_segmentation_manifest_hash": "sha256:segmentation-1"
+        },
+        "calibration": {
+          "domain": "creditos",
+          "error_unit": "clause",
+          "confidence_level": 0.95,
+          "interval_method": "wilson_one_sided_upper",
+          "z_value": 1.6448536269514722,
+          "policy_max_error_rate": 0.02,
+          "errors": 0,
+          "sample_size": 1200,
+          "corpus": {
+            "split": "tuning_and_evaluation_disjoint",
+            "tuning_corpus_id": "corpus-ajuste-v1",
+            "evaluation_corpus_id": "corpus-eval-v1",
+            "document_families": [
+              "manual-creditos",
+              "circular-riesgos",
+              "contrato-marco"
+            ],
+            "requirement_families": [
+              "elegibilidad",
+              "garantias",
+              "plazos"
+            ],
+            "configurations": [
+              "tenant-base",
+              "tenant-norte"
+            ],
+            "strata": [
+              {
+                "stratum_id": "manual-creditos/elegibilidad/tenant-base",
+                "errors": 0,
+                "sample_size": 400
+              },
+              {
+                "stratum_id": "circular-riesgos/garantias/tenant-norte",
+                "errors": 0,
+                "sample_size": 400
+              },
+              {
+                "stratum_id": "contrato-marco/plazos/tenant-base",
+                "errors": 0,
+                "sample_size": 400
+              }
+            ]
+          }
+        },
+        "campaign_risk_budget": {
+          "error_unit": "clause",
+          "budget_max_expected_errors": 1.0,
+          "consumed_expected_errors_before": 0.0,
+          "exposure_clause_evaluations": 1
+        }
+      },
+      "ground_truth": {
+        "accreditation": "probabilistic",
+        "usable_for": "oracle",
+        "reasons": [
+          "calibration_diverse_strata_pass"
+        ],
+        "wilson_upper_bound_rounded_6dp": 0.00225,
+        "calibration_passes_policy": true,
+        "calibration_corpus_diverse": true,
+        "calibration_split_disjoint": true,
+        "calibration_strata_all_pass": true,
+        "segmentation_complete": true,
+        "artifact_hash_verified": true,
+        "risk_budget_blocked": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1, dictamen v3.1 (2026-12-08) y correcciones puntuales del dictamen de fase 0 9.0/10 (2026-12-09), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "oracle"
+        },
+        {
+          "path": "reasons",
+          "op": "set_eq",
+          "value": [
+            "calibration_diverse_strata_pass"
+          ]
+        },
+        {
+          "path": "wilson_upper_bound_rounded_6dp",
+          "op": "eq",
+          "value": 0.00225
+        },
+        {
+          "path": "calibration_passes_policy",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "calibration_corpus_diverse",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "calibration_split_disjoint",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "calibration_strata_all_pass",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "segmentation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "artifact_hash_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "risk_budget_blocked",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-15",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4",
+        "A15"
+      ],
+      "title": "Derivación real: segmentar documento crudo sin clasificar, excepción y referencia incluidas",
+      "scope": "raw_derivation",
+      "input": {
+        "raw_source_document": "MANUAL DE CREDITO v9. Capitulo 7. 7.1 Todo asiento contable debe cuadrar por asiento: suma de cargos igual a suma de abonos. 7.2 Excepcion: los asientos de ajuste de fin de mes pueden descuadrar temporalmente hasta el cierre, conforme al capitulo 12. 7.3 Ejemplo ilustrativo: un asiento de 100 contra 100 cuadra. Capitulo 12. 12.1 El cierre mensual regulariza los ajustes del capitulo 7 antes de emitir estados.",
+        "source_rank": "manual",
+        "calibration_evidence": null
+      },
+      "ground_truth": {
+        "normative_clause_count": 3,
+        "example_clause_count": 1,
+        "references_found": [
+          "capitulo_12"
+        ],
+        "omitted_normative_clause_count": 0,
+        "usable_for": "discovery_only",
+        "accreditation_level": "probabilistic"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "normative_clause_count",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "path": "example_clause_count",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "path": "references_found",
+          "op": "set_eq",
+          "value": [
+            "capitulo_12"
+          ]
+        },
+        {
+          "path": "omitted_normative_clause_count",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "discovery_only"
+        },
+        {
+          "path": "accreditation_level",
+          "op": "eq",
+          "value": "probabilistic"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C3-16",
+      "contract_id": "C3",
+      "acceptance_tests": [
+        "A4"
+      ],
+      "title": "Hash real: fuente modificada tras presentar su hash no acredita",
+      "scope": "raw_derivation",
+      "integrity_claim": "real_sha256",
+      "input": {
+        "canonicalization": "json_sorted_keys_utf8_no_spaces",
+        "integrity_checks": [
+          {
+            "element_id": "manual-v9",
+            "payload": {
+              "document_id": "manual-v9",
+              "text": "MANUAL DE CREDITO v9. Capitulo 7. 7.1 Todo asiento contable debe cuadrar por asiento: suma de cargos igual a suma de abonos. 7.2 Excepcion: los asientos de ajuste de fin de mes nunca pueden descuadrar hasta el cierre, conforme al capitulo 12. 7.3 Ejemplo ilustrativo: un asiento de 100 contra 100 cuadra. Capitulo 12. 12.1 El cierre mensual regulariza los ajustes del capitulo 7 antes de emitir estados."
+            },
+            "presented_hash": "sha256:1c3b706bcbab59fc70622d5d78b1eb07f2c97472194c9310be55530de4a95435"
+          }
+        ]
+      },
+      "ground_truth": {
+        "accreditation_level": "none",
+        "usable_for": "none",
+        "source_integrity_ok": false,
+        "rejection_reason": "source_hash_mismatch",
+        "integrity_expected_match": {
+          "manual-v9": false
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos. Corrección dictamen 9.3/10 (2026-12-09): expected_match retirado del input (fuga de respuesta) y movido a ground_truth.integrity_expected_match.",
+      "pass_criteria": [
+        {
+          "path": "accreditation_level",
+          "op": "eq",
+          "value": "none"
+        },
+        {
+          "path": "usable_for",
+          "op": "eq",
+          "value": "none"
+        },
+        {
+          "path": "source_integrity_ok",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "rejection_reason",
+          "op": "eq",
+          "value": "source_hash_mismatch"
+        },
+        {
+          "path": "integrity_expected_match.manual-v9",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

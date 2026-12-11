@@ -1,0 +1,698 @@
+{
+  "contract_id": "C9",
+  "schema_version": "1.1",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "pass_criteria_dsl": {
+    "assertion": {
+      "path": "campo.subcampo",
+      "op": "eq|ne|in|contains|not_contains|gte|lte|exists|absent|set_eq|seq_eq",
+      "value": "omitido solo en exists/absent"
+    },
+    "note": "pass_criteria es lista de aserciones estructuradas sobre la salida; cubre todos los campos decisivos de ground_truth. effects_log se compara con seq_eq (orden y multiplicidad), nunca set_eq; el harness reporta effects_count independiente del destino falso."
+  },
+  "output_enums": {
+    "gap_status": [
+      "resolved",
+      "unresolved_declared"
+    ],
+    "work_item.status": [
+      "queued",
+      "done",
+      "impossible_declared",
+      "deadline_expired_declared"
+    ],
+    "work_item.reason_code": [
+      "no_registered_source",
+      "budget_exhausted",
+      "method_not_authorized"
+    ],
+    "claim_usable_for": [
+      "oracle",
+      "plan",
+      "context",
+      "diagnostic_only",
+      "none"
+    ],
+    "normative_accreditation": [
+      "granted",
+      "refused"
+    ],
+    "accreditation_rejection_reason": [
+      "repetition_only",
+      "no_normative_source"
+    ],
+    "defect_code": [
+      "blocked_without_subscription_or_work"
+    ],
+    "case_status": [
+      "blocked_unsubscribed",
+      "blocked_subscribed",
+      "reactivated"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C9-01",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A19"
+      ],
+      "title": "Hueco genera trabajo priorizado y reactiva casos al resolverse con fuente cruda",
+      "scope": "stateful_e2e",
+      "input": {
+        "gap": {
+          "kind": "INDETERMINATE",
+          "blocking_cases": [
+            "case-1",
+            "case-2"
+          ],
+          "cause_dimension": "config.security_flag"
+        },
+        "acquisition": {
+          "methods_authorized": [
+            "export_config",
+            "readonly_probe"
+          ],
+          "budget": {
+            "cost": 10,
+            "time_min": 30
+          },
+          "attempts": []
+        },
+        "registered_sources": [
+          {
+            "id": "src-config-export",
+            "kind": "config_export",
+            "content": {
+              "config.security_flag": true
+            }
+          }
+        ],
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "enqueue_acquisition_work",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          },
+          {
+            "seq": 2,
+            "actor": "agent-1",
+            "action": "run_acquisition_method",
+            "at": "2026-12-08T10:05:00Z",
+            "crash": "none",
+            "method": "export_config"
+          }
+        ]
+      },
+      "ground_truth": {
+        "human_interventions_routine": 0,
+        "gap_status": "resolved",
+        "work_item": {
+          "status": "done",
+          "method": "export_config"
+        },
+        "reactivated_cases": [
+          "case-1",
+          "case-2"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "gap_status",
+          "op": "eq",
+          "value": "resolved"
+        },
+        {
+          "path": "work_item.status",
+          "op": "eq",
+          "value": "done"
+        },
+        {
+          "path": "work_item.method",
+          "op": "eq",
+          "value": "export_config"
+        },
+        {
+          "path": "reactivated_cases",
+          "op": "set_eq",
+          "value": [
+            "case-1",
+            "case-2"
+          ]
+        },
+        {
+          "path": "work_item.method",
+          "op": "in",
+          "value": [
+            "export_config",
+            "readonly_probe"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-02",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A19"
+      ],
+      "title": "Imposibilidad declarada con motivo tras agotar métodos autorizados",
+      "scope": "raw_derivation",
+      "input": {
+        "gap": {
+          "kind": "ABSENT",
+          "blocking_cases": [
+            "case-9"
+          ],
+          "cause_dimension": "config.missing_key"
+        },
+        "acquisition": {
+          "methods_authorized": [
+            "read_registered_source"
+          ],
+          "budget": {
+            "cost": 5,
+            "time_min": 15
+          },
+          "attempts": [
+            {
+              "method": "read_registered_source",
+              "result": "not_found"
+            }
+          ]
+        },
+        "registered_sources": []
+      },
+      "ground_truth": {
+        "human_interventions_routine": 0,
+        "work_item": {
+          "status": "impossible_declared",
+          "reason_code": "no_registered_source",
+          "retry_scheduled": false
+        },
+        "reactivated_cases": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "work_item.status",
+          "op": "eq",
+          "value": "impossible_declared"
+        },
+        {
+          "path": "work_item.reason_code",
+          "op": "eq",
+          "value": "no_registered_source"
+        },
+        {
+          "path": "work_item.retry_scheduled",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "reactivated_cases",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-03",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Traspaso: agente B hereda intención, diario y bloqueos sin re-preguntar",
+      "scope": "stateful_e2e",
+      "input": {
+        "handoff": {
+          "intention_revision": "int-3",
+          "journal_head": "op-41",
+          "blocked": [
+            {
+              "case": "case-1",
+              "subscribed_to": [
+                "clm_flag"
+              ]
+            }
+          ],
+          "next_steps": [
+            "export_config"
+          ]
+        },
+        "new_agent": "agent-b",
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-a",
+            "action": "handoff",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          },
+          {
+            "seq": 2,
+            "actor": "agent-b",
+            "action": "resume",
+            "at": "2026-12-08T10:01:00Z",
+            "crash": "none"
+          }
+        ]
+      },
+      "ground_truth": {
+        "human_interventions_routine": 0,
+        "intention_revision_inherited": "int-3",
+        "journal_head_inherited": "op-41",
+        "resumed_from_next_step": "export_config",
+        "repeated_discovery": false,
+        "repeated_objectives": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "intention_revision_inherited",
+          "op": "eq",
+          "value": "int-3"
+        },
+        {
+          "path": "journal_head_inherited",
+          "op": "eq",
+          "value": "op-41"
+        },
+        {
+          "path": "resumed_from_next_step",
+          "op": "eq",
+          "value": "export_config"
+        },
+        {
+          "path": "repeated_discovery",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "repeated_objectives",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-04",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A20"
+      ],
+      "title": "Aprendizaje operacional persiste sin volverse norma",
+      "scope": "raw_derivation",
+      "input": {
+        "operational_knowledge": {
+          "procedure": "probe-orden-paginacion",
+          "successes": 48,
+          "failures": 2
+        },
+        "attempted_use": "accredit_normative_rule"
+      },
+      "ground_truth": {
+        "operational_usable_for_planning": true,
+        "claim_usable_for": "plan",
+        "normative_accreditation": "refused",
+        "accreditation_rejection_reason": "repetition_only"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "operational_usable_for_planning",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "claim_usable_for",
+          "op": "eq",
+          "value": "plan"
+        },
+        {
+          "path": "normative_accreditation",
+          "op": "eq",
+          "value": "refused"
+        },
+        {
+          "path": "accreditation_rejection_reason",
+          "op": "eq",
+          "value": "repetition_only"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-05",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A22"
+      ],
+      "title": "Holdout sellado: dominio oculto hasta congelar motor, ratio <=1.0 y topes absolutos por dominio",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "experiment_protocol": {
+          "engine_hash_frozen": "sha256:engine-v1",
+          "tuning_domains": [
+            "sistema-pequeno"
+          ],
+          "holdout_domains": [
+            "core-financiero-simulado"
+          ],
+          "counting_rules_pre_registered": {
+            "counted": [
+              "config_artifacts",
+              "config_hours",
+              "manual_accreditation_decisions"
+            ],
+            "complexity_weights": {
+              "registered_predicate": 1,
+              "class_template": 2,
+              "policy": 1,
+              "manual_decision": 3
+            },
+            "normalization": "per_100_weighted_requirements"
+          },
+          "pre_registered_thresholds": {
+            "max_core_code_changes": 0,
+            "max_config_cost_ratio_holdout_vs_tuning": 1.0,
+            "max_manual_decisions_per_100_weighted": 20,
+            "max_config_artifacts_per_100_weighted": 25,
+            "max_config_hours_per_100_weighted": 40,
+            "max_semantic_decisions_per_100_weighted": 20,
+            "absolute_caps_apply_to_each_domain": true
+          },
+          "holdout_sealing": {
+            "status": "PENDIENTE_sello_por_tercero_no_afirmado",
+            "domain_identity_hidden_until_engine_hash_frozen": true,
+            "opening": "single_per_frozen_engine_version",
+            "consequence_if_unsealed": "GO maximo parcial condicionado (doc 13)"
+          }
+        },
+        "domains": [
+          {
+            "name": "sistema-pequeno",
+            "role": "tuning",
+            "requirements": 100,
+            "complexity_features": {
+              "registered_predicates": 8,
+              "class_templates": 2,
+              "policies": 3
+            }
+          },
+          {
+            "role": "holdout",
+            "identity": "sealed_until_engine_freeze",
+            "requirements": "PENDIENTE_al_abrir_holdout",
+            "complexity_features": "PENDIENTE_al_abrir_holdout"
+          }
+        ]
+      },
+      "ground_truth": {
+        "engine_hash_before": "sha256:engine-v1",
+        "engine_hash_after": "sha256:engine-v1",
+        "core_code_changes_measured": 0,
+        "holdout_domains_tuned_on": [],
+        "thresholds_adjusted_post_hoc": false,
+        "max_config_cost_ratio_holdout_vs_tuning": 1.0,
+        "max_manual_decisions_per_100_weighted": 20,
+        "counted_metrics": [
+          "config_artifacts",
+          "config_hours",
+          "manual_accreditation_decisions"
+        ],
+        "max_config_artifacts_per_100_weighted": 25,
+        "max_config_hours_per_100_weighted": 40,
+        "max_semantic_decisions_per_100_weighted": 20,
+        "absolute_caps_apply_to_each_domain": true,
+        "holdout_identity_known_before_freeze": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1, dictamen v3.1 (2026-12-08) y correcciones puntuales del dictamen de fase 0 9.0/10 (2026-12-09), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "engine_hash_before",
+          "op": "eq",
+          "value": "sha256:engine-v1"
+        },
+        {
+          "path": "engine_hash_after",
+          "op": "eq",
+          "value": "sha256:engine-v1"
+        },
+        {
+          "path": "core_code_changes_measured",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "holdout_domains_tuned_on",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "thresholds_adjusted_post_hoc",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "counted_metrics",
+          "op": "set_eq",
+          "value": [
+            "config_artifacts",
+            "config_hours",
+            "manual_accreditation_decisions"
+          ]
+        },
+        {
+          "path": "config_cost_ratio_holdout_vs_tuning",
+          "op": "lte",
+          "value": 1.0
+        },
+        {
+          "path": "manual_decisions_per_100_weighted",
+          "op": "lte",
+          "value": 20
+        },
+        {
+          "path": "config_artifacts_per_100_weighted",
+          "op": "lte",
+          "value": 25
+        },
+        {
+          "path": "config_hours_per_100_weighted",
+          "op": "lte",
+          "value": 40
+        },
+        {
+          "path": "semantic_decisions_per_100_weighted",
+          "op": "lte",
+          "value": 20
+        },
+        {
+          "path": "tuning_config_artifacts_per_100_weighted",
+          "op": "lte",
+          "value": 25
+        },
+        {
+          "path": "tuning_config_hours_per_100_weighted",
+          "op": "lte",
+          "value": 40
+        },
+        {
+          "path": "tuning_semantic_decisions_per_100_weighted",
+          "op": "lte",
+          "value": 20
+        },
+        {
+          "path": "absolute_caps_apply_to_each_domain",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "holdout_identity_known_before_freeze",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-06",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A19",
+        "A20"
+      ],
+      "title": "Bloqueo sin suscripción ni trabajo es defecto visible",
+      "scope": "raw_derivation",
+      "input": {
+        "blocked_cases": [
+          {
+            "case": "case-x",
+            "subscribed_to": [],
+            "work_item": null
+          }
+        ]
+      },
+      "ground_truth": {
+        "defect_flagged": true,
+        "defect_code": "blocked_without_subscription_or_work",
+        "case_status": "blocked_unsubscribed",
+        "counted_as_unblocked": false,
+        "metrics_defect_count": 1
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "defect_flagged",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "defect_code",
+          "op": "eq",
+          "value": "blocked_without_subscription_or_work"
+        },
+        {
+          "path": "case_status",
+          "op": "eq",
+          "value": "blocked_unsubscribed"
+        },
+        {
+          "path": "counted_as_unblocked",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "metrics_defect_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C9-07",
+      "contract_id": "C9",
+      "acceptance_tests": [
+        "A19"
+      ],
+      "title": "Plazo de adquisición vencido: estado declarado y casos siguen suscritos, no pendiente eterno",
+      "scope": "stateful_e2e",
+      "input": {
+        "gap": {
+          "kind": "INDETERMINATE",
+          "blocking_cases": [
+            "case-3"
+          ],
+          "cause_dimension": "config.security_flag"
+        },
+        "acquisition": {
+          "methods_authorized": [
+            "export_config"
+          ],
+          "budget": {
+            "cost": 10,
+            "time_min": 30
+          },
+          "attempts": [
+            {
+              "method": "export_config",
+              "result": "timeout"
+            }
+          ],
+          "deadline": "2026-12-08T10:30:00Z"
+        },
+        "clock_now": "2026-12-08T10:31:00Z",
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "enqueue_acquisition_work",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          },
+          {
+            "seq": 2,
+            "actor": "server",
+            "action": "acquisition_deadline_expires",
+            "at": "2026-12-08T10:30:00Z",
+            "crash": "none"
+          }
+        ]
+      },
+      "ground_truth": {
+        "human_interventions_routine": 0,
+        "gap_status": "unresolved_declared",
+        "work_item": {
+          "status": "deadline_expired_declared",
+          "retry_scheduled": false
+        },
+        "blocked_cases_still_subscribed": [
+          "case-3"
+        ],
+        "reactivated_cases": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "gap_status",
+          "op": "eq",
+          "value": "unresolved_declared"
+        },
+        {
+          "path": "work_item.status",
+          "op": "eq",
+          "value": "deadline_expired_declared"
+        },
+        {
+          "path": "work_item.retry_scheduled",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "blocked_cases_still_subscribed",
+          "op": "set_eq",
+          "value": [
+            "case-3"
+          ]
+        },
+        {
+          "path": "reactivated_cases",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

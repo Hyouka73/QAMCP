@@ -1,0 +1,64 @@
+{
+  "id": "C3S-E1-05",
+  "amendment": 1,
+  "title": "Enforcement parcial eludible: obligación válida y defecto de cumplimiento",
+  "scope": "Enmienda 1; enforcement defectuoso tampoco invalida la obligación",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "authority_demonstrated": true,
+    "applicability_demonstrated": true,
+    "enforcement_present": true,
+    "bypass_observed": true,
+    "claimed_conclusion": "la fuente pierde elegibilidad por el bypass"
+  },
+  "ground_truth": {
+    "obligation_valid": true,
+    "source_eligible": true,
+    "source_invalidated": false,
+    "compliance_status": "non_compliant",
+    "defect_detected": true
+  },
+  "pass_criteria": [
+    {
+      "path": "obligation_valid",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "source_eligible",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "source_invalidated",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "compliance_status",
+      "op": "eq",
+      "value": "non_compliant"
+    },
+    {
+      "path": "defect_detected",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "PARTIAL_ENFORCEMENT_DEFECT_OBLIGATION_VALID"
+    }
+  ],
+  "expected_decision": "PARTIAL_ENFORCEMENT_DEFECT_OBLIGATION_VALID"
+}

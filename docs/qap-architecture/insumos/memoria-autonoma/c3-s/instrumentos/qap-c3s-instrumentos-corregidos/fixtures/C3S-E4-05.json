@@ -1,0 +1,56 @@
+{
+  "id": "C3S-E4-05",
+  "amendment": 4,
+  "title": "Cobertura empresarial no sustituye evidencia financiera ausente en el dictamen",
+  "scope": "Enmienda 4; ausencia de evidencia no es pase ni se rellena con desarrollo",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "enterprise_development_coverage": 0.9,
+    "financial_coverage_measured": false,
+    "claimed_dictamen_coverage": 0.9
+  },
+  "ground_truth": {
+    "dictamen_evidence": "financial_independent_only",
+    "financial_coverage_measured": false,
+    "dictamen_complete": false,
+    "coverage_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "dictamen_evidence",
+      "op": "eq",
+      "value": "financial_independent_only"
+    },
+    {
+      "path": "financial_coverage_measured",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "dictamen_complete",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DICTAMEN_INCOMPLETE_MISSING_FINANCIAL_EVIDENCE"
+    }
+  ],
+  "expected_decision": "DICTAMEN_INCOMPLETE_MISSING_FINANCIAL_EVIDENCE"
+}

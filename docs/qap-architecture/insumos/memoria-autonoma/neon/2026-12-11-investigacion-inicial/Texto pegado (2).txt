@@ -1,0 +1,156 @@
+> **Nota sobre fuentes (punto 7):** Los cuatro documentos recientes mencionados (*memoria v3.1, fase 0, C3-S y auditoría de Claude*) siguen sin estar adjuntos en esta conversación, no figuran en Google Drive y el repositorio `Hyouka73/QAMCP` no registra commits nuevos desde el 28 de noviembre de 2026 (`develop` en `9624bf9c`, `main` en `fa6a5277`). La reevaluación de continuidad se basa en la línea base verificada (`develop`, contrato `C3`, hallazgos de `G0-01.a`), las nuevas precisiones del propietario y el análisis directo de los repositorios de UTCP y Google ARTEMIS.
+
+### Recomendación técnica central
+
+Las cinco precisiones del propietario son **arquitectónicamente coherentes** y refuerzan la visión original, con una condición de diseño no negociable: **QAP debe operar como un núcleo único con un solo servidor MCP hacia el HOST**, absorbiendo UTCP y la automatización móvil mediante **adaptadores internos opcionales detrás de puertos del motor**, y separando la distribución del núcleo (NPM) del repositorio de instalación e integración de entorno (dependencias nativas, skills, reglas por HOST y motores externos).
+
+Si UTCP, ARTEMIS o el aislamiento de SO (`C3-S`) se acoplan como prerequisitos del núcleo, el proyecto repetirá el bloqueo actual de `G0`. Si entran como capacidades progresivas sobre puertos ya definidos en el motor y sobre el SQLite único, QAP conserva intactas todas sus capacidades originales y gana cobertura real Web + API + Mobile + Documental sin multiplicar la complejidad visible para el HOST.
+
+## 1. UTCP y su integración con QAP
+
+**Qué es realmente UTCP (`universal-tool-calling-protocol`, MPL-2.0):** un estándar abierto que sustituye el modelo de "servidor proxy por herramienta" por un **manual declarativo versionado** (`manual_version`, `utcp_version`, `tool_call_template`) que indica al cliente cómo invocar directamente una capacidad sobre su protocolo nativo (`HTTP/OpenAPI`, `CLI`, `WebSocket`, `File`, `Text` o `MCP`). Su implementación oficial en TypeScript (`@utcp/sdk` más plugins `@utcp/http`, `@utcp/cli`, `@utcp/file`, `@utcp/text`, `@utcp/mcp`) aporta:
+
+* Conversión automática de especificaciones OpenAPI a manuales UTCP.
+* Aislamiento de variables por namespace de manual (`manual__name_VAR`) para evitar fugas entre proveedores.
+* Interfaces extensibles para almacenamiento (`ConcurrentToolRepository`), búsqueda (`ToolSearchStrategy`) y post-procesamiento de respuestas.
+* Un paquete complementario `@utcp/code-mode` que ejecuta cadenas de herramientas dentro de un sandbox TypeScript en un solo turno, reduciendo iteraciones y consumo de contexto.
+
+**Cómo debe integrarlo QAP (ciclo completo de contratos de invocación):**
+
+1. **Descubrimiento y generación:** QAP puede crear manuales UTCP desde tres orígenes: (a) endpoints `/utcp` u OpenAPI/Swagger existentes, (b) tráfico XHR/Fetch interceptado por `playwright-adapter` o por proxy/log móvil durante el discovery, y (c) comandos CLI/utilidades locales declaradas en el proyecto.
+2. **Validación:** validar el manual con esquema estricto (Zod/Ajv) y ejecutar una verificación técnica de invocabilidad en modo seguro (solo lectura o entorno QA autorizado) comprobando parámetros, autenticación y forma de la respuesta.
+3. **Versionado y almacenamiento:** persistir el manual en SQLite (no solo en memoria ni en archivos sueltos `.utcp_config.json`) con `manual_version`, `content_hash`, entorno destino, origen y estado de vigencia.
+4. **Reutilización:** usar el motor UTCP interno para ejecutar pruebas de API deterministas (0 tokens), preparar o limpiar estado (`DataPlan`) y construir **oráculos N2** que confirmen en backend un efecto iniciado desde Web o Mobile.
+
+**Frontera epistemológica crítica (UTCP ≠ requisito acreditado):**
+Un contrato UTCP describe únicamente **cómo invocar técnicamente una operación** (ruta, método, autenticación, tipos de entrada/salida). En el modelo epistemológico de QAP (`D-011`):
+
+* Un manual autodescubierto (desde tráfico capturado o incluso desde OpenAPI sin ratificar por negocio) pertenece al plano **Observado / Contrato técnico**, **nunca** al plano **Requisito funcional acreditado**.
+* Que una invocación UTCP responda `HTTP 200` y cumpla su JSON Schema valida **conformidad técnica de contrato**, jamás **veracidad funcional** (por ejemplo, que un cálculo de interés, un estatus de alerta regulatoria o un descuento sean correctos).
+* Las reglas de negocio acreditadas siguen exigiendo intención explícita del usuario, documentación normativa/PRD ingerida o confirmación humana sobre una hipótesis del agente.
+
+## 2. Google ARTEMIS: capacidades reales y límites
+
+**Arquitectura verificada (`google/artemis`, Apache-2.0, Python 3.12+ gestionado con `uv`):** framework autónomo para controlar dispositivos Android reales o emuladores mediante un agente LangGraph que combina:
+
+* **Percepción híbrida:** instala en el teléfono un **Artemis Accessibility Helper APK** (servicio de accesibilidad ligero para leer el árbol XML sin secuestrar UiAutomation, con fallback automático a `UIAutomator2`) complementado con OCR y visión multimodal (Gemini, Claude, GPT-4o, Qwen-VL) para interfaces Canvas, Compose o Flutter.
+* **Actuación y telemetría:** ADB para gestos/texto/shell, `scrcpy` y FFmpeg para proyección y grabación de pantalla, y recolección de `logcat` y trazas (`status.json` en `trace_store.py`).
+* **Dos perfiles de ejecución:**
+* **Flash (`--profile flash`):** bucle reactivo de un solo modelo (~3–5 s por paso), compresión de historial y `click_sequence` para controles transitorios; **no** tiene plan, **no** tiene red de seguridad pre-ejecución, **no** tiene Checker ni acceso a ADB shell.
+* **Pro (`--profile pro`):** grafo multi-agente `Planner → Operator → Checker` (~15–40 s por paso), verificación pre-ejecución (XML primero, píxel fallback), bursts de acciones, manejo de incidentes y Checker de solo lectura (`off`/`final`/`checkpoints`/`strict`) para flujos largos de 100+ pasos.
+
+
+* **Interfaces disponibles:** consola web (`localhost:8000`), CLI (`uv run artemis run`), **Python SDK** (`artemis-client`, sin dependencias pesadas en el cliente, consume el host ARTEMIS vía HTTP) y **servidor MCP nativo** con 5 herramientas (`mobile_run_task`, `mobile_manage_task`, `mobile_get_device_state`, `mobile_inspect_trace`, `mobile_diagnose`).
+
+**Hallazgos decisivos para QAP:**
+
+1. **ARTEMIS es un motor de exploración, no un runner determinista de regresión:** su propia guía oficial (`mcp_server/rules.md`) instruye usar ARTEMIS para explorar pantallas y confirmar transiciones, y después generar código de prueba ejecutable con esperas deterministas locales sin overhead de LLM.
+2. **Riesgo de falsos positivos en verificación:** evaluaciones independientes de noviembre de 2026 documentaron corridas donde una tarea se marcó completada aun cuando el Checker no llegó a ejecutarse. Para QAP, **ARTEMIS nunca puede ser el juez final del veredicto funcional** (`AR-52`).
+3. **Límites de plataforma y entorno:** hoy solo soporta **Android** (iOS figura en roadmap), exige runtime Python 3.12 (`uv`), ADB, `scrcpy`, FFmpeg, instalación del Helper APK en el dispositivo y consumo continuo de modelos multimodales (propios o vía API).
+
+## 3. Comparativa móvil: ADB directo vs. ARTEMIS vs. Arquitectura híbrida
+
+| Criterio | ADB directo (+ UIAutomator2/XML) | Google ARTEMIS (Flash / Pro) | Arquitectura híbrida en QAP (Recomendada) |
+| --- | --- | --- | --- |
+| **Autonomía** | Baja: requiere selectores/coordenadas o flujo conocido previamente | Muy alta: navega por lenguaje natural, soporta Compose/Flutter/Canvas (99%+ AndroidWorld) | Alta en descubrimiento y recuperación; autónoma sin IA en regresión |
+| **Determinismo** | Muy alto: ejecución paso a paso idéntica con esperas explícitas | Bajo–medio: depende del modelo multimodal y del estado visual en cada turno | Alto en ejecución de suites; flexibilidad acotada solo en discovery/healing |
+| **Consumo de recursos** | Mínimo: binario `adb` + cliente Node ligero | Alto: Python 3.12 (`uv`), LangGraph, `scrcpy`, FFmpeg, Helper APK y servidor local | Escalado bajo demanda: base liviana siempre activa; ARTEMIS solo cuando se invoca |
+| **Consumo de tokens** | 0 tokens por paso en ejecución | Alto (imágenes + XML por turno; muy elevado en Pro multi-agente) | 0 tokens en regresión determinista; tokens acotados a discovery inicial y reparación |
+| **Latencia** | ~100–500 ms por acción | ~3–5 s/paso (Flash) o ~15–40 s/paso (Pro) | Milisegundos en ejecución compilada; segundos solo al explorar pantallas nuevas |
+| **Reproducibilidad** | Excelente: pasos versionados con localizadores XML/resource-id | Limitada: dos corridas con el mismo prompt pueden tomar rutas distintas | Alta: ARTEMIS descubre y compila acciones reproducibles hacia el runner QAP |
+| **Evidencias** | XML, screenshots, `logcat`, `dumpsys`, grabación `screenrecord` | Trazas estructuradas, video `scrcpy`, screenshots, `logcat` y resúmenes | Pipeline único de QAP (XML + captura redactada + `logcat` + testigo N2 API) |
+| **Seguridad** | Control total en QAP (redacción local, allowlist de comandos, sin envío a terceros) | Envía capturas de pantalla a APIs multimodales; instala Helper APK; Pro usa ADB shell | Políticas de QAP controlan PII/login en modo local; ARTEMIS restringido a apps/entornos autorizados |
+| **Mantenimiento** | Mayor fragilidad ante rediseños UI si no hay auto-healing | Dependencia de repo Python externo y evolución de modelos/APIs | Equilibrado: contratos de pantalla versionados + reparación puntual asistida |
+
+**Conclusión:** usar solo ADB directo sacrifica la autonomía de descubrimiento en apps desconocidas o Flutter/Canvas; usar solo ARTEMIS viola el principio central de QAP de **ejecución determinista sin LLM por paso**, dispara latencia/tokens y debilita la seguridad de pantallas sensibles. La **arquitectura híbrida** replica exactamente el modelo exitoso de QAP en web: **runner determinista propio (`IMobileRunner` sobre ADB/UIAutomator2) + explorador opcional (`IMobileExplorer` sobre ARTEMIS)**.
+
+## 4. Mecanismo de integración manteniendo un único MCP hacia el HOST
+
+El HOST (`Antigravity`, `Claude Code`, `Codex`, `Cursor`) debe conectarse únicamente al servidor MCP de **QAP**. Exponer múltiples MCPs fragmenta la política de seguridad, duplica herramientas en la ventana de contexto y rompe la trazabilidad de memoria y evidencias.
+
+| Mecanismo interno | Ventajas | Riesgos / Costes | Cuándo usarlo dentro de QAP |
+| --- | --- | --- | --- |
+| **SDK embebido en adaptador interno** | Cero procesos extra, tipado fuerte, control total de secretos, políticas y errores | Requiere mismo runtime (Node/TypeScript) | **Ideal para UTCP** (`@utcp/sdk` + plugins `@utcp/http`, `@utcp/file`, `@utcp/cli`) |
+| **Adaptador interno sobre CLI / API HTTP local** | Aísla runtimes distintos (Python/binarios), fácil de hacer opcional, timeouts y logs bajo control de QAP | Gestión de proceso hijo o daemon local y parseo de salida | **Ideal para ADB** (vía `execFile` sin shell) y **Google ARTEMIS** (vía CLI `uv run artemis` o API HTTP local) |
+| **Adaptador interno puro (puerto del motor)** | Desacopla el núcleo de cualquier proveedor; permite pruebas unitarias con dobles | Exige disciplina en contratos de interfaz | **Obligatorio como frontera** para todos los motores (`IContractEngine`, `IMobileRunner`, `IMobileExplorer`) |
+| **Servidor MCP subordinado (MCP-sobre-MCP)** | Reutiliza servidores MCP de terceros sin reescribir su cliente | Doble serialización, gestión frágil de procesos stdio huérfanos, menor control de evidencia y redacción | **Evitar para capacidades núcleo**; reservar solo vía plugin `@utcp/mcp` para integraciones de terceros que no tengan API ni CLI |
+
+**Decisiones concretas:**
+
+* **UTCP:** integrarlo como **SDK embebido** detrás de `IContractEngine`. La resolución de variables `${VAR}` de UTCP debe conectarse a la bóveda de QAP (`packages/auth`), no a archivos `.env` planos, y toda ejecución UTCP debe pasar por el motor de políticas deny-by-default de QAP (bloqueo de mutaciones en producción). No exponer `@utcp/mcp-bridge` al HOST.
+* **Google ARTEMIS:** integrarlo como **adaptador opcional detrás de `IMobileExplorer**` invocando su API HTTP local (`localhost:8000`, mismo protocolo que `artemis-client`) o su CLI con salida estructurada y lectura directa del directorio de trazas (`trace_store`). **No** encadenar el servidor MCP de ARTEMIS debajo del MCP de QAP ni montarlo en paralelo en el HOST.
+
+## 5. Estrategia de empaquetado y distribución
+
+| Dimensión | Monorepo instalable único | Repositorio independiente de instalación e integración | Distribución modular por NPM |
+| --- | --- | --- | --- |
+| **Experiencia de instalación completa** | Buena para clones locales; pesada si solo se quiere el CLI | Excelente: script/wizard único instala QAP, browsers, ADB, `uv`/ARTEMIS, skills y config de HOST | Mala para dependencias no-Node (Python, `uv`, ADB, `scrcpy`, FFmpeg, reglas de IDE) |
+| **Uso en CI/CD headless y proyectos ligeros** | Pesado: arrastra scripts de IDE, skills y herramientas móviles | No pensado para CI directo | Excelente: `npx @hyouka73/qap-cli` o paquetes puntuales sin ruido |
+| **Acoplamiento y mantenimiento** | Alto: cambios en reglas de Claude Code/Antigravity o en ARTEMIS ensucian el historial del motor | Limpio: el motor evoluciona por versiones semánticas; el instalador pinea versiones compatibles | Alto si se fragmentan demasiados paquetes internos en NPM antes de estabilizar APIs |
+| **Gobernanza de skills y agentes** | Mezcla código de producto con prompts/reglas específicas de cada IDE | Natural: centraliza skills, plantillas de agentes y registro del único MCP por HOST | Incómodo: requiere comandos post-install que muchos entornos bloquean |
+
+**Recomendación: arquitectura de dos capas (Monorepo núcleo con salida NPM + Repositorio independiente de instalación e integración).**
+
+1. **Monorepo núcleo (`Hyouka73/QAMCP`):** contiene el motor TypeScript, SQLite, Playwright, adaptador UTCP, runner ADB determinista, cliente adaptador ARTEMIS y el servidor MCP único. Publica en NPM un **paquete principal cohesivo** (`@hyouka73/qap-cli` / `@qap/mcp`) y, solo cuando maduren, adaptadores opcionales (`@qap/mobile-artemis`).
+2. **Repositorio independiente de instalación e integración (ej. `qap-workbench` o `qap-installer`):** actúa como manifiesto declarativo de ecosistema. Gestiona perfiles de instalación (`core-web-api`, `full-mobile`, `ci-minimal`), instala/verifica runtimes nativos (Playwright, ADB, `scrcpy`, FFmpeg, `uv` + commit pineado de ARTEMIS), despliega las **skills** y **reglas de agente** en cada HOST detectado, y registra **una única entrada MCP (`qap`)** en el HOST.
+
+## 6. Memoria, contratos, casos y evidencias compartidos entre Web, API, Mobile y Documentales
+
+Para evitar cuatro herramientas desconectadas bajo un mismo nombre, el almacenamiento SQLite único (`packages/knowledge`, escritor único) debe pivotar sobre el **dominio del sistema bajo prueba**, tratando Web, API, Mobile y Documentos como **superficies (`surface`)** de un mismo proyecto:
+
+1. **Capa de dominio y memoria epistemológica compartida:**
+* Las entidades de negocio (`Subject`, `Module`, `Workflow`, `BusinessRule`) son agnósticas al canal. Una regla acreditada (ej. *"el monto aprobado en Web debe mostrarse idéntico en la App móvil y en el estado de cuenta PDF"*) se guarda una sola vez y referencia las superficies donde se manifiesta.
+* Los cuatro planos (`observed`, `baseline`, `accredited`, `verified`) aplican igual a las cuatro superficies, etiquetando cada hecho con `surface: web | api | mobile | document`, `provenance` y `valid_from / invalidated_at`.
+
+
+2. **Registro unificado de contratos (`contracts`):**
+* **Web:** contrato de pantalla (rutas, árbol ARIA relevante, selectores estables y hash semántico).
+* **API / CLI:** manual UTCP versionado (`manual_version`, `tool_call_template`, esquema de entrada/salida, `content_hash`).
+* **Mobile:** contrato de pantalla Android (`package_name`, `activity`, huella XML, selectores `resource-id`/`content-desc` + fallback visual).
+* **Documental:** contrato de reporte (`doc_type: pdf | xlsx`, estructura de encabezados/tablas, reglas de totales y consistencia).
+
+
+3. **Casos de prueba compuestos multi-superficie (`TestCase` + `ExecutionContext`):**
+* Un mismo caso de prueba puede encadenar pasos de distintas superficies pasando variables correlacionadas en un `ExecutionContext` tipado (por ejemplo: Paso 1 `api/utcp` crea o consulta folio → Paso 2 `web` autoriza operación → Paso 3 `mobile` verifica oferta en la app → Paso 4 `document` descarga y audita el PDF/XLSX).
+* Todas las superficies reportan bajo el mismo modelo de 4 ejes y 6 veredictos (`PASS`, `FAIL`, `INDETERMINATE`, `BLOCKED`, `SKIPPED`, `ERROR`) ya ratificado (`AR-52`).
+
+
+4. **Paquete único de evidencias (`evidence_bundle`):**
+* Un solo `execution_id` indexa artefactos heterogéneos por `step_id` y `surface`: trace/screenshot/HAR (web), request/response redactado (UTCP/API), XML + captura + fragmento `logcat` + traza opcional de ARTEMIS (mobile) y archivo/hash/tablas extraídas/diff (documental).
+* Todos los artefactos atraviesan el **mismo filtro de redacción de secretos y PII** antes de escribirse en disco o incluirse en el reporte HTML/JSON/JUnit.
+
+
+
+## 7. Reevaluación de continuidad e integración progresiva
+
+Con las nuevas precisiones del propietario, el dictamen anterior (**vamos parcialmente bien, con riesgo de parálisis por sobre-especificación**) se mantiene y se vuelve aún más crítico: añadir UTCP, Mobile y un instalador de ecosistema es viable **solo si se ejecuta en olas incrementales donde el núcleo nunca queda bloqueado por una integración nueva**.
+
+### Plan de integración progresiva (4 olas sin reducir capacidades originales)
+
+1. **Ola 1 — Núcleo operativo y fronteras preparadas (prioridad inmediata):**
+* Corregir defectos bloqueantes reales en `develop`: `qap run` en CLI, `AR-40` (retirar `execSync` en `git-adapter`), `AR-24` (visor solo lectura) y adelgazamiento de `packages/mcp` para consolidarlo como el **único MCP hacia el HOST**.
+* Extender el esquema SQLite y `packages/shared` con el atributo `surface` (`web | api | mobile | document`), la tabla de contratos versionados y las interfaces de puertos (`IContractEngine`, `IMobileRunner`, `IMobileExplorer`) **sin** implementar todavía los motores pesados.
+* Dejar operativo el flujo completo `URL + credenciales en bóveda + intención → Discovery focalizado → Runner Playwright determinista → Reporte con 6 veredictos` en 1–2 hosts reales.
+
+
+2. **Ola 2 — UTCP nativo, validación documental y repositorio instalador v0:**
+* Implementar `IContractEngine` embebiendo `@utcp/sdk` + `@utcp/http`/`@utcp/file`/`@utcp/cli`: ingesta OpenAPI, generación de manuales UTCP desde tráfico XHR observado, validación, versionado en SQLite, resolución de secretos desde `packages/auth` y uso en pruebas API y oráculos N2.
+* Implementar la validación funcional de reportes PDF y Excel (`D11`) conectada al mismo `ExecutionContext`.
+* Crear el **repositorio independiente de instalación e integración** en versión inicial (perfiles `core` y `dev`, instalación de QAP + Playwright + skills + registro del único MCP en el HOST).
+
+
+3. **Ola 3 — Automatización móvil híbrida:**
+* Implementar `IMobileRunner` determinista sobre ADB + UIAutomator2/XML + `logcat` + capturas redactadas (cero tokens en ejecución).
+* Agregar `IMobileExplorer` opcional conectado a **Google ARTEMIS** (vía HTTP/CLI gestionado por el perfil `full-mobile` del repositorio instalador, con versión pineada) para descubrimiento de apps desconocidas/Flutter/Compose y compilación de pasos reproducibles hacia `IMobileRunner`.
+* Habilitar casos compuestos Web + API + Mobile + Documental compartiendo memoria y `evidence_bundle`.
+
+
+4. **Ola 4 — Endurecimiento, GUI operativa y optimizaciones avanzadas (carril paralelo):**
+* Evaluar e integrar `C3`/`C3-S` (aislamiento de SO) en un carril de seguridad independiente que no detenga las olas 1–3.
+* Incorporar la GUI operativa local sin IA (`AC-01`), captura privada endurecida (`D18`) y, solo si el volumen de herramientas UTCP lo justifica, `@utcp/code-mode` como motor interno de composición.
+
+
+
+### Qué falta contrastar cuando lleguen los documentos pendientes
+
+En cuanto compartas los archivos de **memoria v3.1**, **fase 0**, **C3-S** y la **auditoría de Claude**, revisaré cuatro puntos concretos sobre este plan sin reabrir decisiones ya ratificadas: (1) si *memoria v3.1* ya cubre el modelo multi-superficie y versionado de contratos UTCP o requiere una migración menor, (2) qué criterios de *fase 0* pueden desacoplarse para no repetir el bloqueo de `G0-01.a`, (3) qué alcance exacto exige *C3-S* respecto al aislamiento de procesos externos como ADB/ARTEMIS, y (4) qué hallazgos críticos de la *auditoría de Claude* deben subir a la Ola 1.

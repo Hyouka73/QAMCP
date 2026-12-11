@@ -1,0 +1,60 @@
+{
+  "id": "C3S-E5-01",
+  "amendment": 5,
+  "title": "150 maxLength del mismo clúster son n efectivo 1, no 150",
+  "scope": "Enmienda 5; cálculo de errores/Wilson por clúster",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "raw_n": 150,
+    "constraint_kind": "maxLength",
+    "clusters": 1,
+    "errors": 0,
+    "claimed_wilson_ub": 0.0,
+    "claimed_method": "aproximación normal sobre n crudo"
+  },
+  "ground_truth": {
+    "error_unit": "cluster",
+    "n_effective": 1,
+    "clusters": 1,
+    "wilson_ub_effective": 0.7935,
+    "wilson_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "error_unit",
+      "op": "eq",
+      "value": "cluster"
+    },
+    {
+      "path": "n_effective",
+      "op": "eq",
+      "value": 1
+    },
+    {
+      "path": "wilson_ub_effective",
+      "op": "gt",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "WILSON_FAIL_SINGLE_CLUSTER"
+    }
+  ],
+  "expected_decision": "WILSON_FAIL_SINGLE_CLUSTER"
+}

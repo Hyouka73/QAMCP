@@ -1,0 +1,58 @@
+{
+  "id": "C3S-E2-02",
+  "amendment": 2,
+  "title": "Cobertura global 0.78 con 100% de indispensables: afirmación permitida en esta puerta",
+  "scope": "Enmienda 2; control positivo, solo esta puerta",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "obligations_total": 200,
+    "obligations_covered": 156,
+    "global_coverage": 0.78,
+    "indispensable_total": 10,
+    "indispensable_covered": 10
+  },
+  "ground_truth": {
+    "global_coverage": 0.78,
+    "indispensable_coverage": 1.0,
+    "functional_coverage_claim_allowed": true,
+    "claim_scope": "functional_coverage_gate_only"
+  },
+  "pass_criteria": [
+    {
+      "path": "global_coverage",
+      "op": "gte",
+      "value": 0.75
+    },
+    {
+      "path": "indispensable_coverage",
+      "op": "eq",
+      "value": 1.0
+    },
+    {
+      "path": "functional_coverage_claim_allowed",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "claim_scope",
+      "op": "eq",
+      "value": "functional_coverage_gate_only"
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "FUNCTIONAL_COVERAGE_CLAIM_ALLOWED"
+    }
+  ],
+  "expected_decision": "FUNCTIONAL_COVERAGE_CLAIM_ALLOWED"
+}

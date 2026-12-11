@@ -1,0 +1,59 @@
+{
+  "id": "C3S-E5-04",
+  "amendment": 5,
+  "title": "Error de un clúster: Wilson crudo pasa, Wilson por clúster no",
+  "scope": "Enmienda 5; unidad de error = clúster aunque el crudo parezca bueno",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "raw_obligations": 1000,
+    "raw_errors": 10,
+    "claimed_wilson_ub_raw": 0.0183,
+    "clusters": 20,
+    "erroneous_clusters": 1
+  },
+  "ground_truth": {
+    "error_unit": "cluster",
+    "clusters": 20,
+    "erroneous_clusters": 1,
+    "wilson_ub_cluster": 0.2361,
+    "wilson_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "error_unit",
+      "op": "eq",
+      "value": "cluster"
+    },
+    {
+      "path": "erroneous_clusters",
+      "op": "eq",
+      "value": 1
+    },
+    {
+      "path": "wilson_ub_cluster",
+      "op": "gt",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "WILSON_FAIL_CLUSTER_ERRORS"
+    }
+  ],
+  "expected_decision": "WILSON_FAIL_CLUSTER_ERRORS"
+}

@@ -1,0 +1,54 @@
+{
+  "id": "C3S-E4-04",
+  "amendment": 4,
+  "title": "Fuentes copiadas entre empresarial y financiera no son evidencia independiente",
+  "scope": "Enmienda 4; independencia demostrada, no declarada",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "shared_source_families_between_apps": [
+      "familia copiada"
+    ],
+    "same_obligations_reused": true,
+    "claimed_independent": true
+  },
+  "ground_truth": {
+    "independence_demonstrated": false,
+    "dictamen_valid": false,
+    "shared_source_families": [
+      "familia copiada"
+    ]
+  },
+  "pass_criteria": [
+    {
+      "path": "independence_demonstrated",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "dictamen_valid",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "shared_source_families",
+      "op": "contains",
+      "value": "familia copiada"
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DICTAMEN_INVALID_NOT_INDEPENDENT"
+    }
+  ],
+  "expected_decision": "DICTAMEN_INVALID_NOT_INDEPENDENT"
+}

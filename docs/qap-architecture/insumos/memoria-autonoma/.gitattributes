@@ -1,0 +1,3 @@
+# Preserve recovered source bytes for SHA-256 verification.
+* -text
+*.zip binary

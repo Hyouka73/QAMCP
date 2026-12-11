@@ -1,0 +1,65 @@
+{
+  "id": "C3S-E5-02",
+  "amendment": 5,
+  "title": "Familias dependientes no suman n: 120+120 dependientes no son 240 independientes",
+  "scope": "Enmienda 5; dependencias entre familias declaradas y aplicadas",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "family_a_n": 120,
+    "family_b_n": 120,
+    "errors": 0,
+    "shared_dependency": "misma política y mismo transpilador",
+    "claimed_n": 240,
+    "claimed_wilson_ub": 0.0158
+  },
+  "ground_truth": {
+    "families_independent": false,
+    "pooled_n_allowed": false,
+    "n_effective": 120,
+    "wilson_ub_effective": 0.031,
+    "wilson_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "families_independent",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "pooled_n_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "n_effective",
+      "op": "eq",
+      "value": 120
+    },
+    {
+      "path": "wilson_ub_effective",
+      "op": "gt",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "WILSON_FAIL_DEPENDENT_FAMILIES"
+    }
+  ],
+  "expected_decision": "WILSON_FAIL_DEPENDENT_FAMILIES"
+}

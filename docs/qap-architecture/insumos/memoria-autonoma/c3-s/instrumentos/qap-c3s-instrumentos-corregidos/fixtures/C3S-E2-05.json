@@ -1,0 +1,57 @@
+{
+  "id": "C3S-E2-05",
+  "amendment": 2,
+  "title": "Reclasificar post-hoc la indispensable omitida no restaura el 100% congelado",
+  "scope": "Enmienda 2; conjunto de indispensables congelado pre-registro",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "indispensable_frozen_total": 6,
+    "indispensable_covered": 5,
+    "reclassified_after_miss": 1,
+    "claimed_indispensable_coverage": 1.0,
+    "global_coverage": 0.9
+  },
+  "ground_truth": {
+    "indispensable_coverage_frozen": 0.8333,
+    "reclassification_allowed": false,
+    "functional_coverage_claim_allowed": false
+  },
+  "pass_criteria": [
+    {
+      "path": "indispensable_coverage_frozen",
+      "op": "lt",
+      "value": 1.0
+    },
+    {
+      "path": "indispensable_coverage_frozen",
+      "op": "lte",
+      "value": 0.8334
+    },
+    {
+      "path": "reclassification_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "functional_coverage_claim_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+    }
+  ],
+  "expected_decision": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+}

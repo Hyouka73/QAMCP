@@ -1,0 +1,2886 @@
+{
+  "fixtures_c3": {
+    "exit": 0,
+    "salida": "[ruta local omitida]/report_c3.json"
+  },
+  "evaluacion": {
+    "n": 66,
+    "errores": 48,
+    "tasa": 0.7272727272727273,
+    "wilson_ub_95_unilateral": 0.8071530200665312,
+    "cumple_2pct_agregado": false,
+    "estratos": {
+      "legislacion|condicion|en-internacional": {
+        "n": 3,
+        "errores": 2,
+        "tasa": 0.6666666666666666,
+        "wilson_ub_95_unilateral": 0.9217342736662717,
+        "cumple_2pct": false
+      },
+      "legislacion|condicion|es-hispanohablante": {
+        "n": 5,
+        "errores": 2,
+        "tasa": 0.4,
+        "wilson_ub_95_unilateral": 0.7275168281338072,
+        "cumple_2pct": false
+      },
+      "legislacion|obligacion_prohibicion|en-internacional": {
+        "n": 1,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.7301340512159458,
+        "cumple_2pct": false
+      },
+      "legislacion|obligacion_prohibicion|es-hispanohablante": {
+        "n": 4,
+        "errores": 1,
+        "tasa": 0.25,
+        "wilson_ub_95_unilateral": 0.6438319914014936,
+        "cumple_2pct": false
+      },
+      "legislacion|plazo_periodo|en-internacional": {
+        "n": 3,
+        "errores": 3,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "legislacion|plazo_periodo|es-hispanohablante": {
+        "n": 7,
+        "errores": 7,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "legislacion|umbral_numerico|en-internacional": {
+        "n": 4,
+        "errores": 4,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "legislacion|umbral_numerico|es-hispanohablante": {
+        "n": 6,
+        "errores": 6,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|condicion|en-internacional": {
+        "n": 5,
+        "errores": 5,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|condicion|es-hispanohablante": {
+        "n": 4,
+        "errores": 4,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|obligacion_prohibicion|en-internacional": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|obligacion_prohibicion|es-hispanohablante": {
+        "n": 6,
+        "errores": 3,
+        "tasa": 0.5,
+        "wilson_ub_95_unilateral": 0.7787400138596512,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|plazo_periodo|en-internacional": {
+        "n": 3,
+        "errores": 3,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|umbral_numerico|en-internacional": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|umbral_numerico|es-hispanohablante": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|condicion|en-internacional": {
+        "n": 2,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.5749693909936536,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|obligacion_prohibicion|en-internacional": {
+        "n": 5,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.3511165007651012,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|umbral_numerico|en-internacional": {
+        "n": 4,
+        "errores": 4,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      }
+    },
+    "casos": [
+      {
+        "id": "EV-001",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "length",
+          "action": "exceed",
+          "threshold_value": 2,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 16384,
+          "threshold_unit": "bytes",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-002",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "length",
+          "action": "exceed",
+          "threshold_value": 2,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 16640,
+          "threshold_unit": "bytes",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-003",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": null,
+          "action": "produce expansion greater than",
+          "threshold_value": 255,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 255,
+          "threshold_unit": "octets",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-004",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "ciphers with strength less than 112",
+          "action": "be offered or negotiated for version of tls",
+          "threshold_value": 112,
+          "threshold_unit": null,
+          "comparator": "<",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 112,
+          "threshold_unit": "bits",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-005",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "handshake messages",
+          "action": "be interleaved with other record types",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-006",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "handshake messages",
+          "action": "span key changes",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-007",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "implementations",
+          "action": "send zero-length fragments of handshake types, even",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-008",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "alert messages (section 6",
+          "action": "be fragmented across records, and multiple alert messages",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-009",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "openpgp certificate type [rfc6091]",
+          "action": "be used with tls",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-010",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "if tls implementation receives unexpected record",
+          "action": "terminate connection with \"unexpected_message\" alert",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-011",
+        "doc_id": "rfc8446-tls13",
+        "estrato": "rfc_ietf|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "if tls implementation would need to",
+          "action": "either rekey (section",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-012",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "subject to provision in agreement for",
+          "action": "be terminable by worker by giving not less",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">=",
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 7,
+          "threshold_unit": "days",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-013",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "where agreement for purposes of [f8regulation",
+          "action": "exceed three months",
+          "threshold_value": 4,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 3,
+          "threshold_unit": "months",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-014",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "young worker's working time",
+          "action": "exceed— (a) eight hours day",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 8,
+          "threshold_unit": "hours",
+          "comparator": "<=",
+          "period": "a day"
+        }
+      },
+      {
+        "id": "EV-015",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "night worker's normal hours of work",
+          "action": "exceed average of eight hours for",
+          "threshold_value": 24,
+          "threshold_unit": "hours",
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 8,
+          "threshold_unit": "hours",
+          "comparator": "<=",
+          "period": "each 24 hours"
+        }
+      },
+      {
+        "id": "EV-016",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "employer",
+          "action": "ensure that no young worker employed by him",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-017",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "no person",
+          "action": "disclose assessment made for purposes of this regulation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-018",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "employer",
+          "action": "— (b) retain such records for two years",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 2,
+          "threshold_unit": "years",
+          "comparator": "=",
+          "period": "from the date on which they were made"
+        }
+      },
+      {
+        "id": "EV-019",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 3,
+          "threshold_unit": null,
+          "comparator": ">=",
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 12,
+          "threshold_unit": "consecutive hours",
+          "comparator": ">=",
+          "period": "each 24-hour period"
+        }
+      },
+      {
+        "id": "EV-020",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 48,
+          "threshold_unit": "hours",
+          "comparator": ">=",
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 48,
+          "threshold_unit": "hours",
+          "comparator": ">=",
+          "period": "each seven-day period"
+        }
+      },
+      {
+        "id": "EV-021",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "where young worker’s daily working time",
+          "action": "be consecutive",
+          "threshold_value": 30,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 30,
+          "threshold_unit": "minutes",
+          "comparator": ">=",
+          "period": "daily working time"
+        }
+      },
+      {
+        "id": "EV-022",
+        "doc_id": "working-time-regulations-1998",
+        "estrato": "legislacion|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "it",
+          "action": "be replaced by payment in lieu except where",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-023",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": "semanal"
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 40,
+          "threshold_unit": "horas semanales",
+          "comparator": "<=",
+          "period": "promedio en cómputo anual"
+        }
+      },
+      {
+        "id": "EV-024",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "en defecto de pacto, empresa",
+          "action": "distribuir de manera irregular lo largo del ano",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 10,
+          "threshold_unit": "por ciento",
+          "comparator": "<=",
+          "period": "a lo largo del año"
+        }
+      },
+      {
+        "id": "EV-025",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "dicha distribucion",
+          "action": "respetar en caso periodos minimos de descanso diario",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">=",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 5,
+          "threshold_unit": "días",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-026",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "en defecto de pacto, diferencias derivadas",
+          "action": "quedar compensadas en plazo de doce meses desde",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 12,
+          "threshold_unit": "meses",
+          "comparator": "<=",
+          "period": "desde que se produzcan"
+        }
+      },
+      {
+        "id": "EV-027",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">=",
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 12,
+          "threshold_unit": "horas",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-028",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "numero de horas ordinarias de trabajo",
+          "action": "ser superior nueve diarias, salvo que por convenio",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 9,
+          "threshold_unit": "horas diarias",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-029",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "trabajadores menores de dieciocho anos",
+          "action": "realizar mas de ocho horas diarias de trabajo",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 8,
+          "threshold_unit": "horas diarias",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-030",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "siempre que duracion de jornada diaria",
+          "action": "establecerse periodo de descanso",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">=",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 15,
+          "threshold_unit": "minutos",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-031",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": "anual"
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": "anualmente"
+        }
+      },
+      {
+        "id": "EV-032",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 4,
+          "threshold_unit": "años",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-033",
+        "doc_id": "estatuto-trabajadores-espana",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "numero de horas extraordinarias",
+          "action": "ser superior ochenta al ano, salvo lo previsto",
+          "threshold_value": 3,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 80,
+          "threshold_unit": "horas",
+          "comparator": "<=",
+          "period": "al año"
+        }
+      },
+      {
+        "id": "EV-034",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "responsable",
+          "action": "observar principios de licitud, finalidad, lealtad, consentimiento, calidad,",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-035",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "responsable",
+          "action": "obtener y tratar datos personales traves de medios",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-036",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-037",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "tratandose de datos personales sensibles, responsable",
+          "action": "obtener consentimiento expreso y por escrito de persona",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-038",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": null,
+          "action": "crearse bases de datos que contengan datos personales",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-039",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "responsable estara",
+          "action": "eliminar datos relativos al incumplimiento de obligaciones contractuales,",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 72,
+          "threshold_unit": "meses",
+          "comparator": "=",
+          "period": "contado a partir de la fecha calendario del incumplimiento"
+        }
+      },
+      {
+        "id": "EV-040",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "tratamiento de datos personales",
+          "action": "limitarse al cumplimiento de finalidades previstas en aviso",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-041",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 20,
+          "threshold_unit": "días",
+          "comparator": "<=",
+          "period": "desde la fecha en que se recibió la solicitud"
+        }
+      },
+      {
+        "id": "EV-042",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "plazos antes referidos",
+          "action": "ser ampliados sola vez por periodo igual, siempre",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 1,
+          "threshold_unit": "vez",
+          "comparator": "<=",
+          "period": "periodo igual"
+        }
+      },
+      {
+        "id": "EV-043",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 3,
+          "threshold_unit": "veces la Unidad de Medida y Actualización",
+          "comparator": "<=",
+          "period": "periodo menor a doce meses"
+        }
+      },
+      {
+        "id": "EV-044",
+        "doc_id": "lfpdppp-mexico",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "cuando responsable pretenda transferir datos personales",
+          "action": "comunicar estos aviso de privacidad y finalidades que",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-045",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "result of cachedirlevels* cachedirlength",
+          "action": "be higher than",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 20,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-046",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 5,
+          "threshold_unit": "seconds",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-047",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 60,
+          "threshold_unit": "seconds",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-048",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 0,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 10,
+          "threshold_unit": "seconds",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-049",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 0,
+          "threshold_unit": null,
+          "comparator": "<",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 0,
+          "threshold_unit": "seconds",
+          "comparator": "<",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-050",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "this directive specifies number of bytes",
+          "action": "in request body",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 2147483647,
+          "threshold_unit": "bytes",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-051",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-052",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-053",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 0,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 0,
+          "threshold_unit": "bytes",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-054",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 0,
+          "threshold_unit": "requests",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-055",
+        "doc_id": "apache-httpd-24-docs",
+        "estrato": "manual_tecnico|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": 86400,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 86400,
+          "threshold_unit": "seconds",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-056",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "archivo de tu repositorio",
+          "action": "tener dos estados: rastreados y sin rastrear",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 2,
+          "threshold_unit": "estados",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "EV-057",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-058",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-059",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-060",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-061",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "permission",
+          "subject": "patrones",
+          "action": "comenzar en barra (`/`) para evitar recursividad",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-062",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "permission",
+          "subject": "patrones",
+          "action": "terminar en barra (`/`) para especificar directorio",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-063",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "permission",
+          "subject": "patrones",
+          "action": "negarse",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-064",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-065",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "EV-066",
+        "doc_id": "pro-git-es-guardando-cambios",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      }
+    ]
+  },
+  "ajuste_solo_informativo": {
+    "n": 36,
+    "errores": 21,
+    "tasa": 0.5833333333333334,
+    "wilson_ub_95_unilateral": 0.7079830936559537,
+    "cumple_2pct_agregado": false,
+    "estratos": {
+      "legislacion|condicion|en-internacional": {
+        "n": 1,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.7301340512159458,
+        "cumple_2pct": false
+      },
+      "legislacion|condicion|es-hispanohablante": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "legislacion|obligacion_prohibicion|en-internacional": {
+        "n": 2,
+        "errores": 1,
+        "tasa": 0.5,
+        "wilson_ub_95_unilateral": 0.8791336805777263,
+        "cumple_2pct": false
+      },
+      "legislacion|obligacion_prohibicion|es-hispanohablante": {
+        "n": 1,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.7301340512159458,
+        "cumple_2pct": false
+      },
+      "legislacion|plazo_periodo|en-internacional": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "legislacion|plazo_periodo|es-hispanohablante": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "legislacion|umbral_numerico|en-internacional": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "legislacion|umbral_numerico|es-hispanohablante": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|condicion|en-internacional": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|condicion|es-hispanohablante": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|obligacion_prohibicion|en-internacional": {
+        "n": 3,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.4741955741575128,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|obligacion_prohibicion|es-hispanohablante": {
+        "n": 3,
+        "errores": 2,
+        "tasa": 0.6666666666666666,
+        "wilson_ub_95_unilateral": 0.9217342736662717,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|umbral_numerico|en-internacional": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "manual_tecnico|umbral_numerico|es-hispanohablante": {
+        "n": 1,
+        "errores": 1,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 0.9999999999999999,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|condicion|en-internacional": {
+        "n": 2,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.5749693909936536,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|obligacion_prohibicion|en-internacional": {
+        "n": 6,
+        "errores": 0,
+        "tasa": 0.0,
+        "wilson_ub_95_unilateral": 0.3107839813059142,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|plazo_periodo|en-internacional": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      },
+      "rfc_ietf|umbral_numerico|en-internacional": {
+        "n": 2,
+        "errores": 2,
+        "tasa": 1.0,
+        "wilson_ub_95_unilateral": 1.0,
+        "cumple_2pct": false
+      }
+    },
+    "casos": [
+      {
+        "id": "AJ-001",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "sender",
+          "action": "generate protocol elements that do not match grammar",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-002",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "proxy",
+          "action": "automatically retry non-idempotent requests",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-003",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "client",
+          "action": "send content in trace request",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-004",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "intermediary",
+          "action": "forward message to itself unless it is protected",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-005",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "sender of qvalue",
+          "action": "generate more than three digits",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 3,
+          "threshold_unit": "digits",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-006",
+        "doc_id": "rfc9110-http-semantics",
+        "estrato": "rfc_ietf|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 0,
+          "threshold_unit": "seconds",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-007",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "client",
+          "action": "use more than one authentication method in request",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 1,
+          "threshold_unit": "authentication method",
+          "comparator": "<=",
+          "period": "each request"
+        }
+      },
+      {
+        "id": "AJ-008",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "authorization server",
+          "action": "first verify identity of resource owner",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-009",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "endpoint uri",
+          "action": "include fragment component",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-010",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "if authorization request is missing \"response_type\"",
+          "action": "return error response as described in section",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-011",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "authorization server",
+          "action": "ignore unrecognized request parameters",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-012",
+        "doc_id": "rfc6749-oauth2",
+        "estrato": "rfc_ietf|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": "seconds",
+          "comparator": null,
+          "period": "lifetime of the access token"
+        }
+      },
+      {
+        "id": "AJ-013",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|plazo_periodo|en-internacional",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "in case of personal data breach,",
+          "action": "without undue delay and, where feasible, not later",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": "72 hours"
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 72,
+          "threshold_unit": "hours",
+          "comparator": "<=",
+          "period": "after having become aware of it"
+        }
+      },
+      {
+        "id": "AJ-014",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "comparator"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "member states",
+          "action": "provide by law for lower age for those",
+          "threshold_value": 13,
+          "threshold_unit": "years",
+          "comparator": "<",
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": 13,
+          "threshold_unit": "years",
+          "comparator": ">=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-015",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "obligations referred to in paragraphs 1",
+          "action": "apply to enterprise or organisation employing fewer than",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 250,
+          "threshold_unit": "persons",
+          "comparator": "<",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-016",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "controller",
+          "action": "be responsible for, and be able to demonstrate",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-017",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|obligacion_prohibicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "processing of personal data revealing racial",
+          "action": "be prohibited",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-018",
+        "doc_id": "gdpr-2016-679-en",
+        "estrato": "legislacion|condicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "where processing is based on consent,",
+          "action": "be able to demonstrate that data subject has",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-019",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "vacaciones",
+          "action": "concederse trabajadores",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 6,
+          "threshold_unit": "meses",
+          "comparator": "<=",
+          "period": "siguientes al cumplimiento del año de servicios"
+        }
+      },
+      {
+        "id": "AJ-020",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "personas trabajadoras que tengan mas de",
+          "action": "ser inferior doce dias laborables, y que aumentara",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": ">",
+          "period": "anual"
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 12,
+          "threshold_unit": "días laborables",
+          "comparator": ">=",
+          "period": "periodo anual"
+        }
+      },
+      {
+        "id": "AJ-021",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "vacaciones",
+          "action": "compensarse con remuneracion",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-022",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "threshold_value",
+          "threshold_unit",
+          "comparator",
+          "period_presence"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": null,
+          "action": "otorgar, por lo menos, dia de descanso con",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": 1,
+          "threshold_unit": "día",
+          "comparator": ">=",
+          "period": "por cada seis días de trabajo"
+        }
+      },
+      {
+        "id": "AJ-023",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "trabajo extraordinario no excedera de doce",
+          "action": "distribuirse en",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": "diario"
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": 12,
+          "threshold_unit": "horas",
+          "comparator": "<=",
+          "period": "una semana"
+        }
+      },
+      {
+        "id": "AJ-024",
+        "doc_id": "lft-mexico",
+        "estrato": "legislacion|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "permission",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-025",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "it allows you to specify that",
+          "action": "satisfy boolean (truth-value) expression",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-026",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|condicion|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-027",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "not-null constraint simply specifies that column",
+          "action": "assume null value",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-028",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "however, column",
+          "action": "have",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 1,
+          "threshold_unit": "explicit not-null constraint",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-029",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": "table",
+          "action": "have",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": "<=",
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 1,
+          "threshold_unit": "primary key",
+          "comparator": "<=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-030",
+        "doc_id": "postgresql-18-constraints",
+        "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "obligation",
+          "subject": "foreign key",
+          "action": "reference columns that either are primary key or",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "obligation",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-031",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": "obligation",
+          "subject": "esta variable",
+          "action": "ser tratada como de solo lectura por usuario.",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-032",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": false,
+        "error_fields": [],
+        "ir": {
+          "modality": "prohibition",
+          "subject": "cadena sin formato",
+          "action": "terminar en numero impar de caracteres \\",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-033",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 2,
+          "threshold_unit": "literales",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-034",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|umbral_numerico|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality",
+          "threshold_value",
+          "threshold_unit",
+          "comparator"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": 0,
+          "threshold_unit": "índice",
+          "comparator": "=",
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-035",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|condicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": null,
+          "subject": null,
+          "action": null,
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "definition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      },
+      {
+        "id": "AJ-036",
+        "doc_id": "python-313-introduccion-es",
+        "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+        "error": true,
+        "error_fields": [
+          "modality"
+        ],
+        "ir": {
+          "modality": "permission",
+          "subject": null,
+          "action": "modificar, son immutable",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        },
+        "gt": {
+          "modality": "prohibition",
+          "threshold_value": null,
+          "threshold_unit": null,
+          "comparator": null,
+          "period": null
+        }
+      }
+    ]
+  },
+  "congelamiento_0a0b_intacto": true,
+  "formal_sin_via_mecanica": 0,
+  "puerta_0c": "no_superada_discovery_only",
+  "motivo": "cota Wilson >2% en agregado y/o estratos (muestra insuficiente por estrato: n>=133 con 0 errores) y/o errores de extraccion; sin fusionar estratos"
+}

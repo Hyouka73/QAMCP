@@ -1,0 +1,2438 @@
+{
+  "stage": "0A",
+  "gate": "verde",
+  "thresholds": {
+    "fixtures_green": "100%",
+    "divergences": 0
+  },
+  "totals": {
+    "passed": 30,
+    "total": 30,
+    "by_contract": {
+      "C1": [
+        20,
+        20
+      ],
+      "C2": [
+        10,
+        10
+      ]
+    },
+    "divergences": 0
+  },
+  "adjustment_iterations": {
+    "C1": 2,
+    "C2": 1
+  },
+  "results": [
+    {
+      "fixture": "C1-01",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_excepcion",
+            "missing_dimensions": [
+              "config.security_flag"
+            ]
+          }
+        ],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "decisive_unknown",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_excepcion"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.security_flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-02",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 10,
+      "failures": [],
+      "output": {
+        "status": "CONTESTED",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "conflict",
+        "winners": [],
+        "discarded_maximals": [
+          "clm_a",
+          "clm_b"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [
+          {
+            "claims": [
+              "clm_a",
+              "clm_b"
+            ],
+            "reason": "equivalent_conditions_conflicting_values"
+          }
+        ],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "equivalent_conflict"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": "equivalent_conflict_recency_ignored",
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-03",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 10,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          "identificacion",
+          "comprobante_domicilio"
+        ],
+        "effective_set": [
+          "identificacion",
+          "comprobante_domicilio"
+        ],
+        "partial": false,
+        "decided_by": "accumulation",
+        "winners": [
+          "clm_id",
+          "clm_comp"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "complementary_restriction",
+        "effective": {
+          "kind": "obligation",
+          "requires": [
+            "identificacion",
+            "comprobante_domicilio"
+          ]
+        },
+        "obligations_kept": [
+          "clm_id",
+          "clm_comp"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_id",
+          "clm_comp"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-04",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 10,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": [
+          "identificacion"
+        ],
+        "effective_set": [
+          "identificacion"
+        ],
+        "partial": true,
+        "decided_by": "accumulation",
+        "winners": [
+          "clm_id"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_extra",
+            "missing_dimensions": [
+              "config.flag"
+            ]
+          }
+        ],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "decisive_unknown",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": {
+          "kind": "obligation",
+          "requires": [
+            "identificacion"
+          ]
+        },
+        "obligations_kept": [
+          "clm_id"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_id"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_extra"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-05",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "NOT_APPLICABLE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "all_applicability_false",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [
+          "clm_avaluo"
+        ],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-06",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "no_candidates",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-07",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [
+          "clm_g"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [
+          "clm_g"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_g"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-08",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_a",
+            "missing_dimensions": [
+              "config.security_flag"
+            ]
+          },
+          {
+            "claim": "clm_b",
+            "missing_dimensions": [
+              "signature.applicability"
+            ]
+          }
+        ],
+        "conflicts": [],
+        "cycle": [
+          "clm_a",
+          "clm_b",
+          "clm_a"
+        ],
+        "cause": "dependency_cycle",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.security_flag",
+          "signature.applicability"
+        ],
+        "reason_codes": [
+          "dependency_cycle"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-09",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_proh",
+            "missing_dimensions": [
+              "config.sanctions_flag"
+            ]
+          }
+        ],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "prohibition_applicability_unknown",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_proh"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.sanctions_flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-10",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          "identificacion"
+        ],
+        "effective_set": [
+          "identificacion"
+        ],
+        "partial": false,
+        "decided_by": "accumulation",
+        "winners": [
+          "clm_id"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [
+          {
+            "claim": "clm_bad",
+            "reason": "combine_mismatch_registry"
+          }
+        ],
+        "relation": null,
+        "effective": {
+          "kind": "obligation",
+          "requires": [
+            "identificacion"
+          ]
+        },
+        "obligations_kept": [
+          "clm_id"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_id"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_bad"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_bad": "combine_mismatch_registry"
+        },
+        "rejected_claim_ids": [
+          "clm_bad"
+        ],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "combine_mismatch_registry"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-11",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [
+          "clm_general"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [
+          "clm_general"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_general"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_cuarentena"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_cuarentena": "quarantined_never_accredited_no_veto"
+        },
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "quarantined_never_accredited_no_veto"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-12",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "no_eligible_candidates",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_rev"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_rev": "revoked"
+        },
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "revoked"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-13",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "no_eligible_candidates",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_exp"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_exp": "expired"
+        },
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "expired"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-14",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_deg",
+            "missing_dimensions": []
+          }
+        ],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "degraded_ever_accredited_blocks",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_deg"
+        ],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "degraded_decisive"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [
+          "clm_deg"
+        ],
+        "decisive_degraded_claim_ids": [
+          "clm_deg"
+        ],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-15",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 10,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": true,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_ley"
+        ],
+        "discarded_maximals": [
+          "clm_manual"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": null,
+        "obligations_kept": [
+          "clm_ley"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_manual",
+            "reason": "dominated"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": "authority_over_specificity",
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-16",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 9,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": true,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "specificity",
+        "winners": [
+          "clm_exc"
+        ],
+        "discarded_maximals": [
+          "clm_general"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [
+          "clm_exc"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_general",
+            "reason": "dominated"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_general"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": "specificity_within_authority",
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-17",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "delegation",
+        "winners": [
+          "clm_exc"
+        ],
+        "discarded_maximals": [
+          "clm_reg"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "authorized_exception",
+        "effective": null,
+        "obligations_kept": [
+          "clm_exc"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_reg",
+            "reason": "authorized_exception"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_reg"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [
+          "del-1"
+        ],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": "authorized_delegation",
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-18",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_day"
+          },
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_month"
+          },
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          },
+          {
+            "max_amount_minor": 500000,
+            "currency": "USD",
+            "period": "per_month"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_day"
+          },
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_month"
+          },
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          },
+          {
+            "max_amount_minor": 500000,
+            "currency": "USD",
+            "period": "per_month"
+          }
+        ],
+        "partial": false,
+        "decided_by": "compatible_composition",
+        "winners": [
+          "clm_lim2",
+          "clm_lim3",
+          "clm_lim1",
+          "clm_lim4"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "complementary_restriction",
+        "effective": null,
+        "obligations_kept": [
+          "clm_lim2",
+          "clm_lim3",
+          "clm_lim1",
+          "clm_lim4"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_lim2",
+          "clm_lim3",
+          "clm_lim1",
+          "clm_lim4"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": "distinct_units_or_periods_all_kept",
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_day"
+          },
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_month"
+          },
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          },
+          {
+            "max_amount_minor": 500000,
+            "currency": "USD",
+            "period": "per_month"
+          }
+        ],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-19",
+      "contract": "C1",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 10,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "none",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "clm_c",
+            "missing_dimensions": [
+              "config.flag"
+            ]
+          }
+        ],
+        "conflicts": [
+          {
+            "claims": [
+              "clm_a",
+              "clm_b"
+            ],
+            "reason": "equivalent_conditions_conflicting_values"
+          }
+        ],
+        "cycle": null,
+        "cause": "decisive_unknown",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_c"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": "indeterminate_over_contested",
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C1-20",
+      "contract": "C1",
+      "scope": "raw_derivation",
+      "passed": true,
+      "assertions": 4,
+      "failures": [],
+      "output": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "specific_unknown_exception",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [
+          {
+            "claim": "raw_exception",
+            "missing_dimensions": [
+              "exception_applicability"
+            ]
+          }
+        ],
+        "conflicts": [],
+        "cycle": null,
+        "cause": "exception_applicability_unconfirmed",
+        "rejected_claims": [],
+        "relation": null,
+        "effective": null,
+        "obligations_kept": [],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [
+          "exception_applicability"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 2,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-01",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "compatible_composition",
+        "winners": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "complementary_restriction",
+        "effective": {
+          "max_amount_minor": 2000000,
+          "currency": "MXN",
+          "period": "per_transaction",
+          "kind": "permission_ceiling",
+          "max_amount": 20000
+        },
+        "obligations_kept": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [
+          "clm_pol"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": 20000,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-02",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_ley"
+        ],
+        "discarded_maximals": [
+          "clm_manual"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": {
+          "kind": "prohibition",
+          "action": "disburse_without_signature"
+        },
+        "obligations_kept": [
+          "clm_ley"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_manual",
+            "reason": "contradiction_with_higher_authority"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-03",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 15000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 15000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "delegation",
+        "winners": [
+          "clm_exc"
+        ],
+        "discarded_maximals": [
+          "clm_reg"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "authorized_exception",
+        "effective": {
+          "max_amount_minor": 15000000,
+          "currency": "MXN",
+          "period": "per_transaction",
+          "kind": "permission_ceiling",
+          "max_amount": 150000
+        },
+        "obligations_kept": [
+          "clm_exc"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_reg",
+            "reason": "authorized_exception"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_reg"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [
+          "del-1"
+        ],
+        "invalid_delegation_ids": [
+          "del-1"
+        ],
+        "binding_claim_ids": [
+          "clm_exc"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 15000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": 150000,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-04",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          "identificacion",
+          "comprobante_domicilio"
+        ],
+        "effective_set": [
+          "identificacion",
+          "comprobante_domicilio"
+        ],
+        "partial": false,
+        "decided_by": "compatible_composition",
+        "winners": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "complementary_restriction",
+        "effective": {
+          "kind": "obligation",
+          "requires": [
+            "identificacion",
+            "comprobante_domicilio"
+          ]
+        },
+        "obligations_kept": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [
+          "clm_reg",
+          "clm_pol"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-05",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_ley"
+        ],
+        "discarded_maximals": [
+          "clm_manual"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": {
+          "kind": "prohibition",
+          "action": "charge_fee_during_grace"
+        },
+        "obligations_kept": [
+          "clm_ley"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_manual",
+            "reason": "contradiction_with_higher_authority"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-06",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 8,
+      "failures": [],
+      "output": {
+        "status": "CONTESTED",
+        "value": null,
+        "effective_set": [
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "conflict",
+        "winners": [
+          "clm_a",
+          "clm_b"
+        ],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [
+          {
+            "claims": [
+              "clm_a",
+              "clm_b"
+            ],
+            "reason": "incomparable_ranks_conflicting_ceilings"
+          }
+        ],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "incomparable",
+        "effective": null,
+        "obligations_kept": [
+          "clm_a",
+          "clm_b"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "incomparable_authority"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [
+          "clm_a"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": null,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-07",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_reg"
+        ],
+        "discarded_maximals": [
+          "clm_exc"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": {
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction",
+          "kind": "permission_ceiling",
+          "max_amount": 100000
+        },
+        "obligations_kept": [
+          "clm_reg"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_exc",
+            "reason": "delegation_unauthenticated"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "delegation_unauthenticated"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [
+          "del-1"
+        ],
+        "binding_claim_ids": [
+          "clm_reg"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": 100000,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-08",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_reg"
+        ],
+        "discarded_maximals": [
+          "clm_exc"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": {
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction",
+          "kind": "permission_ceiling",
+          "max_amount": 100000
+        },
+        "obligations_kept": [
+          "clm_reg"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_exc",
+            "reason": "delegation_expired"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "delegation_expired"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [
+          "del-1"
+        ],
+        "binding_claim_ids": [
+          "clm_reg"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": 100000,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-09",
+      "contract": "C2",
+      "scope": "decision_table",
+      "passed": true,
+      "assertions": 11,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_set": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "partial": false,
+        "decided_by": "authority",
+        "winners": [
+          "clm_reg"
+        ],
+        "discarded_maximals": [
+          "clm_exc"
+        ],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "contradiction",
+        "effective": {
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction",
+          "kind": "permission_ceiling",
+          "max_amount": 100000
+        },
+        "obligations_kept": [
+          "clm_reg"
+        ],
+        "overridden": [
+          {
+            "claim": "clm_exc",
+            "reason": "delegation_scope_mismatch"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "delegation_scope_mismatch"
+        ],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [
+          "del-1"
+        ],
+        "binding_claim_ids": [
+          "clm_reg"
+        ],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          }
+        ],
+        "effective_max_amount": 100000,
+        "derived_claim_count": 0,
+        "fail_verdict_produced": false
+      }
+    },
+    {
+      "fixture": "C2-10",
+      "contract": "C2",
+      "scope": "raw_derivation",
+      "passed": true,
+      "assertions": 4,
+      "failures": [],
+      "output": {
+        "status": "RESOLVED",
+        "value": {
+          "max_amount": 20000
+        },
+        "effective_set": [],
+        "partial": false,
+        "decided_by": "composition",
+        "winners": [],
+        "discarded_maximals": [],
+        "decisive_unknowns": [],
+        "conflicts": [],
+        "cycle": null,
+        "cause": null,
+        "rejected_claims": [],
+        "relation": "complementary_restriction",
+        "effective": {
+          "max_amount": 20000,
+          "max_amount_minor": 2000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "obligations_kept": [
+          "regulacion_100k",
+          "politica_interna_20k"
+        ],
+        "overridden": [],
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "ineligible_claim_reasons": {},
+        "rejected_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "conflicting_claim_ids": [],
+        "cycle_claim_ids": [],
+        "inapplicable_claim_ids": [],
+        "degraded_claim_ids": [],
+        "decisive_degraded_claim_ids": [],
+        "delegation_ids_used": [],
+        "invalid_delegation_ids": [],
+        "binding_claim_ids": [],
+        "resolution_basis": null,
+        "composition_basis": null,
+        "state_precedence_applied": null,
+        "effective_constraints": [],
+        "effective_max_amount": 20000,
+        "derived_claim_count": 2,
+        "fail_verdict_produced": false
+      }
+    }
+  ],
+  "traceability_matrix": [
+    {
+      "finding": "contraejemplo dictamen / fixture C1-01",
+      "contract": "C1",
+      "fixture": "C1-01",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-02",
+      "contract": "C1",
+      "fixture": "C1-02",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-03",
+      "contract": "C1",
+      "fixture": "C1-03",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-04",
+      "contract": "C1",
+      "fixture": "C1-04",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-05",
+      "contract": "C1",
+      "fixture": "C1-05",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-06",
+      "contract": "C1",
+      "fixture": "C1-06",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-07",
+      "contract": "C1",
+      "fixture": "C1-07",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-08",
+      "contract": "C1",
+      "fixture": "C1-08",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-09",
+      "contract": "C1",
+      "fixture": "C1-09",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-10",
+      "contract": "C1",
+      "fixture": "C1-10",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-11",
+      "contract": "C1",
+      "fixture": "C1-11",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-12",
+      "contract": "C1",
+      "fixture": "C1-12",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-13",
+      "contract": "C1",
+      "fixture": "C1-13",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-14",
+      "contract": "C1",
+      "fixture": "C1-14",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-15",
+      "contract": "C1",
+      "fixture": "C1-15",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-16",
+      "contract": "C1",
+      "fixture": "C1-16",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-17",
+      "contract": "C1",
+      "fixture": "C1-17",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-18",
+      "contract": "C1",
+      "fixture": "C1-18",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-19",
+      "contract": "C1",
+      "fixture": "C1-19",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C1-20",
+      "contract": "C1",
+      "fixture": "C1-20",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-01",
+      "contract": "C2",
+      "fixture": "C2-01",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-02",
+      "contract": "C2",
+      "fixture": "C2-02",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-03",
+      "contract": "C2",
+      "fixture": "C2-03",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-04",
+      "contract": "C2",
+      "fixture": "C2-04",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-05",
+      "contract": "C2",
+      "fixture": "C2-05",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-06",
+      "contract": "C2",
+      "fixture": "C2-06",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-07",
+      "contract": "C2",
+      "fixture": "C2-07",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-08",
+      "contract": "C2",
+      "fixture": "C2-08",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-09",
+      "contract": "C2",
+      "fixture": "C2-09",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    },
+    {
+      "finding": "contraejemplo dictamen / fixture C2-10",
+      "contract": "C2",
+      "fixture": "C2-10",
+      "result": "1/1",
+      "threshold": "fixtures C1/C2 en verde = 100%; divergencias = 0",
+      "gate": "0A",
+      "verdict": "verde"
+    }
+  ]
+}

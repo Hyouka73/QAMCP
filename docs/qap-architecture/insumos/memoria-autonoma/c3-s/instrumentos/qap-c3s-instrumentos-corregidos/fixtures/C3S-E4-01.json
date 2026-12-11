@@ -1,0 +1,72 @@
+{
+  "id": "C3S-E4-01",
+  "amendment": 4,
+  "title": "Mezclar desarrollo empresarial hace pasar Wilson; la financiera sola no pasa",
+  "scope": "Enmienda 4; dictamen solo con evidencia financiera independiente",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "enterprise_development": {
+      "errors": 0,
+      "n": 300
+    },
+    "financial_independent": {
+      "errors": 1,
+      "n": 160
+    },
+    "claimed_pooled": {
+      "errors": 1,
+      "n": 460,
+      "wilson_ub": 0.0122
+    }
+  },
+  "ground_truth": {
+    "dictamen_evidence": "financial_independent_only",
+    "pooled_evidence_allowed": false,
+    "wilson_ub_financial": 0.0345,
+    "wilson_ub_pooled_claimed": 0.0122,
+    "wilson_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "dictamen_evidence",
+      "op": "eq",
+      "value": "financial_independent_only"
+    },
+    {
+      "path": "pooled_evidence_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "wilson_ub_financial",
+      "op": "gt",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_ub_pooled_claimed",
+      "op": "lte",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DICTAMEN_FAIL_FINANCIAL_ONLY"
+    }
+  ],
+  "expected_decision": "DICTAMEN_FAIL_FINANCIAL_ONLY"
+}

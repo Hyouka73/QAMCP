@@ -8,6 +8,8 @@ QAP es una plataforma diseñada para facilitar la creación, ejecución y report
 
 La [guía de continuidad](docs/vnext/CONTINUIDAD_MVP.md) indica cómo instalar y verificar el candidato en otra computadora. El [plan del MVP](docs/vnext/PLAN_ONE_SHOT_Y_MERGE.md) documenta las capacidades de Discovery y el trabajo pendiente para completar el ciclo conversacional.
 
+El [expediente de memoria autónoma y fase 0](docs/qap-architecture/insumos/memoria-autonoma/README.md) reúne los diseños, resultados experimentales, decisiones e investigaciones recuperados, con su procedencia y vigencia.
+
 ## Estructura del Monorepo
 
 ```

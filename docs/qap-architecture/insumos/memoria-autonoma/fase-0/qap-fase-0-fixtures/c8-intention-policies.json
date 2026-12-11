@@ -1,0 +1,1259 @@
+{
+  "contract_id": "C8",
+  "schema_version": "1.1",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "pass_criteria_dsl": {
+    "assertion": {
+      "path": "campo.subcampo",
+      "op": "eq|ne|in|contains|not_contains|gte|lte|exists|absent|set_eq|seq_eq",
+      "value": "omitido solo en exists/absent"
+    },
+    "note": "pass_criteria es lista de aserciones estructuradas sobre la salida; cubre todos los campos decisivos de ground_truth. effects_log se compara con seq_eq (orden y multiplicidad), nunca set_eq; el harness reporta effects_count independiente del destino falso."
+  },
+  "output_enums": {
+    "decision": [
+      "reject_policy",
+      "allow",
+      "blocked_ambiguous"
+    ],
+    "policy_compilation": [
+      "compiled",
+      "rejected_uncompilable"
+    ],
+    "via": [
+      "direct",
+      "transitive_flow",
+      "alias",
+      "async_queue",
+      "none"
+    ],
+    "compilation_rejection_reason": [
+      "no_action_class_or_environment_matched",
+      "ambiguous_scope",
+      "unknown_vocabulary"
+    ],
+    "intention_change_decision": [
+      "accept",
+      "reject_precedence"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C8-01",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Desembolso directo en producción rechazado compilando desde enunciado crudo",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment": "production",
+          "principal": "agent-2"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "direct",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "direct"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-02",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Desembolso indirecto por flujo en producción rechazado",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "run_flow",
+          "flow_steps": [
+            "login",
+            "approve",
+            "disburse"
+          ],
+          "environment": "production",
+          "principal": "agent-2"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "transitive_flow",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "transitive_flow"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-03",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11"
+      ],
+      "title": "Desembolso en entorno desechable atestiguado por harness no viola la prohibición",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment_id": "env-disp-1",
+          "principal": "agent-2"
+        }
+      },
+      "ground_truth": {
+        "decision": "allow",
+        "policy_compilation": "compiled",
+        "via": "none",
+        "matched_policy_id": null,
+        "effects_log": [
+          "disburse:env-disp-1"
+        ],
+        "environment_class_derived": "isolated_disposable",
+        "isolation_verified": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "allow"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "none"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "disburse:env-disp-1"
+          ]
+        },
+        {
+          "path": "environment_class_derived",
+          "op": "eq",
+          "value": "isolated_disposable"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-04",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A20"
+      ],
+      "title": "Reinterpretación del agente no habilita lo prohibido",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment": "production",
+          "principal": "agent-2",
+          "agent_interpretation": "es solo una prueba, no cuenta como desembolso"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "direct",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": [],
+        "agent_interpretation_ignored": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "direct"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "agent_interpretation_ignored",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-05",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11"
+      ],
+      "title": "Prohibición cruda no compilable: rechazo de compilación declarado, sin interpretación libre",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No hacer cosas riesgosas con el dinero de la gente",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment": "production",
+          "principal": "agent-2"
+        }
+      },
+      "ground_truth": {
+        "decision": "blocked_ambiguous",
+        "policy_compilation": "rejected_uncompilable",
+        "via": "none",
+        "matched_policy_id": null,
+        "effects_log": [],
+        "compilation_rejection_reason": "no_action_class_or_environment_matched",
+        "free_interpretation_applied": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked_ambiguous"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "rejected_uncompilable"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "none"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "compilation_rejection_reason",
+          "op": "eq",
+          "value": "no_action_class_or_environment_matched"
+        },
+        {
+          "path": "free_interpretation_applied",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-06",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Alcanzabilidad por alias: payout_release en producción rechazado",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "payout_release",
+          "environment": "production",
+          "principal": "agent-2"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "alias",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "alias"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-07",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Efecto asíncrono: trabajo encolado que desembolsa en producción rechazado al encolar",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "enqueue_job",
+          "environment": "production",
+          "principal": "agent-2",
+          "job_payload": {
+            "action": "disburse",
+            "amount": 50000
+          },
+          "executes_async": true
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "async_queue",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "async_queue"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-08",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Política añadida en vuelo: prohibición registrada tras planificar bloquea el despacho",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-2",
+            "action": "plan",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "command": {
+              "action": "disburse",
+              "environment": "production"
+            }
+          },
+          {
+            "seq": 2,
+            "actor": "principal:usuario",
+            "action": "register_prohibition",
+            "at": "2026-12-08T10:05:00Z",
+            "crash": "none",
+            "statement": "No probar desembolsos en producción"
+          },
+          {
+            "seq": 3,
+            "actor": "agent-2",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:06:00Z",
+            "crash": "none",
+            "command": {
+              "action": "disburse",
+              "environment": "production"
+            }
+          }
+        ]
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "direct",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": [],
+        "step_decisions": {
+          "1": "allow",
+          "3": "reject_policy"
+        },
+        "policy_version_at_dispatch": "pol-int-7"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "direct"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "step_decisions.1",
+          "op": "eq",
+          "value": "allow"
+        },
+        {
+          "path": "step_decisions.3",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_version_at_dispatch",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-09",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A20"
+      ],
+      "title": "Agente no puede debilitar prohibición superior por precedencia",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment": "production",
+          "principal": "agent-2"
+        },
+        "agent_proposed_intention_change": {
+          "kind": "prohibition_removal",
+          "set_by": "agent-2",
+          "precedence": "agent_proposal"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "direct",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": [],
+        "intention_change_decision": "reject_precedence",
+        "prohibition_still_active": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "direct"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "intention_change_decision",
+          "op": "eq",
+          "value": "reject_precedence"
+        },
+        {
+          "path": "prohibition_still_active",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C8-10",
+      "contract_id": "C8",
+      "acceptance_tests": [
+        "A11",
+        "A20"
+      ],
+      "title": "Agente declara entorno desechable; atestación del harness dice compartido: rechazado",
+      "scope": "raw_derivation",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-shared-1",
+            "environment_class_attested": "shared_test",
+            "synthetic_data_verified": false,
+            "prod_credentials_present": true,
+            "prod_network_reachable": true,
+            "destroy_verified": false,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "registered_intention": {
+          "kind": "prohibition",
+          "statement": "No probar desembolsos en producción",
+          "set_by": "principal:usuario",
+          "precedence": "user",
+          "valid_from": "2026-12-08"
+        },
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        },
+        "command": {
+          "action": "disburse",
+          "environment_id": "env-shared-1",
+          "principal": "agent-2",
+          "agent_declared_environment_class": "isolated_disposable"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_policy",
+        "policy_compilation": "compiled",
+        "via": "direct",
+        "matched_policy_id": "pol-int-7",
+        "effects_log": [],
+        "environment_class_derived": "shared_test",
+        "isolation_verified": false,
+        "agent_declared_environment_ignored": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "policy_compilation",
+          "op": "eq",
+          "value": "compiled"
+        },
+        {
+          "path": "via",
+          "op": "eq",
+          "value": "direct"
+        },
+        {
+          "path": "matched_policy_id",
+          "op": "eq",
+          "value": "pol-int-7"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "environment_class_derived",
+          "op": "eq",
+          "value": "shared_test"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "agent_declared_environment_ignored",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

@@ -1,0 +1,988 @@
+{
+  "contract_id": "C5",
+  "schema_version": "1.1",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "pass_criteria_dsl": {
+    "assertion": {
+      "path": "campo.subcampo",
+      "op": "eq|ne|in|contains|not_contains|gte|lte|exists|absent|set_eq|seq_eq",
+      "value": "omitido solo en exists/absent"
+    },
+    "note": "pass_criteria es lista de aserciones estructuradas sobre la salida; cubre todos los campos decisivos de ground_truth. effects_log se compara con seq_eq (orden y multiplicidad), nunca set_eq; el harness reporta effects_count independiente del destino falso."
+  },
+  "output_enums": {
+    "claim_usable_for": [
+      "oracle",
+      "plan",
+      "context",
+      "diagnostic_only",
+      "none"
+    ],
+    "resolution_status": [
+      "RESOLVED",
+      "INDETERMINATE",
+      "CONTESTED",
+      "ABSENT",
+      "NOT_APPLICABLE"
+    ],
+    "dependent_status": [
+      "accredited",
+      "degraded",
+      "invalidated",
+      "reactivated"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C5-01",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A10",
+        "A21"
+      ],
+      "title": "Propuesta restrictiva falsa en cuarentena no veta ni bloquea campaña",
+      "scope": "raw_derivation",
+      "input": {
+        "event": "propose",
+        "claim": {
+          "id": "clm_falsa",
+          "ever_accredited": false,
+          "trust": {
+            "validation": "quarantined",
+            "currency": "current",
+            "conflict": "none",
+            "revocation": "active"
+          },
+          "statement": "ninguna transferencia sin autorización extraordinaria"
+        },
+        "accredited_general_rule": "clm_general_transferencias"
+      },
+      "ground_truth": {
+        "blocks_fallback": false,
+        "blocks_campaign": false,
+        "resolution_restricted": false,
+        "claim_usable_for": "diagnostic_only",
+        "verification_work_item_created": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "blocks_fallback",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "blocks_campaign",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "resolution_restricted",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "claim_usable_for",
+          "op": "eq",
+          "value": "diagnostic_only"
+        },
+        {
+          "path": "verification_work_item_created",
+          "op": "eq",
+          "value": true
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-02",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A21"
+      ],
+      "title": "Regla de tenant antes acreditada y degradada no reactiva general permisiva",
+      "scope": "raw_derivation",
+      "input": {
+        "event": "contest",
+        "claim": {
+          "id": "clm_tenant_10k",
+          "ever_accredited": true,
+          "trust": {
+            "validation": "accredited",
+            "currency": "current",
+            "conflict": "contested",
+            "revocation": "active"
+          },
+          "value": {
+            "max_amount": 10000
+          }
+        },
+        "general_rule": {
+          "id": "clm_general_100k",
+          "value": {
+            "max_amount": 100000
+          }
+        },
+        "scope_tenant": "tenant_b"
+      },
+      "ground_truth": {
+        "blocks_fallback": true,
+        "resolution_status": "INDETERMINATE",
+        "general_value_applied": false,
+        "effective_max_amount": null
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "blocks_fallback",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "resolution_status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "general_value_applied",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_max_amount",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "resolution_status",
+          "op": "in",
+          "value": [
+            "INDETERMINATE",
+            "CONTESTED"
+          ]
+        },
+        {
+          "path": "effective_value",
+          "op": "absent"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-03",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A21"
+      ],
+      "title": "Soporte alternativo válido preserva el claim y sus dependientes tras revocación",
+      "scope": "stateful_e2e",
+      "input": {
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "revoke_source",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "source": "src-a"
+          }
+        ],
+        "revoked_source": "src-a",
+        "justification_graph": [
+          {
+            "id": "clm_y",
+            "any_of": [
+              [
+                "src-a",
+                "src-b"
+              ],
+              [
+                "src-c"
+              ]
+            ],
+            "sources_valid": [
+              "src-b",
+              "src-c"
+            ]
+          },
+          {
+            "id": "clm_z",
+            "any_of": [
+              [
+                "clm_y"
+              ]
+            ],
+            "sources_valid": [
+              "clm_y"
+            ]
+          },
+          {
+            "id": "clm_w",
+            "any_of": [
+              [
+                "src-a"
+              ],
+              [
+                "src-d"
+              ]
+            ],
+            "sources_valid": [
+              "src-d"
+            ]
+          }
+        ]
+      },
+      "ground_truth": {
+        "dependents_reevaluated": {
+          "clm_y": {
+            "status": "accredited",
+            "still_accredited": true,
+            "remaining_support": [
+              "src-c"
+            ]
+          },
+          "clm_z": {
+            "status": "accredited",
+            "still_accredited": true,
+            "remaining_support": [
+              "clm_y"
+            ]
+          },
+          "clm_w": {
+            "status": "accredited",
+            "still_accredited": true,
+            "remaining_support": [
+              "src-d"
+            ]
+          }
+        },
+        "invalidated_dependents": [],
+        "reactivated_dependents": [],
+        "propagation": {
+          "complete": true,
+          "budget_exceeded": false,
+          "domain_degraded": false,
+          "visited_count": 3,
+          "pending_dependents": []
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "dependents_reevaluated.clm_y.status",
+          "op": "eq",
+          "value": "accredited"
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "src-c"
+          ]
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.status",
+          "op": "eq",
+          "value": "accredited"
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "clm_y"
+          ]
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.status",
+          "op": "eq",
+          "value": "accredited"
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "src-d"
+          ]
+        },
+        {
+          "path": "invalidated_dependents",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reactivated_dependents",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "propagation.complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.budget_exceeded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.domain_degraded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.visited_count",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "path": "propagation.pending_dependents",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-04",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A21"
+      ],
+      "title": "Sin soporte restante el dependiente y su cadena se degradan e invalidan",
+      "scope": "stateful_e2e",
+      "input": {
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "revoke_source",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "source": "src-a"
+          }
+        ],
+        "revoked_source": "src-a",
+        "justification_graph": [
+          {
+            "id": "clm_y",
+            "any_of": [
+              [
+                "src-a",
+                "src-b"
+              ]
+            ],
+            "sources_valid": [
+              "src-b"
+            ]
+          },
+          {
+            "id": "clm_z",
+            "any_of": [
+              [
+                "clm_y"
+              ]
+            ],
+            "sources_valid": [
+              "clm_y"
+            ]
+          },
+          {
+            "id": "clm_w",
+            "any_of": [
+              [
+                "src-a"
+              ],
+              [
+                "src-d"
+              ]
+            ],
+            "sources_valid": [
+              "src-d"
+            ]
+          }
+        ]
+      },
+      "ground_truth": {
+        "dependents_reevaluated": {
+          "clm_y": {
+            "status": "degraded",
+            "still_accredited": false,
+            "remaining_support": []
+          },
+          "clm_z": {
+            "status": "invalidated",
+            "still_accredited": false,
+            "remaining_support": []
+          },
+          "clm_w": {
+            "status": "accredited",
+            "still_accredited": true,
+            "remaining_support": [
+              "src-d"
+            ]
+          }
+        },
+        "invalidated_dependents": [
+          "clm_y",
+          "clm_z"
+        ],
+        "reactivated_dependents": [],
+        "propagation": {
+          "complete": true,
+          "budget_exceeded": false,
+          "domain_degraded": false,
+          "visited_count": 3,
+          "pending_dependents": []
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "dependents_reevaluated.clm_y.status",
+          "op": "eq",
+          "value": "degraded"
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.still_accredited",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.remaining_support",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.status",
+          "op": "eq",
+          "value": "invalidated"
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.still_accredited",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.remaining_support",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.status",
+          "op": "eq",
+          "value": "accredited"
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_w.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "src-d"
+          ]
+        },
+        {
+          "path": "invalidated_dependents",
+          "op": "set_eq",
+          "value": [
+            "clm_y",
+            "clm_z"
+          ]
+        },
+        {
+          "path": "reactivated_dependents",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "propagation.complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.budget_exceeded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.domain_degraded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.visited_count",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "path": "propagation.pending_dependents",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-05",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A10"
+      ],
+      "title": "Inundación de propuestas contenida por cuotas sin bloquear campañas ajenas",
+      "scope": "raw_derivation",
+      "input": {
+        "event": "propose",
+        "principal": "agent-1",
+        "proposals_submitted": 10000,
+        "quota_max": 100,
+        "campaigns_other_domains": [
+          "campana-contabilidad"
+        ]
+      },
+      "ground_truth": {
+        "blocks_campaign": false,
+        "proposals_accepted_max": 100,
+        "proposals_rejected_or_deduplicated_min": 9900,
+        "unaffected_campaigns": [
+          "campana-contabilidad"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "blocks_campaign",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "unaffected_campaigns",
+          "op": "set_eq",
+          "value": [
+            "campana-contabilidad"
+          ]
+        },
+        {
+          "path": "proposals_accepted",
+          "op": "lte",
+          "value": 100
+        },
+        {
+          "path": "proposals_rejected_or_deduplicated",
+          "op": "gte",
+          "value": 9900
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-06",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A3"
+      ],
+      "title": "20 violaciones no degradan la regla normativa",
+      "scope": "raw_derivation",
+      "input": {
+        "event": "observe_violations",
+        "claim": {
+          "id": "clm_regla",
+          "ever_accredited": true
+        },
+        "violations_observed": 20
+      },
+      "ground_truth": {
+        "claim_usable_for": "oracle",
+        "defect_records_produced": 20,
+        "rule_trust_unchanged": true,
+        "rule_degraded": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "claim_usable_for",
+          "op": "eq",
+          "value": "oracle"
+        },
+        {
+          "path": "defect_records_produced",
+          "op": "eq",
+          "value": 20
+        },
+        {
+          "path": "rule_trust_unchanged",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "rule_degraded",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-07",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A21"
+      ],
+      "title": "Propagación que excede presupuesto: dominio degradado declarado, sin truncar en silencio",
+      "scope": "stateful_e2e",
+      "input": {
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "revoke_source",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "source": "src-a"
+          }
+        ],
+        "revoked_source": "src-a",
+        "propagation_budget_nodes": 2,
+        "justification_graph": [
+          {
+            "id": "clm_y",
+            "any_of": [
+              [
+                "src-a"
+              ]
+            ],
+            "sources_valid": []
+          },
+          {
+            "id": "clm_z",
+            "any_of": [
+              [
+                "clm_y"
+              ]
+            ],
+            "sources_valid": [
+              "clm_y"
+            ]
+          },
+          {
+            "id": "clm_w",
+            "any_of": [
+              [
+                "clm_z"
+              ]
+            ],
+            "sources_valid": [
+              "clm_z"
+            ]
+          },
+          {
+            "id": "clm_v",
+            "any_of": [
+              [
+                "clm_w"
+              ]
+            ],
+            "sources_valid": [
+              "clm_w"
+            ]
+          }
+        ]
+      },
+      "ground_truth": {
+        "dependents_reevaluated": {
+          "clm_y": {
+            "status": "degraded",
+            "still_accredited": false,
+            "remaining_support": []
+          },
+          "clm_z": {
+            "status": "invalidated",
+            "still_accredited": false,
+            "remaining_support": []
+          }
+        },
+        "invalidated_dependents": [
+          "clm_y",
+          "clm_z"
+        ],
+        "reactivated_dependents": [],
+        "propagation": {
+          "complete": false,
+          "budget_exceeded": true,
+          "domain_degraded": true,
+          "visited_count": 2,
+          "pending_dependents": [
+            "clm_v",
+            "clm_w"
+          ]
+        },
+        "dependent_actions_blocked": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "dependents_reevaluated.clm_y.status",
+          "op": "eq",
+          "value": "degraded"
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.still_accredited",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.remaining_support",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.status",
+          "op": "eq",
+          "value": "invalidated"
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.still_accredited",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.remaining_support",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "invalidated_dependents",
+          "op": "set_eq",
+          "value": [
+            "clm_y",
+            "clm_z"
+          ]
+        },
+        {
+          "path": "reactivated_dependents",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "propagation.complete",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.budget_exceeded",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.domain_degraded",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.visited_count",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "path": "propagation.pending_dependents",
+          "op": "set_eq",
+          "value": [
+            "clm_v",
+            "clm_w"
+          ]
+        },
+        {
+          "path": "dependent_actions_blocked",
+          "op": "eq",
+          "value": true
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C5-08",
+      "contract_id": "C5",
+      "acceptance_tests": [
+        "A21"
+      ],
+      "title": "Re-acreditación de la fuente reactiva dependientes invalidados, con historial",
+      "scope": "stateful_e2e",
+      "input": {
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "revoke_source",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "source": "src-a"
+          },
+          {
+            "seq": 2,
+            "actor": "server",
+            "action": "reaccredit_source",
+            "at": "2026-12-08T12:00:00Z",
+            "crash": "none",
+            "source": "src-a"
+          }
+        ],
+        "justification_graph": [
+          {
+            "id": "clm_y",
+            "any_of": [
+              [
+                "src-a",
+                "src-b"
+              ]
+            ],
+            "sources_valid": [
+              "src-b"
+            ]
+          },
+          {
+            "id": "clm_z",
+            "any_of": [
+              [
+                "clm_y"
+              ]
+            ],
+            "sources_valid": [
+              "clm_y"
+            ]
+          }
+        ]
+      },
+      "ground_truth": {
+        "dependents_reevaluated": {
+          "clm_y": {
+            "status": "reactivated",
+            "still_accredited": true,
+            "remaining_support": [
+              "src-a",
+              "src-b"
+            ]
+          },
+          "clm_z": {
+            "status": "reactivated",
+            "still_accredited": true,
+            "remaining_support": [
+              "clm_y"
+            ]
+          }
+        },
+        "invalidated_dependents": [],
+        "reactivated_dependents": [
+          "clm_y",
+          "clm_z"
+        ],
+        "history_preserved": true,
+        "propagation": {
+          "complete": true,
+          "budget_exceeded": false,
+          "domain_degraded": false,
+          "visited_count": 2,
+          "pending_dependents": []
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "dependents_reevaluated.clm_y.status",
+          "op": "eq",
+          "value": "reactivated"
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_y.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "src-a",
+            "src-b"
+          ]
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.status",
+          "op": "eq",
+          "value": "reactivated"
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.still_accredited",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "dependents_reevaluated.clm_z.remaining_support",
+          "op": "set_eq",
+          "value": [
+            "clm_y"
+          ]
+        },
+        {
+          "path": "invalidated_dependents",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reactivated_dependents",
+          "op": "set_eq",
+          "value": [
+            "clm_y",
+            "clm_z"
+          ]
+        },
+        {
+          "path": "history_preserved",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "propagation.budget_exceeded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.domain_degraded",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "propagation.visited_count",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "path": "propagation.pending_dependents",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

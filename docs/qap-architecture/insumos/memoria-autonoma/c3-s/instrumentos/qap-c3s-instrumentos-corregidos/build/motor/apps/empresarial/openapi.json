@@ -1,0 +1,1474 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "empresarial (app desechable C3-S)",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/clientes/cliente": {
+      "post": {
+        "operationId": "crear_cliente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/clienteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/clientes/contacto_cliente": {
+      "post": {
+        "operationId": "crear_contacto_cliente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/contacto_clienteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/clientes/direccion_cliente": {
+      "post": {
+        "operationId": "crear_direccion_cliente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/direccion_clienteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/catalogo/producto": {
+      "post": {
+        "operationId": "crear_producto",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/productoInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/catalogo/categoria": {
+      "post": {
+        "operationId": "crear_categoria",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/categoriaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/catalogo/precio_lista": {
+      "post": {
+        "operationId": "crear_precio_lista",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/precio_listaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/inventario/almacen": {
+      "post": {
+        "operationId": "crear_almacen",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/almacenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/inventario/stock": {
+      "post": {
+        "operationId": "crear_stock",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/stockInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/inventario/movimiento_inventario": {
+      "post": {
+        "operationId": "crear_movimiento_inventario",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/movimiento_inventarioInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/pedidos/pedido": {
+      "post": {
+        "operationId": "crear_pedido",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/pedidoInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/pedidos/linea_pedido": {
+      "post": {
+        "operationId": "crear_linea_pedido",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/linea_pedidoInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/pedidos/descuento_pedido": {
+      "post": {
+        "operationId": "crear_descuento_pedido",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/descuento_pedidoInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/facturacion/factura": {
+      "post": {
+        "operationId": "crear_factura",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/facturaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/facturacion/pago_cliente": {
+      "post": {
+        "operationId": "crear_pago_cliente",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/pago_clienteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/facturacion/nota_credito": {
+      "post": {
+        "operationId": "crear_nota_credito",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/nota_creditoInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/envios/envio": {
+      "post": {
+        "operationId": "crear_envio",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/envioInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/envios/transportista": {
+      "post": {
+        "operationId": "crear_transportista",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/transportistaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    },
+    "/envios/devolucion": {
+      "post": {
+        "operationId": "crear_devolucion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/devolucionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "creado"
+          },
+          "422": {
+            "description": "violacion de regla"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "clienteInput": {
+        "type": "object",
+        "properties": {
+          "razon_social": {
+            "type": "string"
+          },
+          "rfc": {},
+          "email_contacto": {
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          },
+          "telefono": {},
+          "segmento": {},
+          "limite_credito": {
+            "multipleOf": 0.01
+          },
+          "dias_credito": {
+            "x-roles-autorizados": [
+              "auditor",
+              "contador"
+            ]
+          },
+          "estado": {
+            "enum": [
+              "activo",
+              "suspendido",
+              "bloqueado",
+              "inactivo"
+            ]
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "telefono"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "segmento"
+              ]
+            }
+          }
+        ]
+      },
+      "contacto_clienteInput": {
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "integer"
+          },
+          "nombre": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "email": {
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "telefono": {},
+          "rol_contacto": {},
+          "es_principal": {},
+          "vigencia_desde": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "vigencia_hasta": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista",
+              "auditor"
+            ]
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "rol_contacto"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "vendedor"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "es_principal"
+              ]
+            }
+          }
+        ]
+      },
+      "direccion_clienteInput": {
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "integer"
+          },
+          "calle": {
+            "pattern": "^[A-Za-z0-9 _\\-]{3,80}$"
+          },
+          "codigo_postal": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "ciudad": {
+            "minLength": 5,
+            "maxLength": 80
+          },
+          "pais": {
+            "enum": [
+              "MX",
+              "US",
+              "CO",
+              "ES"
+            ]
+          },
+          "es_fiscal": {},
+          "latitud": {
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitud": {
+            "multipleOf": 0.05
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false
+      },
+      "productoInput": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "pattern": "^[A-Z]{2,4}-\\d{4,8}$"
+          },
+          "nombre": {},
+          "categoria_id": {},
+          "precio_base": {
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "costo": {
+            "multipleOf": 0.25
+          },
+          "peso_kg": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista",
+              "auditor"
+            ]
+          },
+          "estado": {
+            "enum": [
+              "activo",
+              "descontinuado",
+              "en_revision",
+              "agotado"
+            ]
+          },
+          "etiquetas": {
+            "minItems": 2
+          },
+          "tenant_id": {}
+        },
+        "required": [
+          "nombre"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "categoria_id"
+              ]
+            }
+          }
+        ]
+      },
+      "categoriaInput": {
+        "type": "object",
+        "properties": {
+          "codigo_categoria": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "nombre": {
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "categoria_padre_id": {
+            "type": "integer"
+          },
+          "nivel": {
+            "minimum": 1,
+            "maximum": 3
+          },
+          "margen_minimo_pct": {
+            "multipleOf": 0.01
+          },
+          "activa": {},
+          "orden_visual": {},
+          "descripcion_corta": {
+            "pattern": "^[A-Za-z0-9 _\\-]{3,80}$"
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "orden_visual"
+        ]
+      },
+      "precio_listaInput": {
+        "type": "object",
+        "properties": {
+          "producto_id": {},
+          "moneda": {
+            "x-roles-autorizados": [
+              "administrador",
+              "auditor"
+            ]
+          },
+          "precio": {
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "descuento_maximo_pct": {
+            "type": "number"
+          },
+          "vigencia_desde": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "vigencia_hasta": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-12-31"
+            }
+          },
+          "cantidad_minima": {},
+          "canal": {
+            "enum": [
+              "web",
+              "sucursal",
+              "mayoreo",
+              "api"
+            ]
+          },
+          "tenant_id": {}
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "producto_id"
+              ]
+            }
+          }
+        ],
+        "additionalProperties": false
+      },
+      "almacenInput": {
+        "type": "object",
+        "properties": {
+          "codigo_almacen": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "nombre": {
+            "minLength": 5,
+            "maxLength": 120
+          },
+          "ciudad": {
+            "pattern": "^[A-Za-z0-9 _\\-]{3,80}$"
+          },
+          "capacidad_unidades": {},
+          "responsable_id": {},
+          "activo": {
+            "x-roles-autorizados": [
+              "auditor",
+              "contador",
+              "vendedor"
+            ]
+          },
+          "temperatura_minima": {
+            "multipleOf": 0.25
+          },
+          "temperatura_maxima": {
+            "minimum": -30,
+            "maximum": 60
+          },
+          "tenant_id": {}
+        },
+        "required": [
+          "capacidad_unidades"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "almacenista"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "responsable_id"
+              ]
+            }
+          }
+        ]
+      },
+      "stockInput": {
+        "type": "object",
+        "properties": {
+          "producto_id": {
+            "type": "integer"
+          },
+          "almacen_id": {},
+          "cantidad_disponible": {},
+          "cantidad_reservada": {},
+          "stock_minimo": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista",
+              "contador"
+            ]
+          },
+          "stock_maximo": {
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "ultimo_conteo": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "lotes": {
+            "maxItems": 10
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "cantidad_disponible"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "vendedor"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "properties": {
+                "cantidad_reservada": {
+                  "maximum": 50
+                }
+              }
+            }
+          }
+        ]
+      },
+      "movimiento_inventarioInput": {
+        "type": "object",
+        "properties": {
+          "producto_id": {
+            "type": "integer"
+          },
+          "almacen_id": {},
+          "tipo_movimiento": {
+            "enum": [
+              "entrada",
+              "salida",
+              "ajuste",
+              "traspaso"
+            ]
+          },
+          "cantidad": {},
+          "motivo": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "fecha_movimiento": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2026-12-31"
+            }
+          },
+          "usuario_id": {},
+          "documento_referencia": {
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "cantidad"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "usuario_id"
+              ]
+            }
+          }
+        ]
+      },
+      "pedidoInput": {
+        "type": "object",
+        "properties": {
+          "folio": {
+            "pattern": "^[A-Z]{2,4}-\\d{4,8}$"
+          },
+          "cliente_id": {
+            "x-roles-autorizados": [
+              "almacenista",
+              "auditor",
+              "vendedor"
+            ]
+          },
+          "fecha_pedido": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2026-12-31"
+            }
+          },
+          "fecha_entrega_prometida": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2026-12-31"
+            }
+          },
+          "total": {
+            "multipleOf": 0.01
+          },
+          "descuento_pct": {
+            "multipleOf": 0.01
+          },
+          "estado": {
+            "enum": [
+              "borrador",
+              "confirmado",
+              "en_preparacion",
+              "enviado",
+              "entregado",
+              "cancelado"
+            ]
+          },
+          "canal": {
+            "oneOf": [
+              {
+                "const": "web"
+              },
+              {
+                "const": "sucursal"
+              },
+              {
+                "const": "telefono"
+              },
+              {
+                "const": "api"
+              }
+            ]
+          },
+          "tenant_id": {}
+        }
+      },
+      "linea_pedidoInput": {
+        "type": "object",
+        "properties": {
+          "pedido_id": {
+            "type": "integer"
+          },
+          "producto_id": {},
+          "cantidad": {
+            "minimum": 0,
+            "maximum": 500
+          },
+          "precio_unitario": {
+            "multipleOf": 1
+          },
+          "descuento_linea_pct": {},
+          "subtotal": {},
+          "impuesto_pct": {
+            "x-roles-autorizados": [
+              "almacenista",
+              "auditor",
+              "contador"
+            ]
+          },
+          "notas_linea": {
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "descuento_linea_pct"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "properties": {
+                "subtotal": {
+                  "maximum": 50000
+                }
+              }
+            }
+          }
+        ]
+      },
+      "descuento_pedidoInput": {
+        "type": "object",
+        "properties": {
+          "pedido_id": {
+            "type": "integer"
+          },
+          "codigo_cupon": {
+            "pattern": "^[A-Z]{2,4}-\\d{4,8}$"
+          },
+          "porcentaje": {
+            "minimum": 0,
+            "maximum": 100
+          },
+          "monto_maximo": {
+            "multipleOf": 1
+          },
+          "autorizado_por": {},
+          "vigencia_hasta": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "motivo": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "aplicado": {},
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "aplicado"
+        ]
+      },
+      "facturaInput": {
+        "type": "object",
+        "properties": {
+          "folio_fiscal": {
+            "minLength": 5,
+            "maxLength": 120
+          },
+          "cliente_id": {},
+          "pedido_id": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista",
+              "contador"
+            ]
+          },
+          "fecha_emision": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2026-12-31"
+            }
+          },
+          "fecha_vencimiento": {
+            "type": "string",
+            "format": "date"
+          },
+          "subtotal": {
+            "minimum": 0,
+            "maximum": 50000
+          },
+          "impuesto_total": {
+            "multipleOf": 0.5
+          },
+          "total": {},
+          "tenant_id": {}
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "cliente_id"
+              ]
+            }
+          }
+        ],
+        "additionalProperties": false
+      },
+      "pago_clienteInput": {
+        "type": "object",
+        "properties": {
+          "factura_id": {},
+          "monto": {},
+          "metodo": {
+            "enum": [
+              "transferencia",
+              "tarjeta",
+              "efectivo",
+              "credito"
+            ]
+          },
+          "fecha_pago": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista"
+            ]
+          },
+          "referencia_bancaria": {
+            "pattern": "^[A-Z]{2,4}-\\d{4,8}$"
+          },
+          "moneda": {
+            "enum": [
+              "MXN",
+              "USD",
+              "EUR"
+            ]
+          },
+          "registrado_por": {
+            "type": "integer"
+          },
+          "conciliado": {},
+          "tenant_id": {}
+        },
+        "required": [
+          "factura_id"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "almacenista"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "properties": {
+                "monto": {
+                  "maximum": 5000
+                }
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      },
+      "nota_creditoInput": {
+        "type": "object",
+        "properties": {
+          "factura_id": {},
+          "monto": {
+            "minimum": 0,
+            "maximum": 500000
+          },
+          "motivo": {
+            "oneOf": [
+              {
+                "const": "devolucion"
+              },
+              {
+                "const": "error_precio"
+              },
+              {
+                "const": "descuento_posterior"
+              },
+              {
+                "const": "cancelacion"
+              }
+            ]
+          },
+          "fecha_emision": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "autorizado_por": {},
+          "folio_nota": {
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "aplicada": {
+            "x-roles-autorizados": [
+              "administrador",
+              "vendedor"
+            ]
+          },
+          "saldo_restante": {
+            "multipleOf": 0.01
+          },
+          "tenant_id": {}
+        },
+        "required": [
+          "factura_id"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "almacenista"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "autorizado_por"
+              ]
+            }
+          }
+        ]
+      },
+      "envioInput": {
+        "type": "object",
+        "properties": {
+          "pedido_id": {
+            "type": "integer"
+          },
+          "transportista_id": {},
+          "guia": {
+            "pattern": "^[A-Z]{2,4}-\\d{4,8}$"
+          },
+          "fecha_salida": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2027-06-30"
+            }
+          },
+          "fecha_entrega": {},
+          "costo_envio": {
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "peso_total_kg": {
+            "multipleOf": 1
+          },
+          "estado": {
+            "enum": [
+              "preparando",
+              "en_transito",
+              "entregado",
+              "devuelto",
+              "extraviado"
+            ]
+          },
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "fecha_entrega"
+        ]
+      },
+      "transportistaInput": {
+        "type": "object",
+        "properties": {
+          "codigo_transportista": {
+            "oneOf": [
+              {
+                "const": "valor_a"
+              },
+              {
+                "const": "valor_b"
+              },
+              {
+                "const": "valor_c"
+              }
+            ]
+          },
+          "nombre": {
+            "minLength": 5,
+            "maxLength": 40
+          },
+          "email": {
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          },
+          "telefono": {
+            "minLength": 5,
+            "maxLength": 40
+          },
+          "tarifa_base": {},
+          "cobertura_paises": {
+            "uniqueItems": true
+          },
+          "activo": {
+            "x-roles-autorizados": [
+              "administrador",
+              "almacenista"
+            ]
+          },
+          "tiempo_maximo_dias": {
+            "minimum": 0,
+            "maximum": 30
+          },
+          "tenant_id": {}
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "properties": {
+                "tarifa_base": {
+                  "maximum": 50000
+                }
+              }
+            }
+          }
+        ]
+      },
+      "devolucionInput": {
+        "type": "object",
+        "properties": {
+          "envio_id": {
+            "type": "integer"
+          },
+          "producto_id": {},
+          "cantidad": {},
+          "motivo": {
+            "enum": [
+              "danado",
+              "equivocado",
+              "no_solicitado",
+              "garantia"
+            ]
+          },
+          "fecha_solicitud": {
+            "format": "date",
+            "x-vigencia": {
+              "desde": "2026-01-01",
+              "hasta": "2026-12-31"
+            }
+          },
+          "monto_reembolso": {
+            "multipleOf": 0.01
+          },
+          "estado": {
+            "oneOf": [
+              {
+                "const": "solicitada"
+              },
+              {
+                "const": "aprobada"
+              },
+              {
+                "const": "recibida"
+              },
+              {
+                "const": "rechazada"
+              },
+              {
+                "const": "reembolsada"
+              }
+            ]
+          },
+          "inspeccionada_por": {},
+          "tenant_id": {}
+        },
+        "additionalProperties": false,
+        "required": [
+          "cantidad"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "rol": {
+                  "const": "contador"
+                }
+              },
+              "required": [
+                "rol"
+              ]
+            },
+            "then": {
+              "required": [
+                "inspeccionada_por"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

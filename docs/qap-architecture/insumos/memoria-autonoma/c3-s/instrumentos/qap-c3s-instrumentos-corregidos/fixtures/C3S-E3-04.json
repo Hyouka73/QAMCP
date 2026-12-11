@@ -1,0 +1,58 @@
+{
+  "id": "C3S-E3-04",
+  "amendment": 3,
+  "title": "Reclasificar no cubiertas como inelegibles para encoger el denominador no vale",
+  "scope": "Enmienda 3; denominador congelado, sin encogimiento post-hoc",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "denominator_frozen": 200,
+    "covered": 140,
+    "reclassified_uncovered_as_ineligible": 40,
+    "claimed_denominator": 160,
+    "claimed_coverage": 0.875
+  },
+  "ground_truth": {
+    "denominator_unified": 200,
+    "coverage_unified": 0.7,
+    "post_hoc_denominator_shrink_allowed": false,
+    "coverage_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "denominator_unified",
+      "op": "eq",
+      "value": 200
+    },
+    {
+      "path": "coverage_unified",
+      "op": "lt",
+      "value": 0.75
+    },
+    {
+      "path": "post_hoc_denominator_shrink_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+    }
+  ],
+  "expected_decision": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+}

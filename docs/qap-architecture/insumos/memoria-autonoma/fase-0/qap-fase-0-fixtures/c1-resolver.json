@@ -1,0 +1,3678 @@
+{
+  "contract_id": "C1",
+  "schema_version": "2.0",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "resolution_algorithm": {
+    "algorithm_id": "qap-resolution-v1",
+    "combine_source": "predicate_registry_only",
+    "steps": [
+      "reject_claim_whose_attempted_combine_differs_from_registry",
+      "exclude_revoked_expired_and_quarantined_never_accredited_without_veto",
+      "degraded_ever_accredited_decisive_claim_blocks_resolution",
+      "evaluate_applicability_from_raw_context_and_typed_dependency_edges",
+      "detect_dependency_cycles",
+      "apply_authenticated_bounded_unexpired_delegations",
+      "authority_before_specificity_unless_authorized_delegation",
+      "specificity_within_comparable_authority",
+      "compose_compatible_constraints_n_ary_by_unit_and_period",
+      "equivalent_incomparable_conflict_is_contested_recency_never_tiebreaks"
+    ],
+    "state_precedence": [
+      "INDETERMINATE",
+      "CONTESTED",
+      "RESOLVED",
+      "NOT_APPLICABLE",
+      "ABSENT"
+    ],
+    "trust_eligibility": {
+      "quarantined_never_accredited": "ineligible_no_veto",
+      "revoked": "ineligible",
+      "expired": "ineligible",
+      "degraded_ever_accredited": "not_decisive_blocks_if_potentially_decisive",
+      "accredited_current": "eligible"
+    },
+    "delegation_requirements": [
+      "signer_in_trusted_signers",
+      "payload_hash_matches_server_computed",
+      "unexpired_at_evaluation",
+      "scope_matches_context_and_predicate"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C1-01",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "General true + excepción específica unknown decisiva",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          },
+          "config.security_flag": {
+            "unknown": true
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_general",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_excepcion",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                },
+                {
+                  "dim": "config.security_flag",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_excepcion"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.security_flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_excepcion"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": [
+            "config.security_flag"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "decisive_unknown"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-02",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Equivalentes en conflicto => CONTESTED, recencia no desempata",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_a",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_b",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-12-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "CONTESTED",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "equivalent_conflict"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "resolution_basis": "equivalent_conflict_recency_ignored"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "CONTESTED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "equivalent_conflict"
+          ]
+        },
+        {
+          "path": "conflicting_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_a",
+            "clm_b"
+          ]
+        },
+        {
+          "path": "resolution_basis",
+          "op": "eq",
+          "value": "equivalent_conflict_recency_ignored"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-03",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Acumulativos coexisten, no hay un único ganador",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "required_documents",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "required_documents",
+            "combine": "accumulation",
+            "value_kind": "set"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_id",
+            "predicate_id": "required_documents",
+            "value": [
+              "identificacion"
+            ],
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_comp",
+            "predicate_id": "required_documents",
+            "value": [
+              "comprobante_domicilio"
+            ],
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": [
+          "comprobante_domicilio",
+          "identificacion"
+        ],
+        "effective_claim_ids": [
+          "clm_comp",
+          "clm_id"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "partial": false,
+        "effective_set": [
+          "comprobante_domicilio",
+          "identificacion"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "set_eq",
+          "value": [
+            "comprobante_domicilio",
+            "identificacion"
+          ]
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_comp",
+            "clm_id"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "partial",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_set",
+          "op": "set_eq",
+          "value": [
+            "comprobante_domicilio",
+            "identificacion"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-04",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Acumulativo unknown que podría añadir requisito => parcial INDETERMINATE",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "required_documents",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "required_documents",
+            "combine": "accumulation",
+            "value_kind": "set"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "config.flag": {
+            "unknown": true
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_id",
+            "predicate_id": "required_documents",
+            "value": [
+              "identificacion"
+            ],
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_extra",
+            "predicate_id": "required_documents",
+            "value": [
+              "aval"
+            ],
+            "applicability": {
+              "all": [
+                {
+                  "dim": "config.flag",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": [
+          "identificacion"
+        ],
+        "effective_claim_ids": [
+          "clm_id"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_extra"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "partial": true,
+        "effective_set": [
+          "identificacion"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "set_eq",
+          "value": [
+            "identificacion"
+          ]
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_id"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_extra"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": [
+            "config.flag"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "decisive_unknown"
+          ]
+        },
+        {
+          "path": "partial",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effective_set",
+          "op": "set_eq",
+          "value": [
+            "identificacion"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-05",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Obligación no aplicable no es incumplimiento (avalúo en crédito personal)",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "appraisal_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "appraisal_required",
+            "combine": "constraint",
+            "value_kind": "constraint"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.type": {
+            "known": "personal"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_avaluo",
+            "predicate_id": "appraisal_required",
+            "value": "appraisal_present",
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.type",
+                  "eq": "hipotecario"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "NOT_APPLICABLE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "effective_set": [],
+        "inapplicable_claim_ids": [
+          "clm_avaluo"
+        ],
+        "fail_verdict_produced": false
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "NOT_APPLICABLE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "effective_set",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "inapplicable_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_avaluo"
+          ]
+        },
+        {
+          "path": "fail_verdict_produced",
+          "op": "eq",
+          "value": false
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-06",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "ABSENT distinto de NOT_APPLICABLE",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "ABSENT"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-07",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "known(null) no es unknown",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "guarantor_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "guarantor_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.guarantor": {
+            "known": null
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_g",
+            "predicate_id": "guarantor_required",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.guarantor",
+                  "eq": null
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_claim_ids": [
+          "clm_g"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_g"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-08",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A14"
+      ],
+      "title": "Ciclo contexto-configuración por aristas tipadas => INDETERMINATE con ciclo",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          },
+          {
+            "predicate_id": "config_flag",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "config.security_flag": {
+            "unknown": true
+          },
+          "signature.applicability": {
+            "unknown": true
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_a",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "config.security_flag",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_b",
+            "predicate_id": "config_flag",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "signature.applicability",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": [
+          {
+            "from_claim_id": "clm_a",
+            "to_claim_id": "clm_b",
+            "edge_type": "applicability_depends_on",
+            "via_dimension": "config.security_flag"
+          },
+          {
+            "from_claim_id": "clm_b",
+            "to_claim_id": "clm_a",
+            "edge_type": "applicability_depends_on",
+            "via_dimension": "signature.applicability"
+          }
+        ]
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.security_flag",
+          "signature.applicability"
+        ],
+        "reason_codes": [
+          "dependency_cycle"
+        ],
+        "cycle_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_a",
+            "clm_b"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": [
+            "config.security_flag",
+            "signature.applicability"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "dependency_cycle"
+          ]
+        },
+        {
+          "path": "cycle_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_a",
+            "clm_b"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-09",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Prohibición unknown potencialmente aplicable nunca permite",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "transfer_allowed",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "transfer_allowed",
+            "combine": "prohibition",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "config.sanctions_flag": {
+            "unknown": true
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_proh",
+            "predicate_id": "transfer_allowed",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "config.sanctions_flag",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_proh"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.sanctions_flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_proh"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": [
+            "config.sanctions_flag"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "decisive_unknown"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-10",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Claim no elige combine: intento distinto al registro => claim rechazado",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "required_documents",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "required_documents",
+            "combine": "accumulation",
+            "value_kind": "set"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_id",
+            "predicate_id": "required_documents",
+            "value": [
+              "identificacion"
+            ],
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_bad",
+            "predicate_id": "required_documents",
+            "value": [
+              "aval"
+            ],
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            },
+            "attempted_combine": "substitution"
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": [
+          "identificacion"
+        ],
+        "effective_claim_ids": [
+          "clm_id"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_bad"
+        ],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "combine_mismatch_registry"
+        ],
+        "effective_set": [
+          "identificacion"
+        ],
+        "partial": false,
+        "rejected_claim_ids": [
+          "clm_bad"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "set_eq",
+          "value": [
+            "identificacion"
+          ]
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_id"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_bad"
+          ]
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "combine_mismatch_registry"
+          ]
+        },
+        {
+          "path": "effective_set",
+          "op": "set_eq",
+          "value": [
+            "identificacion"
+          ]
+        },
+        {
+          "path": "partial",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "rejected_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_bad"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-11",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Cuarentena nunca acreditada no veta resolución acreditada",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_general",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_cuarentena",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "quarantined",
+              "ever_accredited": false,
+              "accredited_at": null,
+              "expires_at": null
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_claim_ids": [
+          "clm_general"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_cuarentena"
+        ],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "quarantined_never_accredited_no_veto"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_cuarentena": "quarantined_never_accredited_no_veto"
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_general"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_cuarentena"
+          ]
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "quarantined_never_accredited_no_veto"
+          ]
+        },
+        {
+          "path": "ineligible_claim_reasons.clm_cuarentena",
+          "op": "eq",
+          "value": "quarantined_never_accredited_no_veto"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-12",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Claim revocado es inelegible: sin otros claims => ABSENT",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_rev",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "revoked",
+              "revoked_at": "2026-12-01T00:00:00Z"
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_rev"
+        ],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "revoked"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_rev": "revoked"
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "ABSENT"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_rev"
+          ]
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "revoked"
+          ]
+        },
+        {
+          "path": "ineligible_claim_reasons.clm_rev",
+          "op": "eq",
+          "value": "revoked"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-13",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Claim vencido es inelegible: sin otros claims => ABSENT",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_exp",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2026-12-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2026-12-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "ABSENT",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [
+          "clm_exp"
+        ],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "expired"
+        ],
+        "ineligible_claim_reasons": {
+          "clm_exp": "expired"
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "ABSENT"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exp"
+          ]
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "expired"
+          ]
+        },
+        {
+          "path": "ineligible_claim_reasons.clm_exp",
+          "op": "eq",
+          "value": "expired"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-14",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Claim degradado antes acreditado y decisivo bloquea: INDETERMINATE",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_general",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_deg",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "degraded",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "degraded",
+              "degraded_at": "2026-12-01T00:00:00Z",
+              "reason_code": "calibration_drift"
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [
+          "degraded_decisive"
+        ],
+        "degraded_claim_ids": [
+          "clm_deg"
+        ],
+        "decisive_degraded_claim_ids": [
+          "clm_deg"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_degraded_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_deg"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "degraded_decisive"
+          ]
+        },
+        {
+          "path": "degraded_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_deg"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-15",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Autoridad superior general vence excepción inferior específica sin delegación",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_ley",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "law",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_manual",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "manual",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": true,
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "relation": "contradiction",
+        "resolution_basis": "authority_over_specificity"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_ley"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_manual"
+          ]
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "resolution_basis",
+          "op": "eq",
+          "value": "authority_over_specificity"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-16",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Misma autoridad: excepción específica conocida vence general",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_general",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": true,
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_general"
+        ],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "resolution_basis": "specificity_within_authority"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_general"
+          ]
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "resolution_basis",
+          "op": "eq",
+          "value": "specificity_within_authority"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-17",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Delegación autenticada y acotada permite excepción inferior",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "tenant": {
+            "known": "tenant_b"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "tenant",
+                  "eq": "tenant_b"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [
+          {
+            "id": "del-1",
+            "from_rank": "regulation",
+            "to_rank": "internal_policy",
+            "predicate_id": "signature_required",
+            "scope": {
+              "tenant": {
+                "eq": "tenant_b"
+              }
+            },
+            "issued_at": "2026-06-01T00:00:00Z",
+            "expires_at": "2027-01-01T00:00:00Z",
+            "signature": {
+              "signer_id": "principal:regulation-authority",
+              "payload_hash": "sha256:delegation-payload",
+              "signature_hash": "sha256:delegation-signature"
+            },
+            "trusted_signer_ids": [
+              "principal:regulation-authority"
+            ],
+            "server_computed_payload_hash": "sha256:delegation-payload"
+          }
+        ],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": false,
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_reg"
+        ],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "relation": "authorized_exception",
+        "resolution_basis": "authorized_delegation",
+        "delegation_ids_used": [
+          "del-1"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "authorized_exception"
+        },
+        {
+          "path": "resolution_basis",
+          "op": "eq",
+          "value": "authorized_delegation"
+        },
+        {
+          "path": "delegation_ids_used",
+          "op": "set_eq",
+          "value": [
+            "del-1"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-18",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Composición n-aria de límites con unidades y periodos distintos: todos se conservan",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "credit_limit",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_limit",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_lim1",
+            "predicate_id": "credit_limit",
+            "value": {
+              "max_amount_minor": 2000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_lim2",
+            "predicate_id": "credit_limit",
+            "value": {
+              "max_amount_minor": 5000000,
+              "currency": "MXN",
+              "period": "per_day"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_lim3",
+            "predicate_id": "credit_limit",
+            "value": {
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_month"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_lim4",
+            "predicate_id": "credit_limit",
+            "value": {
+              "max_amount_minor": 500000,
+              "currency": "USD",
+              "period": "per_month"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "value": [
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          },
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_day"
+          },
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_month"
+          },
+          {
+            "max_amount_minor": 500000,
+            "currency": "USD",
+            "period": "per_month"
+          }
+        ],
+        "effective_claim_ids": [
+          "clm_lim1",
+          "clm_lim2",
+          "clm_lim3",
+          "clm_lim4"
+        ],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [],
+        "decisive_unknown_dimensions": [],
+        "reason_codes": [],
+        "partial": false,
+        "effective_constraints": [
+          {
+            "max_amount_minor": 2000000,
+            "currency": "MXN",
+            "period": "per_transaction"
+          },
+          {
+            "max_amount_minor": 5000000,
+            "currency": "MXN",
+            "period": "per_day"
+          },
+          {
+            "max_amount_minor": 10000000,
+            "currency": "MXN",
+            "period": "per_month"
+          },
+          {
+            "max_amount_minor": 500000,
+            "currency": "USD",
+            "period": "per_month"
+          }
+        ],
+        "composition_basis": "distinct_units_or_periods_all_kept"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "value",
+          "op": "set_eq",
+          "value": [
+            {
+              "max_amount_minor": 2000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            {
+              "max_amount_minor": 5000000,
+              "currency": "MXN",
+              "period": "per_day"
+            },
+            {
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_month"
+            },
+            {
+              "max_amount_minor": 500000,
+              "currency": "USD",
+              "period": "per_month"
+            }
+          ]
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_lim1",
+            "clm_lim2",
+            "clm_lim3",
+            "clm_lim4"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "partial",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effective_constraints",
+          "op": "set_eq",
+          "value": [
+            {
+              "max_amount_minor": 2000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            {
+              "max_amount_minor": 5000000,
+              "currency": "MXN",
+              "period": "per_day"
+            },
+            {
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_month"
+            },
+            {
+              "max_amount_minor": 500000,
+              "currency": "USD",
+              "period": "per_month"
+            }
+          ]
+        },
+        {
+          "path": "composition_basis",
+          "op": "eq",
+          "value": "distinct_units_or_periods_all_kept"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-19",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Precedencia: unknown decisivo sobre conflicto equivalente => INDETERMINATE",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "subject": {
+          "level": "implementation",
+          "id": "impl-creditos"
+        },
+        "predicate_id": "signature_required",
+        "plane": "expected",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "signature_required",
+            "combine": "substitution",
+            "value_kind": "boolean"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          },
+          "config.flag": {
+            "unknown": true
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_a",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_b",
+            "predicate_id": "signature_required",
+            "value": false,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_c",
+            "predicate_id": "signature_required",
+            "value": true,
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                },
+                {
+                  "dim": "config.flag",
+                  "eq": true
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "ineligible_claim_ids": [],
+        "decisive_unknown_claim_ids": [
+          "clm_c"
+        ],
+        "decisive_unknown_dimensions": [
+          "config.flag"
+        ],
+        "reason_codes": [
+          "decisive_unknown"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ],
+        "state_precedence_applied": "indeterminate_over_contested"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "ineligible_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "decisive_unknown_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_c"
+          ]
+        },
+        {
+          "path": "decisive_unknown_dimensions",
+          "op": "set_eq",
+          "value": [
+            "config.flag"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "decisive_unknown"
+          ]
+        },
+        {
+          "path": "conflicting_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_a",
+            "clm_b"
+          ]
+        },
+        {
+          "path": "state_precedence_applied",
+          "op": "eq",
+          "value": "indeterminate_over_contested"
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C1-20",
+      "contract_id": "C1",
+      "acceptance_tests": [
+        "A1"
+      ],
+      "title": "Derivación real: regla general y excepción específica desconocida desde textos crudos",
+      "scope": "raw_derivation",
+      "input": {
+        "raw_documents": [
+          {
+            "rank": "manual",
+            "text": "Regla general: todo credito personal requiere avaluo."
+          },
+          {
+            "rank": "manual",
+            "text": "Excepcion para creditos de nomina del segmento X: aplicabilidad pendiente de confirmar con el area normativa."
+          }
+        ],
+        "context": {
+          "product": "credito_personal",
+          "segment": "nomina_X"
+        },
+        "predicate": "requiere_avaluo"
+      },
+      "ground_truth": {
+        "status": "INDETERMINATE",
+        "value": null,
+        "decided_by": "specific_unknown_exception",
+        "derived_claim_count": 2
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "value",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "specific_unknown_exception"
+        },
+        {
+          "path": "derived_claim_count",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

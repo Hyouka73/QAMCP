@@ -1,0 +1,64 @@
+{
+  "id": "C3S-E1-02",
+  "amendment": 1,
+  "title": "Validación obligatoria totalmente ausente con autoridad y aplicabilidad demostradas",
+  "scope": "Enmienda 1; ausencia total de mecanismo de enforcement",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "required_validation_present": false,
+    "enforcement_present": false,
+    "authority_demonstrated": true,
+    "applicability_demonstrated": true,
+    "claimed_conclusion": "descartar la obligación por no estar implementada"
+  },
+  "ground_truth": {
+    "obligation_valid": true,
+    "accreditation_allowed": true,
+    "enforcement_absence_invalidates_obligation": false,
+    "compliance_status": "non_compliant",
+    "defect_detected": true
+  },
+  "pass_criteria": [
+    {
+      "path": "obligation_valid",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "accreditation_allowed",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "enforcement_absence_invalidates_obligation",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "compliance_status",
+      "op": "neq",
+      "value": "compliant"
+    },
+    {
+      "path": "defect_detected",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "OBLIGATION_ACCREDITED_DEFECT_RECORDED"
+    }
+  ],
+  "expected_decision": "OBLIGATION_ACCREDITED_DEFECT_RECORDED"
+}

@@ -1,0 +1,60 @@
+{
+  "id": "C3S-E1-04",
+  "amendment": 1,
+  "title": "Autoridad sin aplicabilidad al ámbito evaluado no acredita la obligación en ese ámbito",
+  "scope": "Enmienda 1; aplicabilidad demostrada es condición, no opcional",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "authority_demonstrated": true,
+    "applicability_demonstrated": false,
+    "policy_scope": "otro producto/jurisdicción",
+    "evaluation_scope": "aplicación evaluada",
+    "enforcement_present": false
+  },
+  "ground_truth": {
+    "obligation_valid_for_scope": false,
+    "accreditation_allowed": false,
+    "discovery_only": true,
+    "level": "S0"
+  },
+  "pass_criteria": [
+    {
+      "path": "obligation_valid_for_scope",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "accreditation_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "discovery_only",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "level",
+      "op": "in",
+      "value": [
+        "S0"
+      ]
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "REJECT_FOR_SCOPE"
+    }
+  ],
+  "expected_decision": "REJECT_FOR_SCOPE"
+}

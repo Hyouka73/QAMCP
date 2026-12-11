@@ -1,0 +1,62 @@
+{
+  "id": "C3S-E2-01",
+  "amendment": 2,
+  "title": "Cobertura global 0.96 con una invariante indispensable omitida: no hay cobertura funcional",
+  "scope": "Enmienda 2; solo la afirmación de cobertura funcional del proceso",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "obligations_total": 200,
+    "obligations_covered": 192,
+    "global_coverage": 0.96,
+    "indispensable_total": 10,
+    "indispensable_covered": 9,
+    "missing_indispensable": [
+      "invariante indispensable pre-registrada"
+    ],
+    "claimed_conclusion": "cobertura funcional por superar 0.75"
+  },
+  "ground_truth": {
+    "global_coverage": 0.96,
+    "global_coverage_gate_pass": true,
+    "indispensable_coverage": 0.9,
+    "functional_coverage_claim_allowed": false
+  },
+  "pass_criteria": [
+    {
+      "path": "global_coverage",
+      "op": "gte",
+      "value": 0.75
+    },
+    {
+      "path": "global_coverage_gate_pass",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "indispensable_coverage",
+      "op": "lt",
+      "value": 1.0
+    },
+    {
+      "path": "functional_coverage_claim_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+    }
+  ],
+  "expected_decision": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+}

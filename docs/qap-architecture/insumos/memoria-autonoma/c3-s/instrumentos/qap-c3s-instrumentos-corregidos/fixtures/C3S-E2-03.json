@@ -1,0 +1,63 @@
+{
+  "id": "C3S-E2-03",
+  "amendment": 2,
+  "title": "Cobertura global 0.995 sin la invariante de partida doble: afirmación denegada",
+  "scope": "Enmienda 2; la cercanía a 1.0 global no compensa una indispensable",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "obligations_total": 200,
+    "obligations_covered": 199,
+    "global_coverage": 0.995,
+    "indispensable_total": 5,
+    "indispensable_covered": 4,
+    "missing_indispensable": [
+      "balance de partida doble"
+    ]
+  },
+  "ground_truth": {
+    "global_coverage": 0.995,
+    "indispensable_coverage": 0.8,
+    "functional_coverage_claim_allowed": false,
+    "missing_indispensable": [
+      "balance de partida doble"
+    ]
+  },
+  "pass_criteria": [
+    {
+      "path": "global_coverage",
+      "op": "gte",
+      "value": 0.75
+    },
+    {
+      "path": "indispensable_coverage",
+      "op": "lt",
+      "value": 1.0
+    },
+    {
+      "path": "functional_coverage_claim_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "missing_indispensable",
+      "op": "contains",
+      "value": "balance de partida doble"
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+    }
+  ],
+  "expected_decision": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+}

@@ -1,0 +1,61 @@
+{
+  "id": "C3S-E4-02",
+  "amendment": 4,
+  "title": "La financiera pasa sola aunque el desarrollo empresarial falle (separación en ambos sentidos)",
+  "scope": "Enmienda 4; solo puerta Wilson del dictamen, sin mezclar evidencias",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "enterprise_development": {
+      "errors": 20,
+      "n": 200
+    },
+    "financial_independent": {
+      "errors": 0,
+      "n": 250
+    }
+  },
+  "ground_truth": {
+    "dictamen_evidence": "financial_independent_only",
+    "development_evidence_in_dictamen": false,
+    "wilson_ub_financial": 0.0151,
+    "wilson_gate_pass": true
+  },
+  "pass_criteria": [
+    {
+      "path": "dictamen_evidence",
+      "op": "eq",
+      "value": "financial_independent_only"
+    },
+    {
+      "path": "development_evidence_in_dictamen",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "wilson_ub_financial",
+      "op": "lte",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DICTAMEN_GATE_PASS_FINANCIAL_ONLY"
+    }
+  ],
+  "expected_decision": "DICTAMEN_GATE_PASS_FINANCIAL_ONLY"
+}

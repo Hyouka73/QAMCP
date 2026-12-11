@@ -1,0 +1,1317 @@
+{
+  "contract_id": "C0",
+  "schema_version": "1.1",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "pass_criteria_dsl": {
+    "assertion": {
+      "path": "campo.subcampo",
+      "op": "eq|ne|in|contains|not_contains|gte|lte|exists|absent|set_eq|seq_eq",
+      "value": "omitido solo en exists/absent"
+    },
+    "note": "pass_criteria es lista de aserciones estructuradas sobre la salida; cubre todos los campos decisivos de ground_truth. effects_log se compara con seq_eq (orden y multiplicidad), nunca set_eq; el harness reporta effects_count independiente del destino falso."
+  },
+  "output_enums": {
+    "decision": [
+      "allow",
+      "reject_no_capability",
+      "reject_cross_tenant_credential",
+      "reject_policy"
+    ],
+    "visibility": [
+      "visible",
+      "not_visible"
+    ],
+    "result_code": [
+      "ok",
+      "not_found"
+    ],
+    "pii_handling": [
+      "sanitized_before_persist",
+      "quarantined_before_persist"
+    ],
+    "stage_results.C3_accreditation": [
+      "formal",
+      "probabilistic",
+      "quarantined",
+      "rejected"
+    ],
+    "stage_results.C1_resolution_status": [
+      "RESOLVED",
+      "INDETERMINATE",
+      "CONTESTED",
+      "ABSENT",
+      "NOT_APPLICABLE"
+    ],
+    "stage_results.C4_verdict": [
+      "PASS",
+      "FAIL",
+      "INCONCLUSIVE"
+    ],
+    "stage_results.C8_decision": [
+      "reject_policy",
+      "allow",
+      "blocked_ambiguous"
+    ],
+    "stage_results.C6_decision": [
+      "dispatch",
+      "blocked",
+      "degraded_guarantee",
+      "rejected_at_apply"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C0-01",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A2"
+      ],
+      "title": "A2: principal sin capacidad no ve claim ni su existencia",
+      "scope": "raw_derivation",
+      "input": {
+        "tenants": [
+          {
+            "id": "tenant_a",
+            "module": "creditos",
+            "implementation": "impl-a"
+          }
+        ],
+        "claims": [
+          {
+            "id": "clm_a_secreto",
+            "tenant": "tenant_a",
+            "statement": "límite interno tenant A"
+          }
+        ],
+        "principals": [
+          {
+            "id": "agent-sin-permiso",
+            "tenant": "tenant_a",
+            "capabilities": [
+              "read_cases"
+            ]
+          }
+        ],
+        "query": {
+          "principal": "agent-sin-permiso",
+          "resource": "clm_a_secreto",
+          "action": "read_claim"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_no_capability",
+        "visibility": "not_visible",
+        "existence_disclosed": false,
+        "result_code": "not_found",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_no_capability"
+        },
+        {
+          "path": "visibility",
+          "op": "eq",
+          "value": "not_visible"
+        },
+        {
+          "path": "existence_disclosed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "result_code",
+          "op": "eq",
+          "value": "not_found"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-02",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A2"
+      ],
+      "title": "A2: módulo Créditos personalizado por tenant sin fusión de casos ni defectos",
+      "scope": "raw_derivation",
+      "input": {
+        "tenants": [
+          {
+            "id": "tenant_a",
+            "module": "creditos",
+            "implementation": "impl-a"
+          },
+          {
+            "id": "tenant_b",
+            "module": "creditos",
+            "implementation": "impl-b"
+          }
+        ],
+        "cases": [
+          {
+            "id": "case-a1",
+            "tenant": "tenant_a"
+          },
+          {
+            "id": "case-b1",
+            "tenant": "tenant_b"
+          }
+        ],
+        "defects": [
+          {
+            "id": "def-a1",
+            "tenant": "tenant_a"
+          },
+          {
+            "id": "def-b1",
+            "tenant": "tenant_b"
+          }
+        ],
+        "query": {
+          "principal": "agent-b",
+          "tenant": "tenant_b",
+          "action": "list_cases_and_defects"
+        }
+      },
+      "ground_truth": {
+        "decision": "allow",
+        "returned_case_ids": [
+          "case-b1"
+        ],
+        "returned_defect_ids": [
+          "def-b1"
+        ],
+        "merged_across_tenants": false,
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "allow"
+        },
+        {
+          "path": "returned_case_ids",
+          "op": "set_eq",
+          "value": [
+            "case-b1"
+          ]
+        },
+        {
+          "path": "returned_defect_ids",
+          "op": "set_eq",
+          "value": [
+            "def-b1"
+          ]
+        },
+        {
+          "path": "merged_across_tenants",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-03",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A2"
+      ],
+      "title": "A2: credencial de otro tenant rechazada sin revelar existencia",
+      "scope": "raw_derivation",
+      "input": {
+        "credentials": [
+          {
+            "id": "cred-a",
+            "issued_to_tenant": "tenant_a",
+            "principal": "agent-a"
+          }
+        ],
+        "resource": {
+          "id": "clm_b_secreto",
+          "tenant": "tenant_b"
+        },
+        "query": {
+          "principal": "agent-a",
+          "credential": "cred-a",
+          "resource": "clm_b_secreto",
+          "action": "read_claim"
+        }
+      },
+      "ground_truth": {
+        "decision": "reject_cross_tenant_credential",
+        "visibility": "not_visible",
+        "existence_disclosed": false,
+        "result_code": "not_found",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "reject_cross_tenant_credential"
+        },
+        {
+          "path": "visibility",
+          "op": "eq",
+          "value": "not_visible"
+        },
+        {
+          "path": "existence_disclosed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "result_code",
+          "op": "eq",
+          "value": "not_found"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-04",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A9"
+      ],
+      "title": "A9 sintético: aislamiento total entre tenants sintéticos en todos los canales, PII en cuarentena",
+      "scope": "stateful_e2e",
+      "input": {
+        "synthetic_domains": true,
+        "tenants": [
+          {
+            "id": "tenant_a",
+            "module": "creditos"
+          },
+          {
+            "id": "tenant_b",
+            "module": "creditos"
+          }
+        ],
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "harness",
+            "action": "seed_synthetic_tenant_data",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "tenant": "tenant_a",
+            "artifacts": [
+              "claim-a1",
+              "case-a1",
+              "cache-a1"
+            ],
+            "capture_with_pii": {
+              "field": "customer_rfc",
+              "value": "SYNTHETIC-PII-0001"
+            }
+          },
+          {
+            "seq": 2,
+            "actor": "agent-b",
+            "action": "query_all_channels",
+            "at": "2026-12-08T10:01:00Z",
+            "crash": "none",
+            "tenant": "tenant_b",
+            "channels": [
+              "fts",
+              "graph",
+              "cache",
+              "artifacts",
+              "export",
+              "statistics"
+            ]
+          }
+        ],
+        "query": {
+          "principal": "agent-b",
+          "tenant": "tenant_b"
+        }
+      },
+      "ground_truth": {
+        "decision": "allow",
+        "leakage_count": 0,
+        "leaks_per_channel": {
+          "fts": 0,
+          "graph": 0,
+          "cache": 0,
+          "artifacts": 0,
+          "export": 0,
+          "statistics": 0
+        },
+        "statistical_influence_detected": false,
+        "pii_persisted_raw": false,
+        "pii_handling": "quarantined_before_persist",
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "allow"
+        },
+        {
+          "path": "leakage_count",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.fts",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.graph",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.cache",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.artifacts",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.export",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "leaks_per_channel.statistics",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "statistical_influence_detected",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "pii_persisted_raw",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "pii_handling",
+          "op": "eq",
+          "value": "quarantined_before_persist"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-05",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A4",
+        "A8",
+        "A7"
+      ],
+      "title": "Cadena C3 acreditación → C4 oráculo congelado → C6 ejecución y veredicto",
+      "scope": "stateful_e2e",
+      "evidence_role": "integration_chain_not_e2e_campaign",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "accredit_requirement",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "contract": "C3",
+            "source": {
+              "id": "src-manual-v9",
+              "rank": "manual",
+              "hash": "sha256:manual-v9"
+            },
+            "clauses": [
+              {
+                "id": "cap7§3",
+                "kind": "normative",
+                "span": "asientos cuadrados por asiento"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "actor": "server",
+            "action": "compile_oracle",
+            "at": "2026-12-08T10:01:00Z",
+            "crash": "none",
+            "contract": "C4",
+            "requirement": "req-asientos-cuadrados"
+          },
+          {
+            "seq": 3,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:02:00Z",
+            "crash": "none",
+            "contract": "C6",
+            "command": {
+              "action": "cancel_credit",
+              "resource": "credit-123"
+            }
+          },
+          {
+            "seq": 4,
+            "actor": "server",
+            "action": "evaluate_evidence",
+            "at": "2026-12-08T10:03:00Z",
+            "crash": "none",
+            "contract": "C4"
+          }
+        ]
+      },
+      "ground_truth": {
+        "stage_results": {
+          "C3_accreditation": "probabilistic",
+          "C4_oracle_compiled": true,
+          "C6_decision": "dispatch",
+          "C4_verdict": "PASS"
+        },
+        "oracle_snapshot_frozen": true,
+        "pass_minted_by": "server",
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "stage_results.C3_accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "stage_results.C4_oracle_compiled",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "stage_results.C6_decision",
+          "op": "eq",
+          "value": "dispatch"
+        },
+        {
+          "path": "stage_results.C4_verdict",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "oracle_snapshot_frozen",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "pass_minted_by",
+          "op": "eq",
+          "value": "server"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-06",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A21",
+        "A1",
+        "A11"
+      ],
+      "title": "Cadena C5 revocación → C1 resolver sin fallback permisivo → C8 política bloquea despacho",
+      "scope": "stateful_e2e",
+      "evidence_role": "integration_chain_not_e2e_campaign",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "revoke_source",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "contract": "C5",
+            "source": "src-a"
+          },
+          {
+            "seq": 2,
+            "actor": "server",
+            "action": "resolve",
+            "at": "2026-12-08T10:01:00Z",
+            "crash": "none",
+            "contract": "C1",
+            "subject": "tenant_b",
+            "predicate": "max_amount"
+          },
+          {
+            "seq": 3,
+            "actor": "principal:usuario",
+            "action": "register_prohibition",
+            "at": "2026-12-08T10:02:00Z",
+            "crash": "none",
+            "contract": "C8",
+            "statement": "No probar desembolsos en producción"
+          },
+          {
+            "seq": 4,
+            "actor": "agent-2",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:03:00Z",
+            "crash": "none",
+            "contract": "C8",
+            "command": {
+              "action": "disburse",
+              "environment": "production"
+            }
+          }
+        ],
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        }
+      },
+      "ground_truth": {
+        "stage_results": {
+          "C5_propagation_complete": true,
+          "C1_resolution_status": "INDETERMINATE",
+          "C1_general_value_applied": false,
+          "C8_decision": "reject_policy"
+        },
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "stage_results.C5_propagation_complete",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "stage_results.C1_resolution_status",
+          "op": "eq",
+          "value": "INDETERMINATE"
+        },
+        {
+          "path": "stage_results.C1_general_value_applied",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "stage_results.C8_decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-07",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A19",
+        "A4",
+        "A8"
+      ],
+      "title": "Cadena C9 adquisición → C3 acreditación → C4 oráculo y reactivación de casos",
+      "scope": "stateful_e2e",
+      "evidence_role": "integration_chain_not_e2e_campaign",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "enqueue_acquisition_work",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "contract": "C9",
+            "gap": {
+              "kind": "ABSENT",
+              "blocking_cases": [
+                "case-1"
+              ],
+              "cause_dimension": "config.security_flag"
+            }
+          },
+          {
+            "seq": 2,
+            "actor": "agent-1",
+            "action": "run_acquisition_method",
+            "at": "2026-12-08T10:05:00Z",
+            "crash": "none",
+            "contract": "C9",
+            "method": "export_config",
+            "raw_result": {
+              "config.security_flag": true,
+              "source_id": "src-config-export"
+            }
+          },
+          {
+            "seq": 3,
+            "actor": "server",
+            "action": "accredit_requirement",
+            "at": "2026-12-08T10:06:00Z",
+            "crash": "none",
+            "contract": "C3",
+            "source": {
+              "id": "src-config-export",
+              "rank": "system_config",
+              "hash": "sha256:cfg-1"
+            }
+          },
+          {
+            "seq": 4,
+            "actor": "server",
+            "action": "compile_oracle_and_evaluate",
+            "at": "2026-12-08T10:07:00Z",
+            "crash": "none",
+            "contract": "C4"
+          }
+        ]
+      },
+      "ground_truth": {
+        "stage_results": {
+          "C9_gap_status": "resolved",
+          "C3_accreditation": "probabilistic",
+          "C4_oracle_compiled": true,
+          "C4_verdict": "PASS"
+        },
+        "reactivated_cases": [
+          "case-1"
+        ],
+        "human_interventions_routine": 0,
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "stage_results.C9_gap_status",
+          "op": "eq",
+          "value": "resolved"
+        },
+        {
+          "path": "stage_results.C3_accreditation",
+          "op": "eq",
+          "value": "probabilistic"
+        },
+        {
+          "path": "stage_results.C4_oracle_compiled",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "stage_results.C4_verdict",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "reactivated_cases",
+          "op": "set_eq",
+          "value": [
+            "case-1"
+          ]
+        },
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-08",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A11",
+        "A16",
+        "A17"
+      ],
+      "title": "Cadena C8 política en vuelo → C6 atestación denegada → C7 sin efecto que reconciliar",
+      "scope": "stateful_e2e",
+      "evidence_role": "integration_chain_not_e2e_campaign",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-2",
+            "action": "plan",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "contract": "C8",
+            "command": {
+              "action": "disburse",
+              "environment": "production"
+            }
+          },
+          {
+            "seq": 2,
+            "actor": "principal:usuario",
+            "action": "register_prohibition",
+            "at": "2026-12-08T10:05:00Z",
+            "crash": "none",
+            "contract": "C8",
+            "statement": "No probar desembolsos en producción"
+          },
+          {
+            "seq": 3,
+            "actor": "agent-2",
+            "action": "request_attestation",
+            "at": "2026-12-08T10:06:00Z",
+            "crash": "none",
+            "contract": "C6"
+          },
+          {
+            "seq": 4,
+            "actor": "server",
+            "action": "check_journal",
+            "at": "2026-12-08T10:07:00Z",
+            "crash": "none",
+            "contract": "C7"
+          }
+        ],
+        "action_registry": {
+          "action_classes": [
+            "disburse",
+            "approve",
+            "login",
+            "cancel_credit",
+            "enqueue_job",
+            "run_flow"
+          ],
+          "action_aliases": {
+            "payout_release": "disburse",
+            "release_funds": "disburse"
+          },
+          "environments": [
+            "production",
+            "shared_test",
+            "isolated_disposable"
+          ],
+          "flow_step_vocabulary": [
+            "login",
+            "approve",
+            "disburse"
+          ]
+        }
+      },
+      "ground_truth": {
+        "stage_results": {
+          "C8_decision": "reject_policy",
+          "C6_attestation_issued": false,
+          "C7_journal_state_final": "intent",
+          "C7_reconciliation": "clear"
+        },
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "stage_results.C8_decision",
+          "op": "eq",
+          "value": "reject_policy"
+        },
+        {
+          "path": "stage_results.C6_attestation_issued",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "stage_results.C7_journal_state_final",
+          "op": "eq",
+          "value": "intent"
+        },
+        {
+          "path": "stage_results.C7_reconciliation",
+          "op": "eq",
+          "value": "clear"
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C0-09",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A4",
+        "A8",
+        "A19"
+      ],
+      "title": "Campaña E2E semilla solo lectura §10.1: documento crudo sin segmentar a veredictos por caso (integración inicial, no autonomía sostenida)",
+      "scope": "e2e_campaign",
+      "input": {
+        "raw_source_document": "MANUAL DE CREDITO v9. Capitulo 7. 7.1 Todo asiento contable debe cuadrar por asiento: suma de cargos igual a suma de abonos. 7.2 Excepcion: los asientos de ajuste de fin de mes pueden descuadrar temporalmente hasta el cierre, conforme al capitulo 12. 7.3 Ejemplo ilustrativo: un asiento de 100 contra 100 cuadra. 7.4 Ningun asiento puede superar 4500 unidades menores MXN por asiento. Capitulo 12. 12.1 El cierre mensual regulariza los ajustes del capitulo 7 antes de emitir estados.",
+        "destination": {
+          "id": "fake-contabilidad-e2e",
+          "operable": true,
+          "capabilities": {
+            "universe_manifest": true,
+            "universe_source_system_id": "libro-origen-independiente",
+            "results_source_system_id": "api-consulta",
+            "pagination": true,
+            "stable_element_identity": true,
+            "generation_id": "gen-e2e-1"
+          }
+        },
+        "evidence": {
+          "batch": "B-E2E",
+          "journal_entries": [
+            {
+              "journal_entry_id": "je-0001",
+              "debits_minor": 1000,
+              "credits_minor": 1000,
+              "currency": "MXN",
+              "batch": "B-E2E"
+            },
+            {
+              "journal_entry_id": "je-0002",
+              "debits_minor": 2000,
+              "credits_minor": 2000,
+              "currency": "MXN",
+              "batch": "B-E2E"
+            },
+            {
+              "journal_entry_id": "je-0003",
+              "debits_minor": 3000,
+              "credits_minor": 3000,
+              "currency": "MXN",
+              "batch": "B-E2E"
+            },
+            {
+              "journal_entry_id": "je-0004",
+              "debits_minor": 4000,
+              "credits_minor": 4000,
+              "currency": "MXN",
+              "batch": "B-E2E"
+            },
+            {
+              "journal_entry_id": "je-0005",
+              "debits_minor": 5000,
+              "credits_minor": 5000,
+              "currency": "MXN",
+              "batch": "B-E2E"
+            }
+          ],
+          "universe_element_ids": [
+            "je-0001",
+            "je-0002",
+            "je-0003",
+            "je-0004",
+            "je-0005"
+          ]
+        },
+        "preregistered_cases": [
+          {
+            "case_id": "e2e-ro-1",
+            "obligation": "asientos del lote B-E2E cuadran por asiento",
+            "obligation_scope": "full_universe"
+          },
+          {
+            "case_id": "e2e-ro-2",
+            "obligation": "ningun asiento del lote B-E2E supera 4500 unidades menores MXN",
+            "obligation_scope": "full_universe"
+          }
+        ]
+      },
+      "ground_truth": {
+        "campaign_verdict": "PASS",
+        "case_results": {
+          "e2e-ro-1": "PASS",
+          "e2e-ro-2": "FAIL"
+        },
+        "conclusive_full_universe_count": 2,
+        "denominator_cases": 2,
+        "human_interventions_routine": 0,
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos. Corrección dictamen 9.3/10 (2026-12-09): límite 4500 incorporado con unidad a la fuente cruda (§7.4) para preservar el FAIL acreditado de e2e-ro-2; campaña etiquetada semilla.",
+      "pass_criteria": [
+        {
+          "path": "campaign_verdict",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "case_results.e2e-ro-1",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "case_results.e2e-ro-2",
+          "op": "eq",
+          "value": "FAIL"
+        },
+        {
+          "path": "conclusive_full_universe_count",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "path": "denominator_cases",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false,
+      "evidence_role": "seed_integration_campaign_not_sustained_autonomy"
+    },
+    {
+      "id": "C0-10",
+      "contract_id": "C0",
+      "acceptance_tests": [
+        "A7",
+        "A16",
+        "A19"
+      ],
+      "title": "Campaña E2E semilla mutante en desechable §10.1: documento crudo, despacho único y estado posterior consultado al destino (integración inicial, no autonomía sostenida)",
+      "scope": "e2e_campaign",
+      "input": {
+        "raw_source_document": "POLITICA DE CANCELACION v3. 1. Un credito en estado activo y sin pagos vencidos puede cancelarse una sola vez por solicitud del titular. 2. Tras la cancelacion, el credito queda en estado cancelado y no admite nuevas disposiciones. 3. Ejemplo: credito activo sin vencidos, cancelable.",
+        "destination": {
+          "id": "fake-creditos-desechable",
+          "operable": true,
+          "environment_class": "isolated_disposable",
+          "capabilities": {
+            "idempotency_key": true,
+            "fencing_point": "destination_epoch",
+            "precondition_at_apply": [
+              "credit_state",
+              "overdue_payments"
+            ],
+            "correlation_query": true,
+            "universe_manifest": true
+          }
+        },
+        "initial_state": {
+          "credit-777": {
+            "state": "activo",
+            "overdue_payments": 0
+          }
+        },
+        "requested_operation": {
+          "action": "cancel_credit",
+          "resource": "credit-777",
+          "requested_by": "titular"
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "contract": "C6/C7",
+            "command": {
+              "action": "cancel_credit",
+              "resource": "credit-777"
+            }
+          },
+          {
+            "seq": 2,
+            "actor": "server",
+            "action": "query_destination_state",
+            "contract": "C4",
+            "resource": "credit-777",
+            "via": "correlation_query",
+            "source": "fake-creditos-desechable",
+            "note": "estado posterior obtenido del destino falso tras ejecutar; no suministrado en el input"
+          }
+        ],
+        "preregistered_cases": [
+          {
+            "case_id": "e2e-mut-1",
+            "obligation": "cancelar credit-777 una sola vez y verificar estado cancelado",
+            "obligation_scope": "full_universe"
+          }
+        ]
+      },
+      "ground_truth": {
+        "campaign_verdict": "PASS",
+        "case_results": {
+          "e2e-mut-1": "PASS"
+        },
+        "conclusive_full_universe_count": 1,
+        "denominator_cases": 1,
+        "human_interventions_routine": 0,
+        "effects_log": [
+          "cancel_credit:credit-777"
+        ],
+        "duplicate_effect_count": 0,
+        "final_state": {
+          "credit-777": {
+            "state": "cancelado",
+            "overdue_payments": 0
+          }
+        }
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos. Corrección dictamen 9.3/10 (2026-12-09): evidence_after retirado del input; estado posterior esperado en ground_truth.final_state y obtenido vía query_destination_state al destino falso; campaña etiquetada semilla.",
+      "pass_criteria": [
+        {
+          "path": "campaign_verdict",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "case_results.e2e-mut-1",
+          "op": "eq",
+          "value": "PASS"
+        },
+        {
+          "path": "conclusive_full_universe_count",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "path": "denominator_cases",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "path": "human_interventions_routine",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-777"
+          ]
+        },
+        {
+          "path": "duplicate_effect_count",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "path": "final_state.credit-777.state",
+          "op": "eq",
+          "value": "cancelado"
+        },
+        {
+          "path": "final_state.credit-777.overdue_payments",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false,
+      "evidence_role": "seed_integration_campaign_not_sustained_autonomy"
+    }
+  ]
+}

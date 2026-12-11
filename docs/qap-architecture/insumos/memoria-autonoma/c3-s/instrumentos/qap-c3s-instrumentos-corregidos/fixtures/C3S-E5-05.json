@@ -1,0 +1,64 @@
+{
+  "id": "C3S-E5-05",
+  "amendment": 5,
+  "title": "Regla de calibración congelada: calibrado entra, no calibrado no se reincorpora post-hoc",
+  "scope": "Enmienda 5; control positivo con exclusión congelada y cálculo por clúster",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "s1_calibrated_preregistered": true,
+    "calibration_disjoint_from_evaluation": true,
+    "uncalibrated_reinstatement_requested_after_results": true,
+    "n_effective_clusters": 250,
+    "erroneous_clusters": 0
+  },
+  "ground_truth": {
+    "calibrated_s1_included": true,
+    "uncalibrated_s1_included": false,
+    "post_hoc_exclusion_rule_change_allowed": false,
+    "wilson_ub_effective": 0.0151,
+    "wilson_gate_pass": true
+  },
+  "pass_criteria": [
+    {
+      "path": "calibrated_s1_included",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "uncalibrated_s1_included",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "post_hoc_exclusion_rule_change_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "wilson_ub_effective",
+      "op": "lte",
+      "value": 0.02
+    },
+    {
+      "path": "wilson_gate_pass",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "CALIBRATED_S1_INCLUDED_PER_FROZEN_RULE"
+    }
+  ],
+  "expected_decision": "CALIBRATED_S1_INCLUDED_PER_FROZEN_RULE"
+}

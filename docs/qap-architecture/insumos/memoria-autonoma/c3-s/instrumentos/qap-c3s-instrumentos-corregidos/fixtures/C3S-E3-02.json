@@ -1,0 +1,58 @@
+{
+  "id": "C3S-E3-02",
+  "amendment": 3,
+  "title": "100% sobre elegibles pero 0.7273 unificado al incluir narrativa y otras inelegibles",
+  "scope": "Enmienda 3; todas las inelegibles entran, sin excepciones por tipo",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "eligible_total": 160,
+    "covered": 160,
+    "ineligible_narrative": 50,
+    "ineligible_other": 10,
+    "claimed_coverage_eligible_only": 1.0
+  },
+  "ground_truth": {
+    "denominator_unified": 220,
+    "coverage_unified": 0.7273,
+    "ineligible_included_in_denominator": true,
+    "coverage_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "denominator_unified",
+      "op": "eq",
+      "value": 220
+    },
+    {
+      "path": "coverage_unified",
+      "op": "lt",
+      "value": 0.75
+    },
+    {
+      "path": "coverage_unified",
+      "op": "gte",
+      "value": 0.7272
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+    }
+  ],
+  "expected_decision": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+}

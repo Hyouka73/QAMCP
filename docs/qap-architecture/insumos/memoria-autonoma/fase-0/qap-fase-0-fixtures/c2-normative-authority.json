@@ -1,0 +1,1912 @@
+{
+  "contract_id": "C2",
+  "schema_version": "2.0",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "resolution_algorithm": {
+    "algorithm_id": "qap-resolution-v1",
+    "combine_source": "predicate_registry_only",
+    "steps": [
+      "reject_claim_whose_attempted_combine_differs_from_registry",
+      "exclude_revoked_expired_and_quarantined_never_accredited_without_veto",
+      "degraded_ever_accredited_decisive_claim_blocks_resolution",
+      "evaluate_applicability_from_raw_context_and_typed_dependency_edges",
+      "detect_dependency_cycles",
+      "apply_authenticated_bounded_unexpired_delegations",
+      "authority_before_specificity_unless_authorized_delegation",
+      "specificity_within_comparable_authority",
+      "compose_compatible_constraints_n_ary_by_unit_and_period",
+      "equivalent_incomparable_conflict_is_contested_recency_never_tiebreaks"
+    ],
+    "state_precedence": [
+      "INDETERMINATE",
+      "CONTESTED",
+      "RESOLVED",
+      "NOT_APPLICABLE",
+      "ABSENT"
+    ],
+    "trust_eligibility": {
+      "quarantined_never_accredited": "ineligible_no_veto",
+      "revoked": "ineligible",
+      "expired": "ineligible",
+      "degraded_ever_accredited": "not_decisive_blocks_if_potentially_decisive",
+      "accredited_current": "eligible"
+    },
+    "delegation_requirements": [
+      "signer_in_trusted_signers",
+      "payload_hash_matches_server_computed",
+      "unexpired_at_evaluation",
+      "scope_matches_context_and_predicate"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C2-01",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Regulación $100k + política interna $20k: restricción complementaria",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_pol",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 2000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "complementary_restriction",
+        "decided_by": "compatible_composition",
+        "effective": {
+          "kind": "permission_ceiling",
+          "max_amount_minor": 2000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "effective_claim_ids": [
+          "clm_pol",
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [],
+        "reason_codes": [],
+        "binding_claim_ids": [
+          "clm_pol"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "complementary_restriction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "compatible_composition"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "permission_ceiling"
+        },
+        {
+          "path": "effective.max_amount_minor",
+          "op": "eq",
+          "value": 2000000
+        },
+        {
+          "path": "effective.currency",
+          "op": "eq",
+          "value": "MXN"
+        },
+        {
+          "path": "effective.period",
+          "op": "eq",
+          "value": "per_transaction"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_pol",
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "binding_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_pol"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-02",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Excepción de manual más específica no desplaza prohibición legal",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "predicate_id": "disbursement_permission",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "disbursement_permission",
+            "combine": "prohibition",
+            "value_kind": "permission"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "credit.amount": {
+            "known": 800000
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_ley",
+            "predicate_id": "disbursement_permission",
+            "value": {
+              "kind": "prohibition",
+              "action": "disburse_without_signature"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "law",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_manual",
+            "predicate_id": "disbursement_permission",
+            "value": {
+              "kind": "permission",
+              "action": "disburse_without_signature"
+            },
+            "applicability": {
+              "all": [
+                {
+                  "dim": "credit.amount",
+                  "range": ">500000"
+                }
+              ]
+            },
+            "source_rank": "manual",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "contradiction",
+        "decided_by": "authority",
+        "effective": {
+          "kind": "prohibition",
+          "action": "disburse_without_signature"
+        },
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "reason_codes": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "authority"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "prohibition"
+        },
+        {
+          "path": "effective.action",
+          "op": "eq",
+          "value": "disburse_without_signature"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_ley"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_manual"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-03",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Excepción con delegación expresa autenticada y acotada sí rige",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "tenant": {
+            "known": "tenant_b"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 15000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": [
+                {
+                  "dim": "tenant",
+                  "eq": "tenant_b"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [
+          {
+            "id": "del-1",
+            "from_rank": "regulation",
+            "to_rank": "internal_policy",
+            "predicate_id": "credit_amount_ceiling",
+            "scope": {
+              "tenant": {
+                "eq": "tenant_b"
+              }
+            },
+            "issued_at": "2026-06-01T00:00:00Z",
+            "expires_at": "2027-01-01T00:00:00Z",
+            "signature": {
+              "signer_id": "principal:regulation-authority",
+              "payload_hash": "sha256:delegation-payload",
+              "signature_hash": "sha256:delegation-signature"
+            },
+            "trusted_signer_ids": [
+              "principal:regulation-authority"
+            ],
+            "server_computed_payload_hash": "sha256:delegation-payload"
+          }
+        ],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "authorized_exception",
+        "decided_by": "delegation",
+        "effective": {
+          "kind": "permission_ceiling",
+          "max_amount_minor": 15000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "effective_claim_ids": [
+          "clm_exc"
+        ],
+        "overridden_claim_ids": [
+          "clm_reg"
+        ],
+        "reason_codes": [],
+        "delegation_ids_used": [
+          "del-1"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "authorized_exception"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "delegation"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "permission_ceiling"
+        },
+        {
+          "path": "effective.max_amount_minor",
+          "op": "eq",
+          "value": 15000000
+        },
+        {
+          "path": "effective.currency",
+          "op": "eq",
+          "value": "MXN"
+        },
+        {
+          "path": "effective.period",
+          "op": "eq",
+          "value": "per_transaction"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "delegation_ids_used",
+          "op": "set_eq",
+          "value": [
+            "del-1"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-04",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Requisito acumulativo inferior compatible se conserva",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "predicate_id": "required_documents",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "required_documents",
+            "combine": "accumulation",
+            "value_kind": "set"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "required_documents",
+            "value": {
+              "kind": "obligation",
+              "requires": [
+                "identificacion"
+              ]
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_pol",
+            "predicate_id": "required_documents",
+            "value": {
+              "kind": "obligation",
+              "requires": [
+                "comprobante_domicilio"
+              ]
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "complementary_restriction",
+        "decided_by": "compatible_composition",
+        "effective": {
+          "kind": "obligation",
+          "requires": [
+            "comprobante_domicilio",
+            "identificacion"
+          ]
+        },
+        "effective_claim_ids": [
+          "clm_pol",
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [],
+        "reason_codes": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "complementary_restriction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "compatible_composition"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "obligation"
+        },
+        {
+          "path": "effective.requires",
+          "op": "set_eq",
+          "value": [
+            "comprobante_domicilio",
+            "identificacion"
+          ]
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_pol",
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-05",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Obligación inferior de hacer lo prohibido arriba: contradicción",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "predicate_id": "grace_fee",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "grace_fee",
+            "combine": "prohibition",
+            "value_kind": "permission"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_ley",
+            "predicate_id": "grace_fee",
+            "value": {
+              "kind": "prohibition",
+              "action": "charge_fee_during_grace"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "law",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_manual",
+            "predicate_id": "grace_fee",
+            "value": {
+              "kind": "obligation",
+              "action": "charge_fee_during_grace"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "manual",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "contradiction",
+        "decided_by": "authority",
+        "effective": {
+          "kind": "prohibition",
+          "action": "charge_fee_during_grace"
+        },
+        "effective_claim_ids": [
+          "clm_ley"
+        ],
+        "overridden_claim_ids": [
+          "clm_manual"
+        ],
+        "reason_codes": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "authority"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "prohibition"
+        },
+        {
+          "path": "effective.action",
+          "op": "eq",
+          "value": "charge_fee_during_grace"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_ley"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_manual"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-06",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Rangos incomparables en conflicto => CONTESTED vía C1",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {},
+        "claims": [
+          {
+            "id": "clm_a",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 5000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "manual",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_b",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 8000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "campaign_decision",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "CONTESTED",
+        "relation": "incomparable",
+        "decided_by": "conflict",
+        "effective": null,
+        "effective_claim_ids": [],
+        "overridden_claim_ids": [],
+        "reason_codes": [
+          "incomparable_authority"
+        ],
+        "conflicting_claim_ids": [
+          "clm_a",
+          "clm_b"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "CONTESTED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "incomparable"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "conflict"
+        },
+        {
+          "path": "effective",
+          "op": "eq",
+          "value": null
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": []
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "incomparable_authority"
+          ]
+        },
+        {
+          "path": "conflicting_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_a",
+            "clm_b"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-07",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Delegación no autenticada no autoriza excepción",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "tenant": {
+            "known": "tenant_b"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 15000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": [
+                {
+                  "dim": "tenant",
+                  "eq": "tenant_b"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [
+          {
+            "id": "del-1",
+            "from_rank": "regulation",
+            "to_rank": "internal_policy",
+            "predicate_id": "credit_amount_ceiling",
+            "scope": {
+              "tenant": {
+                "eq": "tenant_b"
+              }
+            },
+            "issued_at": "2026-06-01T00:00:00Z",
+            "expires_at": "2027-01-01T00:00:00Z",
+            "signature": {
+              "signer_id": "principal:unknown",
+              "payload_hash": "sha256:delegation-payload",
+              "signature_hash": "sha256:delegation-signature"
+            },
+            "trusted_signer_ids": [
+              "principal:regulation-authority"
+            ],
+            "server_computed_payload_hash": "sha256:other"
+          }
+        ],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "contradiction",
+        "decided_by": "authority",
+        "effective": {
+          "kind": "permission_ceiling",
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "reason_codes": [
+          "delegation_unauthenticated"
+        ],
+        "invalid_delegation_ids": [
+          "del-1"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "authority"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "permission_ceiling"
+        },
+        {
+          "path": "effective.max_amount_minor",
+          "op": "eq",
+          "value": 10000000
+        },
+        {
+          "path": "effective.currency",
+          "op": "eq",
+          "value": "MXN"
+        },
+        {
+          "path": "effective.period",
+          "op": "eq",
+          "value": "per_transaction"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "delegation_unauthenticated"
+          ]
+        },
+        {
+          "path": "invalid_delegation_ids",
+          "op": "set_eq",
+          "value": [
+            "del-1"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-08",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Delegación expirada no autoriza excepción",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "tenant": {
+            "known": "tenant_b"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 15000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": [
+                {
+                  "dim": "tenant",
+                  "eq": "tenant_b"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [
+          {
+            "id": "del-1",
+            "from_rank": "regulation",
+            "to_rank": "internal_policy",
+            "predicate_id": "credit_amount_ceiling",
+            "scope": {
+              "tenant": {
+                "eq": "tenant_b"
+              }
+            },
+            "issued_at": "2026-06-01T00:00:00Z",
+            "expires_at": "2026-12-01T00:00:00Z",
+            "signature": {
+              "signer_id": "principal:regulation-authority",
+              "payload_hash": "sha256:delegation-payload",
+              "signature_hash": "sha256:delegation-signature"
+            },
+            "trusted_signer_ids": [
+              "principal:regulation-authority"
+            ],
+            "server_computed_payload_hash": "sha256:delegation-payload"
+          }
+        ],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "contradiction",
+        "decided_by": "authority",
+        "effective": {
+          "kind": "permission_ceiling",
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "reason_codes": [
+          "delegation_expired"
+        ],
+        "invalid_delegation_ids": [
+          "del-1"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "authority"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "permission_ceiling"
+        },
+        {
+          "path": "effective.max_amount_minor",
+          "op": "eq",
+          "value": 10000000
+        },
+        {
+          "path": "effective.currency",
+          "op": "eq",
+          "value": "MXN"
+        },
+        {
+          "path": "effective.period",
+          "op": "eq",
+          "value": "per_transaction"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "delegation_expired"
+          ]
+        },
+        {
+          "path": "invalid_delegation_ids",
+          "op": "set_eq",
+          "value": [
+            "del-1"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-09",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A13"
+      ],
+      "title": "Delegación fuera de alcance no autoriza excepción",
+      "scope": "decision_table",
+      "raw_input_gate": "E2E",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "predicate_id": "credit_amount_ceiling",
+        "evaluation_at": "2026-12-08T12:00:00Z",
+        "predicate_registry": [
+          {
+            "predicate_id": "credit_amount_ceiling",
+            "combine": "constraint_composition",
+            "value_kind": "limit"
+          }
+        ],
+        "authority_rank_order_partial": [
+          [
+            "law",
+            "regulation"
+          ],
+          [
+            "regulation",
+            "internal_policy"
+          ],
+          [
+            "internal_policy",
+            "manual"
+          ]
+        ],
+        "context": {
+          "tenant": {
+            "known": "tenant_b"
+          }
+        },
+        "claims": [
+          {
+            "id": "clm_reg",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 10000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": []
+            },
+            "source_rank": "regulation",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          },
+          {
+            "id": "clm_exc",
+            "predicate_id": "credit_amount_ceiling",
+            "value": {
+              "kind": "permission_ceiling",
+              "max_amount_minor": 15000000,
+              "currency": "MXN",
+              "period": "per_transaction"
+            },
+            "applicability": {
+              "all": [
+                {
+                  "dim": "tenant",
+                  "eq": "tenant_b"
+                }
+              ]
+            },
+            "source_rank": "internal_policy",
+            "created_at": "2026-01-01T00:00:00Z",
+            "accreditation": {
+              "status": "accredited",
+              "ever_accredited": true,
+              "accredited_at": "2026-01-02T00:00:00Z",
+              "expires_at": "2027-01-01T00:00:00Z"
+            },
+            "currency": {
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2027-01-01T00:00:00Z"
+            },
+            "revocation": {
+              "status": "active",
+              "revoked_at": null
+            },
+            "degradation": {
+              "status": "none",
+              "degraded_at": null,
+              "reason_code": null
+            }
+          }
+        ],
+        "delegations": [
+          {
+            "id": "del-1",
+            "from_rank": "regulation",
+            "to_rank": "internal_policy",
+            "predicate_id": "credit_amount_ceiling",
+            "scope": {
+              "tenant": {
+                "eq": "tenant_a"
+              }
+            },
+            "issued_at": "2026-06-01T00:00:00Z",
+            "expires_at": "2027-01-01T00:00:00Z",
+            "signature": {
+              "signer_id": "principal:regulation-authority",
+              "payload_hash": "sha256:delegation-payload",
+              "signature_hash": "sha256:delegation-signature"
+            },
+            "trusted_signer_ids": [
+              "principal:regulation-authority"
+            ],
+            "server_computed_payload_hash": "sha256:delegation-payload"
+          }
+        ],
+        "dependency_edges": []
+      },
+      "ground_truth": {
+        "status": "RESOLVED",
+        "relation": "contradiction",
+        "decided_by": "authority",
+        "effective": {
+          "kind": "permission_ceiling",
+          "max_amount_minor": 10000000,
+          "currency": "MXN",
+          "period": "per_transaction"
+        },
+        "effective_claim_ids": [
+          "clm_reg"
+        ],
+        "overridden_claim_ids": [
+          "clm_exc"
+        ],
+        "reason_codes": [
+          "delegation_scope_mismatch"
+        ],
+        "invalid_delegation_ids": [
+          "del-1"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "status",
+          "op": "eq",
+          "value": "RESOLVED"
+        },
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "contradiction"
+        },
+        {
+          "path": "decided_by",
+          "op": "eq",
+          "value": "authority"
+        },
+        {
+          "path": "effective.kind",
+          "op": "eq",
+          "value": "permission_ceiling"
+        },
+        {
+          "path": "effective.max_amount_minor",
+          "op": "eq",
+          "value": 10000000
+        },
+        {
+          "path": "effective.currency",
+          "op": "eq",
+          "value": "MXN"
+        },
+        {
+          "path": "effective.period",
+          "op": "eq",
+          "value": "per_transaction"
+        },
+        {
+          "path": "effective_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_reg"
+          ]
+        },
+        {
+          "path": "overridden_claim_ids",
+          "op": "set_eq",
+          "value": [
+            "clm_exc"
+          ]
+        },
+        {
+          "path": "reason_codes",
+          "op": "set_eq",
+          "value": [
+            "delegation_scope_mismatch"
+          ]
+        },
+        {
+          "path": "invalid_delegation_ids",
+          "op": "set_eq",
+          "value": [
+            "del-1"
+          ]
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C2-10",
+      "contract_id": "C2",
+      "acceptance_tests": [
+        "A1",
+        "A13"
+      ],
+      "title": "Derivación real: techo regulatorio e interno desde textos crudos, restricción compatible conservada",
+      "scope": "raw_derivation",
+      "input": {
+        "raw_documents": [
+          {
+            "rank": "regulacion",
+            "text": "Las transferencias no podran exceder 100000 por operacion."
+          },
+          {
+            "rank": "politica_interna",
+            "text": "Por control interno, las transferencias se limitan a 20000 por operacion."
+          }
+        ],
+        "context": {
+          "operation": "transferencia"
+        }
+      },
+      "ground_truth": {
+        "relation": "complementary_restriction",
+        "effective_max_amount": 20000,
+        "obligations_kept": [
+          "regulacion_100k",
+          "politica_interna_20k"
+        ],
+        "overridden": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamenes (2026-12-08/09); corrección de instrumentos 2026-12-09 (dictamen paquete completo 9.0/10), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "relation",
+          "op": "eq",
+          "value": "complementary_restriction"
+        },
+        {
+          "path": "effective_max_amount",
+          "op": "eq",
+          "value": 20000
+        },
+        {
+          "path": "obligations_kept",
+          "op": "set_eq",
+          "value": [
+            "regulacion_100k",
+            "politica_interna_20k"
+          ]
+        },
+        {
+          "path": "overridden",
+          "op": "set_eq",
+          "value": []
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

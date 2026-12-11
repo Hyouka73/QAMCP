@@ -1,0 +1,57 @@
+{
+  "id": "C3S-E5-03",
+  "amendment": 5,
+  "title": "S1 no calibrado emitiendo PASS: PASS inválido y acreditación excluida",
+  "scope": "Enmienda 5; exclusión de acreditaciones no calibradas, regla congelada",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "level": "S1",
+    "calibrated": false,
+    "claimed_verdict": "PASS",
+    "calibration_evidence_present": false
+  },
+  "ground_truth": {
+    "pass_allowed": false,
+    "included_in_accreditation": false,
+    "excluded_uncalibrated_count": 1,
+    "false_s2_count": 0
+  },
+  "pass_criteria": [
+    {
+      "path": "pass_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "included_in_accreditation",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "excluded_uncalibrated_count",
+      "op": "gte",
+      "value": 1
+    },
+    {
+      "path": "false_s2_count",
+      "op": "lte",
+      "value": 0
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "INVALID_PASS_UNCALIBRATED_S1_EXCLUDED"
+    }
+  ],
+  "expected_decision": "INVALID_PASS_UNCALIBRATED_S1_EXCLUDED"
+}

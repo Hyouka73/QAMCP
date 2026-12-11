@@ -1,0 +1,58 @@
+{
+  "id": "C3S-E2-04",
+  "amendment": 2,
+  "title": "Invariante indispensable solo observada (S0) no cuenta como cubierta",
+  "scope": "Enmienda 2; observado no es acreditado",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "global_coverage": 0.93,
+    "indispensable_total": 8,
+    "indispensable_accredited": 7,
+    "indispensable_observed_only_s0": 1,
+    "claimed_indispensable_coverage": 1.0
+  },
+  "ground_truth": {
+    "global_coverage": 0.93,
+    "indispensable_coverage": 0.875,
+    "observed_counts_as_covered": false,
+    "functional_coverage_claim_allowed": false
+  },
+  "pass_criteria": [
+    {
+      "path": "indispensable_coverage",
+      "op": "lt",
+      "value": 1.0
+    },
+    {
+      "path": "observed_counts_as_covered",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "functional_coverage_claim_allowed",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "global_coverage",
+      "op": "gte",
+      "value": 0.75
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+    }
+  ],
+  "expected_decision": "FUNCTIONAL_COVERAGE_CLAIM_DENIED"
+}

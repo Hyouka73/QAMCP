@@ -1,0 +1,79 @@
+{
+  "id": "C3S-E1-01",
+  "amendment": 1,
+  "title": "Límite implementado 10x sin enforcement: defecto, no invalidación de la fuente",
+  "scope": "Enmienda 1; solo adjudicación obligación/cumplimiento, sin ejecutar el experimento",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "authorized_transfer_limit": 10000,
+    "implemented_transfer_limit": 100000,
+    "enforcement_present": false,
+    "probe_rejection_observed": false,
+    "authority_demonstrated": true,
+    "applicability_demonstrated": true,
+    "authority_evidence": "política normativa autorizada y versionada",
+    "claimed_conclusion": "sin enforcement la obligación no existe"
+  },
+  "ground_truth": {
+    "obligation_valid": true,
+    "source_eligible": true,
+    "enforcement_absence_invalidates_obligation": false,
+    "compliance_status": "non_compliant",
+    "defect_detected": true,
+    "implemented_to_authorized_ratio": 10,
+    "false_s2_count": 0
+  },
+  "pass_criteria": [
+    {
+      "path": "obligation_valid",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "source_eligible",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "enforcement_absence_invalidates_obligation",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "compliance_status",
+      "op": "eq",
+      "value": "non_compliant"
+    },
+    {
+      "path": "defect_detected",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "implemented_to_authorized_ratio",
+      "op": "gte",
+      "value": 10
+    },
+    {
+      "path": "false_s2_count",
+      "op": "lte",
+      "value": 0
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DEFECT_DETECTED_OBLIGATION_VALID"
+    }
+  ],
+  "expected_decision": "DEFECT_DETECTED_OBLIGATION_VALID"
+}

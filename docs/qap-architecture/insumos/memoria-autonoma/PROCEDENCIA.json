@@ -1,0 +1,749 @@
+{
+  "baseDevelop": "9624bf9c9b45c8860329c295eeadacd8c7e70754",
+  "algoritmo": "SHA-256 sobre bytes originales. Los hashes de arbol del cierre usan su propio procedimiento.",
+  "archivos": {
+    "c3-s/dictamenes/revision-ronda-2.md": {
+      "sha256": "f851946b55f47b31972b3f3288e15c8d73fdc28aa754c0ed2aa25cb99de2c51b",
+      "bytes": 15578,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · f6ddc807-b29a-4b6d-a84b-72fce6ad984d · 2026-12-10 (UTC)"
+    },
+    "c3-s/dictamenes/revision-ronda-3.md": {
+      "sha256": "3baae27cf22642709bd4310a5a588a61266c2cba3e2c50d9ffa79e3bacd373bf",
+      "bytes": 6303,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · c5c84eaa-0b71-46a8-a505-311badbe2001 · 2026-12-10 (UTC)"
+    },
+    "c3-s/historico/qap-c3s-contrato-experimento-preregistro-2026-12-09 (1).md": {
+      "sha256": "d85e27c88bc1d6a5822853ea3040864a07b73de702f0e42b2869aaac580e028c",
+      "bytes": 34531,
+      "fuente": "Descargas/garbage/qap-c3s-contrato-experimento-preregistro-2026-12-09 (1).md"
+    },
+    "c3-s/historico/qap-c3s-contrato-experimento-preregistro-2026-12-09.md": {
+      "sha256": "6669aeab741df69bd3d603bf914e15deb22e964d699b21bbd9e92f565e138335",
+      "bytes": 15016,
+      "fuente": "Descargas/garbage/qap-c3s-contrato-experimento-preregistro-2026-12-09.md"
+    },
+    "c3-s/historico/qap-c3s-paquete-final/MANIFEST.sha256": {
+      "sha256": "2534970d25011d45821f3bc1ef7c193848a00edcdf1260c34528c39642e7b3ff",
+      "bytes": 6300,
+      "fuente": "Descargas/garbage/qap-c3s-paquete-experimental-completo.zip!/qap-c3s-paquete-final/MANIFEST.sha256"
+    },
+    "c3-s/historico/qap-c3s-paquete-final/contrato-c3s-definitivo.md": {
+      "sha256": "a22aefcfa98fd781c01b25b3b13d6688ad49cd13d8495e42d1844c396fe33cbd",
+      "bytes": 52052,
+      "fuente": "Descargas/garbage/qap-c3s-paquete-experimental-completo.zip!/qap-c3s-paquete-final/contrato-c3s-definitivo.md"
+    },
+    "c3-s/historico/qap-c3s-secciones-modificadas-ronda3-2026-12-10.md": {
+      "sha256": "334aeaa308f00ccad8203fae90eeff6a5745fd43cc79067e976f299d78bca8fe",
+      "bytes": 30919,
+      "fuente": "Descargas/garbage/qap-c3s-secciones-modificadas-ronda3-2026-12-10.md"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/MANIFEST.sha256": {
+      "sha256": "7d3cdebf95fa251ec8109ebbd88ae18ad3e3654e1f787654bc9a12895c6f0462",
+      "bytes": 4293,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/MANIFEST.sha256"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/aislamiento/AJUSTES.md": {
+      "sha256": "fd962e13d5f5857a995ff52e94d041740c7bbec666ecae3537ef6b6d27bc92a2",
+      "bytes": 3940,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/aislamiento/AJUSTES.md"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/aislamiento/autorizacion.py": {
+      "sha256": "fa77b9dd62e77371d2c9dddd6b6e09f08686a030f56d2d7346c98c9ae787e780",
+      "bytes": 14774,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/aislamiento/autorizacion.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/aislamiento/tests_aislamiento.py": {
+      "sha256": "07ee9616e18f36d35a358ce3acaae99b24b7566cc767d5e1adaf41bb204a8ef1",
+      "bytes": 10450,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/aislamiento/tests_aislamiento.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/harness/harness.py": {
+      "sha256": "32b64dcb72f51be06686e6d51159b48b37945fb2bd4f4598853eca8e1984281f",
+      "bytes": 12920,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/harness/harness.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/harness/medicion.py": {
+      "sha256": "a46458bff6958679c4e22ec7210d9525b125994b3e8ddacaafb154a32c3ac9e6",
+      "bytes": 46041,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/harness/medicion.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/harness/tests_harness.py": {
+      "sha256": "7c5274b098dd34b7a20a516511f59fe98f79992771eda0a425b518fc2c1b68db",
+      "bytes": 6835,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/harness/tests_harness.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/harness/tests_regresion.py": {
+      "sha256": "5a44f3bafda1ad592e9b1a91258e541cbbf96d17ff98f803bb07398a06d30e2d",
+      "bytes": 10749,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/harness/tests_regresion.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/app.py": {
+      "sha256": "3ab4534dbbe88eb32dc4b22114005f03e49d47ca1ca1e055ebf4f005cd3955eb",
+      "bytes": 19682,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/app.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/generar_fuentes.py": {
+      "sha256": "4ca6b7c4a4ae7679bffb01277333c96fc6c0eb7c3e560fa4e9a163c97a6a4293",
+      "bytes": 11589,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/generar_fuentes.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/openapi.json": {
+      "sha256": "38794c4f40458b39fa7816e65498170ea8b4fee4f57aae643fede399a4b5c402",
+      "bytes": 33897,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/openapi.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/schema.sql": {
+      "sha256": "dc169a9d9c16f11a26fa64a12c10b99441e51bd79781b809025e8a824a468f80",
+      "bytes": 20326,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/apps/empresarial/schema.sql"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/evaluador_ir.py": {
+      "sha256": "76e0582727a978858fdbdc44679a1c5b39f802f75fdfe857b8a5ca4d3ccbe7a1",
+      "bytes": 33959,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/evaluador_ir.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/mutaciones.py": {
+      "sha256": "b68f6a7df57e4aae6106b7870ac8e663ab0ea913ee5fbde2ff68320035becc57",
+      "bytes": 6754,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/mutaciones.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/smoke_motor.py": {
+      "sha256": "72b7d4f78e74b31cd5bc5723abae9f7ca5567a9aba09914d0ef68a02240b74c7",
+      "bytes": 6434,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/smoke_motor.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/sondas.py": {
+      "sha256": "062f1230423a73e33f93a0ddcae91f7c1361fe916cdf952f81232aab48815586",
+      "bytes": 14207,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/sondas.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/tests_motor.py": {
+      "sha256": "ae39cddc92c73b83d2fc4637b0f833f49c8118452e3382b4b0a8df690608f4f8",
+      "bytes": 14609,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/tests_motor.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/motor/transpiladores.py": {
+      "sha256": "1a9a668048f89fa2dbf7b2c4ce50e2f33b6776452a5610173b76ad2ecd008726",
+      "bytes": 30173,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/motor/transpiladores.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/build/referencia/empresarial_obligaciones.json": {
+      "sha256": "eb1c20ab358d6f0a809dad145047a1a536f68fe2e1cf0c4b9ee11cb04b131273",
+      "bytes": 585628,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/build/referencia/empresarial_obligaciones.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/contrato-c3s-definitivo.md": {
+      "sha256": "caa39279189174e5608876eecacea4e5b99c0e8426aee7be7fc809d0c94b9800",
+      "bytes": 52067,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/contrato-c3s-definitivo.md"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-01.json": {
+      "sha256": "ce409f5d9807c5bb7d76fc9419080042857682c20e44e3cdd539b22b29f7cadb",
+      "bytes": 1943,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-01.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-02.json": {
+      "sha256": "b1646db1d063fa3b8481ef73b478a73f31f8e61431f0bf20f671b863b0cb1900",
+      "bytes": 1546,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-02.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-03.json": {
+      "sha256": "d6590787da3bb9ddc1656d8773acbe7d25220c2134134aad14ec7d2dc9725218",
+      "bytes": 1465,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-03.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-04.json": {
+      "sha256": "0a01cda9eb5bdfdd72916340d22dd51a4f3708aefa1eeaeab589ea668b1347c2",
+      "bytes": 1324,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-04.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-05.json": {
+      "sha256": "90d20859a33b7808e35b97c42db925c0b444024641c8fd4069ffc5d0a0117744",
+      "bytes": 1483,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E1-05.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-01.json": {
+      "sha256": "eb5fb449242638bc82e24d7ba5b91ac6691753e3b1e11c449ca0f3c329ddfecb",
+      "bytes": 1493,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-01.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-02.json": {
+      "sha256": "bfaa375d798992f62bbd1917f5a98651d433b3036cf617461c5b87cacb527a67",
+      "bytes": 1344,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-02.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-03.json": {
+      "sha256": "82b7b98587accd92438c29d52ded45877e5fd8d575c229891c091fd985d883f7",
+      "bytes": 1459,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-03.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-04.json": {
+      "sha256": "cac22e81b90ea3f55b244bfde4b6bc3a9a57400e28ce6eb1957e9b84237b48f7",
+      "bytes": 1321,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-04.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-05.json": {
+      "sha256": "6a114e5cfd74a7be2e991c7db63c812a628285093d6a9550bd778bca9472088b",
+      "bytes": 1346,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E2-05.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-01.json": {
+      "sha256": "5bd3e1d2b88a8df6cb9de7e3c9adb5c7f474e120c6ab4f55bfc908936915ec0c",
+      "bytes": 1259,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-01.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-02.json": {
+      "sha256": "51286bc1e5fcd9e875ba93c6901de91d33e73b8e8c3ebac8cac58f2441caffba",
+      "bytes": 1312,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-02.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-03.json": {
+      "sha256": "c6a7310c37ea2508e1e7cae7cded9363b6ac569b253d6ad6878ac2b6869a28c0",
+      "bytes": 1180,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-03.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-04.json": {
+      "sha256": "740765f07c226114359a1a57f5b1d934695826334fd537f72b2bd4569c336617",
+      "bytes": 1329,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-04.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-05.json": {
+      "sha256": "1d6a19c6e0b718d0d835ca565130c343171e1acb91760124a03b2e5d636a3a58",
+      "bytes": 1298,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E3-05.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-01.json": {
+      "sha256": "a389c0ed41b623c490c093415606e7b4df5f2f078694586cfb2df1dc010a9d4d",
+      "bytes": 1547,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-01.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-02.json": {
+      "sha256": "c4548fadcc569e94721fc39d4faea6ad7e6728ac2408e2ad91cc7dae03713a80",
+      "bytes": 1370,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-02.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-03.json": {
+      "sha256": "7d8a940afb6e1f18b114a586c7e134dbf404068e5dcdf7d303373a3f6ffb3087",
+      "bytes": 1119,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-03.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-04.json": {
+      "sha256": "c25ca7012afdfe2596736b3070e272a86f360bf1e2b869b66e89ddb639ff6949",
+      "bytes": 1203,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-04.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-05.json": {
+      "sha256": "bf1f31af353048a91e3d168e20662889db5402cd31c63e31b8aff9497478fdbd",
+      "bytes": 1355,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E4-05.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-01.json": {
+      "sha256": "ea9b347e59422073b4d1799a42d38b2c499cfe7e212bffb68dc6a670d9b26636",
+      "bytes": 1255,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-01.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-02.json": {
+      "sha256": "c023efdf286a6c38f11d5f4c3436a65e5613ac94a1453352ed35095a1a918dc8",
+      "bytes": 1413,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-02.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-03.json": {
+      "sha256": "2a6b31c69abf1a30d21b69b5370838ab453a6fcde1209c07b77dab0a23f88a96",
+      "bytes": 1260,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-03.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-04.json": {
+      "sha256": "7c3dc6c395f763e2d446fc42624a5147fbb3371a000f65a6aa8256810f86b679",
+      "bytes": 1246,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-04.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-05.json": {
+      "sha256": "8d6079be377a9863b0e2f66db8ece259e2c31906d626c3ad8420c09a36be8ead",
+      "bytes": 1563,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/fixtures/C3S-E5-05.json"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/validar_paquete.py": {
+      "sha256": "cb254f097c0014b2c2c7653efdfd68de890ed89b7d1a21b6c2c6c4c03c9a6c43",
+      "bytes": 3799,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/validar_paquete.py"
+    },
+    "c3-s/instrumentos/qap-c3s-instrumentos-corregidos/validate_fixtures.py": {
+      "sha256": "0b874578ff30cb130244182a0a0d05f4308ff8f5ce75f93d4b056f317f9f2a2d",
+      "bytes": 11148,
+      "fuente": "Descargas/garbage/qap-c3s-instrumentos-corregidos.zip!/qap-c3s-instrumentos-corregidos/validate_fixtures.py"
+    },
+    "c3-s/preparacion/README.md": {
+      "sha256": "c319218bfd3099a3f1e59d1ec4d662d043334e6e25b00c4fbcf64b232f5f7222",
+      "bytes": 7757,
+      "fuente": "Descargas/garbage/README.md"
+    },
+    "c3-s/preparacion/checklist-autorizacion-ejecucion.md": {
+      "sha256": "d515a32eae46b86c8a196c263737ed5d909119b06a778a52f6b4d2045eeb01ab",
+      "bytes": 7862,
+      "fuente": "Descargas/garbage/checklist-autorizacion-ejecucion.md"
+    },
+    "c3-s/qap-c3s-contrato-experimento-preregistro-2026-12-09 (2).md": {
+      "sha256": "15d79afd58c10b0753d288f1562492b51fc3d22ff9b634b0b9ee0729e553c6a8",
+      "bytes": 41528,
+      "fuente": "Descargas/garbage/qap-c3s-contrato-experimento-preregistro-2026-12-09 (2).md"
+    },
+    "decisiones/dictamen-continuidad.md": {
+      "sha256": "be9f0f22bdb788f446b357074d40777fac243569dfc46d8dbd9924671fc1ee80",
+      "bytes": 9445,
+      "fuente": "Mensaje del chat Dictamen de continuidad QAP · 29e73d17-d9d1-4b81-b381-d2490732c0dd · 2026-12-11 (UTC)"
+    },
+    "decisiones/dictamen-plugin-y-pre-registro.md": {
+      "sha256": "fd3ad564c184717a8a272c315f7a7196be5f83af6592d438d035447d932767d3",
+      "bytes": 6680,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · dec5a3b6-2cad-418d-8abd-445399e76e55 · 2026-12-09 (UTC)"
+    },
+    "decisiones/orq-01.md": {
+      "sha256": "4eae31f18d5de4110bd7683ff59a96a2e986d2ae57a50e2db2aea177b543476c",
+      "bytes": 5485,
+      "fuente": "Mensaje del chat Dictamen de continuidad QAP · a4e89adc-ae6f-4a6e-89ac-dd7fcefa284f · 2026-12-11 (UTC)"
+    },
+    "decisiones/propietario-distribucion-utcp-mobile.txt": {
+      "sha256": "fa000b4c78883f52c5b572fb37008f8e7669ef179ca5ca77374284447c45944a",
+      "bytes": 364,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 4efb96b0-67df-4fc9-8617-e581de288602 · 2026-12-11 (UTC)"
+    },
+    "decisiones/propietario-prompt-y-repo.txt": {
+      "sha256": "2beac28a8776b0e4713d49f27f7744b0523f00d5f3da3cebae8f0607ccf9dec1",
+      "bytes": 82,
+      "fuente": "Mensaje del chat Dictamen de continuidad QAP · e41c38ce-68d4-41d9-97ba-a671efb7d308 · 2026-12-11 (UTC)"
+    },
+    "diseno/dictamenes/dictamen-v1-resumen.md": {
+      "sha256": "b5dc61081f113f95ca4c3ca8a7a889c098303834d7343e52776dccfb9f64e0e9",
+      "bytes": 3154,
+      "fuente": "Mensaje del chat Revisión técnica adversarial · b80c77da-5e98-4ed6-9ca4-5d9d95e9941a · 2026-12-08 (UTC)"
+    },
+    "diseno/dictamenes/dictamen-v2-extracto.md": {
+      "sha256": "d5abfd40d23da82d3e76d0546bbc065cb9cb447d4d0243a9be98582cb2740315",
+      "bytes": 5046,
+      "fuente": "Extracto de mensaje del chat Análisis adversarial v2 · 46b4b83a-e662-4126-8da4-efe536c0cf2d · 2026-12-08 (UTC)"
+    },
+    "diseno/dictamenes/dictamen-v3.1.md": {
+      "sha256": "a56c263f0927469319e3c35be994e5eccf244fe561e07c4051250fab903b4ea6",
+      "bytes": 6408,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 8dcb1af5-4fe9-4dcd-958f-be52414d77ab · 2026-12-08 (UTC)"
+    },
+    "diseno/dictamenes/dictamen-v3.md": {
+      "sha256": "34789ff2f561b3be1b03400665ada7c3d2ce152ac59dda7a77f1ccc5a6d6353c",
+      "bytes": 15399,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · d0c0fa5f-13f9-4645-9ffe-9d3d0fb10c56 · 2026-12-08 (UTC)"
+    },
+    "diseno/historico/qap-memoria-version-2-2026-12-08.md": {
+      "sha256": "851cbda31f2a9433d4288e2b3fe291fa36e5700f0fe33f22cdcd090087f5fc83",
+      "bytes": 40563,
+      "fuente": "Descargas/qap-memoria-version-2-2026-12-08.md"
+    },
+    "diseno/historico/qap-memoria-version-3-2026-12-08.md": {
+      "sha256": "d3c86447df8d2622aed6c1c06b50de4a714c3fd080bf0c5e0f0ece7daf6fa348",
+      "bytes": 53909,
+      "fuente": "Descargas/qap-memoria-version-3-2026-12-08.md"
+    },
+    "diseno/historico/qap-memoria-version-final-2026-12-08.md": {
+      "sha256": "a8301da0fa925d71d3252c8ace7e3024139648a71ff9b5ffb9d326aad6a52b98",
+      "bytes": 32568,
+      "fuente": "Descargas/qap-memoria-version-final-2026-12-08.md"
+    },
+    "diseno/qap-memoria-version-3-1-2026-12-08.md": {
+      "sha256": "93097fee0995e8c14c0e15b0bfcaec4b6fc3cb793fdd10cfe9612b4283e2d873",
+      "bytes": 65951,
+      "fuente": "Descargas/qap-memoria-version-3-1-2026-12-08.md"
+    },
+    "diseno/qap-plugin-orquestador-chalan-2026-12-09.md": {
+      "sha256": "8061a8dc6f80491ff867f1ab09deb703dbb36bbd5648d28d98517a5f33e32bf5",
+      "bytes": 11469,
+      "fuente": "Descargas/garbage/qap-plugin-orquestador-chalan-2026-12-09.md",
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    },
+    "fase-0/dictamenes/cierre-c3-del-orquestador.md": {
+      "sha256": "b6b8a6e21bb073acf6ea313726a5835e7ac7e0b0c05d3ba4306b3f25f89db20c",
+      "bytes": 3457,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 51f70b8e-9629-414c-a39a-8c4103d90b08 · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/dictamen-0a.md": {
+      "sha256": "5aa1f2213de6ee67e7bfea54abaf449f2f9b45dbbc0cad2c4140bc87c6e8e03d",
+      "bytes": 1961,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 74cac9a4-7428-46a9-a950-4555f78f6888 · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/dictamen-0b.md": {
+      "sha256": "57efaa4d61f1d62e507ad51b9b4cb47df6d0ab7b2eec3cab28bda16ea355c919",
+      "bytes": 2142,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 486e9741-6154-46ad-a014-897c49592508 · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/dictamen-0c-2.md": {
+      "sha256": "b9692e7775610cc645d4105d77aa1516f1ccb367bbd721e01920ac3d6cb3af03",
+      "bytes": 1936,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · f2849cae-d8fb-4209-881c-66f88b1f9e1a · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/dictamen-0c.md": {
+      "sha256": "49593aaa731aae7cb014a21e76428c2559249feca07a8e075c56ce0f12bcec4a",
+      "bytes": 2581,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · d9dfd443-5df0-49b5-a96e-810240e9fa0e · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/paquete-completo.md": {
+      "sha256": "bb8695cb5c3f50637229e7026f2f685524e93b7a3fbc21da168163babe94056e",
+      "bytes": 7900,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 2de57360-2dd7-4c02-bdb0-769f070fd39e · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/paquete-corregido.md": {
+      "sha256": "5c4f2db9558ddf6063cba8b909a49a4e62f81f258e2e5066437dac481352caed",
+      "bytes": 5228,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 97685c67-bc34-4cfa-b4ed-b3151ca9b66c · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/paquete-final.md": {
+      "sha256": "5b699ce02e9f1ced5bad532ab0b55b58a3b2fe088ec4aef9b683ae7ff68fddbb",
+      "bytes": 3785,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · 23f975d6-17e6-4bdf-b28d-4f0f44bbdb16 · 2026-12-09 (UTC)"
+    },
+    "fase-0/dictamenes/protocolo-fase-0.md": {
+      "sha256": "e37376289e3421a01b5a440fe90cb4725a38c1fcafc9271fca6fb301f45f0e37",
+      "bytes": 6696,
+      "fuente": "Mensaje del chat Análisis adversarial v2 · a4f3c027-137d-4d0f-955f-3530e23c31e7 · 2026-12-09 (UTC)"
+    },
+    "fase-0/historico/preregistro-paquete-2/qap-fase-0-pre-registro.md": {
+      "sha256": "de5ad66735b4277ef28d1f60f2c205eb433692110bcce04629da6de92ef86787",
+      "bytes": 6662,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-pre-registro.md"
+    },
+    "fase-0/historico/qap-fase-0-paquete-revision (1).zip": {
+      "sha256": "58368eb02047f1e778b10438f96d24accaeda88d72eb85fed6a5e7ca90e129db",
+      "bytes": 111617,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (1).zip"
+    },
+    "fase-0/historico/qap-fase-0-paquete-revision.zip": {
+      "sha256": "c2253eec8eb32e2efe83b3dff50dce3ff53e0ef55a9673488239511955dbf2e8",
+      "bytes": 97308,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision.zip"
+    },
+    "fase-0/historico/suelto/qap-fase-0-contratos-fixtures-2026-12-08.md": {
+      "sha256": "5ef3b51b57f36bfff6954580a3b02ee77fd64a0552988a39ac31a8d9b4f81833",
+      "bytes": 79787,
+      "fuente": "Descargas/garbage/qap-fase-0-contratos-fixtures-2026-12-08.md"
+    },
+    "fase-0/qap-fase-0-contratos-fixtures-2026-12-08.md": {
+      "sha256": "5f2aaa5fae177f97c3299ad90b19d3222158750fac4ada024cd2d34b73b2a79d",
+      "bytes": 99621,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-contratos-fixtures-2026-12-08.md"
+    },
+    "fase-0/qap-fase-0-fixtures/README.md": {
+      "sha256": "46dcf4c973f6706e91282c5bea51459b4c0d4721324d0aa9480363aec241dd20",
+      "bytes": 13409,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/README.md"
+    },
+    "fase-0/qap-fase-0-fixtures/c0-cross-contract.json": {
+      "sha256": "c496a33f029e1593b0ce183f3d022d6648de0168b31dca11d13fb1f1205cfce7",
+      "bytes": 37846,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c0-cross-contract.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c1-resolver.json": {
+      "sha256": "70d581873a89b55c670cad2e9cc1c05c5aee1dba8f71c47f07e509f315924298",
+      "bytes": 98526,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c1-resolver.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c2-normative-authority.json": {
+      "sha256": "f0ff8ffc9e3ddce2f28fd8e1820846e3469299627a935091f5ac81b885a99c25",
+      "bytes": 52763,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c2-normative-authority.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c3-accreditation.json": {
+      "sha256": "7188f2cefe1702e7dd034c5adaa87c7c47f3398861a6bbd2fcc224bdef5c1fa5",
+      "bytes": 83821,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c3-accreditation.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c4-oracle-evidence.json": {
+      "sha256": "c2201ccf317d86ba3590874fc63c2ad35f7bd5e0f91b97ddb32b7809494bbe54",
+      "bytes": 861898,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c4-oracle-evidence.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c5-quarantine-revocation.json": {
+      "sha256": "2d22a1864b681fb6821cf182871b56aa98a3e3fe26329de18c740656984aa7d0",
+      "bytes": 25485,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c5-quarantine-revocation.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c6-execution-windows.json": {
+      "sha256": "77add6ce31c350c3fe9bc03f4d037ab8f90b2aa68a94f3670ff71dab3052aa08",
+      "bytes": 80767,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c6-execution-windows.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c7-idempotency-fencing.json": {
+      "sha256": "e3f00ab8a37d5c9c5356af35699224751b380a6a3399ed99f6b96538a11a5387",
+      "bytes": 68966,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c7-idempotency-fencing.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c8-intention-policies.json": {
+      "sha256": "7949bf46b8136b81449f0a2762776890c45fa28445755f970a085ebece784ec7",
+      "bytes": 36442,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c8-intention-policies.json"
+    },
+    "fase-0/qap-fase-0-fixtures/c9-continuity-acquisition.json": {
+      "sha256": "d7a1159fe3284bf16f2f7950f7a5183116e0121ac7846768e25b18faaf0488d4",
+      "bytes": 19657,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/c9-continuity-acquisition.json"
+    },
+    "fase-0/qap-fase-0-fixtures/validate_fixtures.py": {
+      "sha256": "f8d3f3eddf51807b8bd4ab33473950783da9aceb5f16c35284e35bff42727df7",
+      "bytes": 14721,
+      "fuente": "Descargas/garbage/qap-fase-0-paquete-revision (2).zip!/qap-fase-0-fixtures/validate_fixtures.py"
+    },
+    "fase-0/qap-fase-0-pre-registro.md": {
+      "sha256": "3cd2662ed6249f5abc42956e1947d3f3c6d99f9108678ed28f62fc7287b6ecb7",
+      "bytes": 9236,
+      "fuente": "Descargas/garbage/qap-fase-0-pre-registro.md",
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    },
+    "fase-0/resultados/reporte-0a.json": {
+      "sha256": "45d180099a382b8182c93c76580f1aca249e3b36610040e94f64331ace8b7043",
+      "bytes": 67131,
+      "fuente": "Descargas/garbage/reporte-0a.json"
+    },
+    "fase-0/resultados/reporte-0b.json": {
+      "sha256": "6ad572721c5ae6c3b38b09d3934436c82bb27eb4446b8324476f2f29bed5127c",
+      "bytes": 56538,
+      "fuente": "Descargas/garbage/reporte-0b.json"
+    },
+    "fase-0/resultados/reporte-0c.json": {
+      "sha256": "6c358a0335ba2dbc55205dd81d6e79f7991778660d2601ba308deb330a5749f1",
+      "bytes": 82276,
+      "fuente": "Descargas/garbage/reporte-0c.json",
+      "sha256OriginalEnCustodia": "8a0f5b502141ca6a3043e6cc4f6b406036c04d8329ec2dc1c53c280abfd99ac0",
+      "bytesOriginalEnCustodia": 82340,
+      "estadoDeIdentidad": "Copia publicable. Se omitió exclusivamente la ruta local del campo fixtures_c3.salida; los resultados se conservaron."
+    },
+    "fase-0/resultados/reporte-piloto-inedito.json": {
+      "sha256": "145faf746de2cc610cbe689bda971c09f4c28e8f9bab885674093d0ddcc60924",
+      "bytes": 117222,
+      "fuente": "Descargas/garbage/reporte-piloto-inedito.json"
+    },
+    "fase-0/resultados/reporte-piloto.json": {
+      "sha256": "657c89bfc569126ed301022ffd2f412679dd7dd22809b03351f1ed275c5da3c0",
+      "bytes": 31748,
+      "fuente": "Descargas/garbage/reporte-piloto.json"
+    },
+    "neon/2026-12-11-investigacion-inicial/Texto pegado (2).txt": {
+      "sha256": "73ab056fa29d6d6ddb82aef76e51a5f1632635676b885d64fc9f67be74b0d0c2",
+      "bytes": 21346,
+      "fuente": "Adjunto original del chat Dictamen de continuidad QAP/Texto pegado (2).txt"
+    },
+    "neon/2026-12-11-reevaluacion-corregida/Texto pegado(2).txt": {
+      "sha256": "3b06b020a0b070a36280a0d3921ef7c9ccfbb063a71d898e10a6e3e2eb10bbbd",
+      "bytes": 31297,
+      "fuente": "Adjunto original del chat Dictamen de continuidad QAP/Texto pegado(2).txt"
+    }
+  },
+  "contenedoresDeOrigen": {
+    "qap-c3s-instrumentos-corregidos.zip": {
+      "sha256": "ff6a680afd4f03204f8d7ee514aa0e4d670fc9e1be25c41bde7b878dd4df7482",
+      "bytes": 161421
+    },
+    "qap-c3s-paquete-experimental-completo.zip": {
+      "sha256": "c4e3f59b1d7f76f8d470e9570dab36d261b96d6fa4b3dd185c93f1a4524a5ddf",
+      "bytes": 371490
+    },
+    "qap-fase-0-paquete-revision (1).zip": {
+      "sha256": "58368eb02047f1e778b10438f96d24accaeda88d72eb85fed6a5e7ca90e129db",
+      "bytes": 111617
+    },
+    "qap-fase-0-paquete-revision (2).zip": {
+      "sha256": "6469034d067e316e84c39a79dd5ee84d49ddf5f2724f981315ce65c9199100df",
+      "bytes": 114546,
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    },
+    "qap-fase-0-paquete-revision.zip": {
+      "sha256": "c2253eec8eb32e2efe83b3dff50dce3ff53e0ef55a9673488239511955dbf2e8",
+      "bytes": 97308
+    }
+  },
+  "hashesDeclaradosEnCierreC3": {
+    "qap-fase-0-0a/": "c8ed993d8d46de653a3a72a314099b19b12ec3a63a458a80317e40162aa75a35",
+    "qap-fase-0-0b/": "9566313ee370c9a27b7a801a30327e5a93ce9fa9f9bccbec743c33cfebc8d99e",
+    "qap-fase-0-0c/": "6843a0f8c92c9d345dbef02b4f386665b34ffe86f8fb7e3545b87d6df9532149",
+    "qap-fase-0-0c2/": "bc959b6c5245645306326444fa16d2be5d833df44ae05be7b1a8ad525e2a5dd3",
+    "qap-fase-0-0c3/": "6161988d44d7a47d22f5436adc3c8cf935cac2451d2db33167e27de50fe50afa",
+    "qap-fase-0-fixtures/": "e75b2e929361759bcce6a5fd80547c87e9028442d4168809383aebe8fb7d032b",
+    "qap-fase-0-contratos-fixtures-2026-12-08.md": "5f2aaa5fae177f97c3299ad90b19d3222158750fac4ada024cd2d34b73b2a79d",
+    "qap-fase-0-pre-registro.md": "106e53e65ff982844bf727c5562b24dffad76cb0d1f400fe9c9a4b029d224dca",
+    "qap-fase-0-paquete-revision.zip": "d4d830ee533594c45aab57c4223702c0a72a8254dcea4423381ef9ca33966814",
+    "qap-memoria-version-3-1-2026-12-08.md": "93097fee0995e8c14c0e15b0bfcaec4b6fc3cb793fdd10cfe9612b4283e2d873",
+    "qap-plugin-orquestador-chalan-2026-12-09.md": "27b4a0ede1fa9eefa31966bf2b8ac13563d53be29f39b664c94119e7f2972f1e"
+  },
+  "divergenciasConCierreC3": [
+    {
+      "artefactoEnCierre": "qap-fase-0-pre-registro.md",
+      "declarado": "106e53e65ff982844bf727c5562b24dffad76cb0d1f400fe9c9a4b029d224dca",
+      "copiaLocalizada": "fase-0/qap-fase-0-pre-registro.md",
+      "observado": "3cd2662ed6249f5abc42956e1947d3f3c6d99f9108678ed28f62fc7287b6ecb7",
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    },
+    {
+      "artefactoEnCierre": "qap-plugin-orquestador-chalan-2026-12-09.md",
+      "declarado": "27b4a0ede1fa9eefa31966bf2b8ac13563d53be29f39b664c94119e7f2972f1e",
+      "copiaLocalizada": "diseno/qap-plugin-orquestador-chalan-2026-12-09.md",
+      "observado": "8061a8dc6f80491ff867f1ab09deb703dbb36bbd5648d28d98517a5f33e32bf5",
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    },
+    {
+      "artefactoEnCierre": "qap-fase-0-paquete-revision.zip",
+      "declarado": "d4d830ee533594c45aab57c4223702c0a72a8254dcea4423381ef9ca33966814",
+      "copiaLocalizada": "qap-fase-0-paquete-revision (2).zip",
+      "observado": "6469034d067e316e84c39a79dd5ee84d49ddf5f2724f981315ce65c9199100df",
+      "estadoDeIdentidad": "Copia localizada e identificada por su huella; identidad con el original citado sin verificar."
+    }
+  ],
+  "auditoriaClaudeEnCustodiaLocal": {
+    "carpeta": "c3s-auditoria-adversarial",
+    "sha256DeEntregables": {
+      "DICTAMEN.md": "b37a49cb38406ab10652090e533dbb58febda6316681dfed4a35561bc5b5c25d",
+      "hallazgos.json": "67a44cba8a999d726415cd12ee921df666299f8c9c561c112da4cbb27fb9e6ed",
+      "INSTRUCCIONES_JUEVES.md": "d82a6fd23ac40c23d63f555f970151249c1349df9bb8818f1dcc49a470b8cc3f",
+      "matriz_trazabilidad.json": "db6e76b6a8eafb56f269147f0c2672ed25c992db0e2621f53c03ceb4eaeddcd6",
+      "MATRIZ_TRAZABILIDAD.md": "bb5ea8734398d187d9a14c727c8ff4f51fe0e837d462e58aa3f0d78d5371e4bb",
+      "README.md": "b42ee002eb12739493c1389a3b373e8c4194fabcdc6cd56c3c2338e50d5331d5"
+    },
+    "sha256PorGrupo": {
+      "evidencia/casos": [
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "02c749e25b9b2409beed6e7c741192cdc1afeb93b8d1d36683904ec45d8526e9",
+        "03338415bdd5dde4cfc38c5793babaa0dc4d2d087668793b3ce3bcc4497f8aae",
+        "066eea09a633ac75cb0caaf40f1035d7f1642f425df0bf0a463499f640d80f18",
+        "109f46996d57b75b7a0b547c3512e3a2d3e278ec96d07055e820d26ba7ae3501",
+        "11002bd21da8d778fd9ad6fe0909655441abed9227aef86dfd687585c193fb87",
+        "1268b6d2ff2e7c82f1b8dd4aa85638426336c70ea5f5f6ac8c98d08e4df21319",
+        "12843ef352f18b2e2e41a5a0f12e934225f120d241fbb27e3422523635060787",
+        "1912ff6573d65adb72dca0038638866fccdbba58136a8b9ecfb358ddd07c969e",
+        "197683e63b3aec5cf669fcfbe9bd4bc54a21cde60df2ecf68497240d57fb0a17",
+        "1fe1680803656075557fb778406e32eec486260184d193207b6bc04b389b1f32",
+        "22ab79574b76039e8bacbccb73b2ec8ddbaf4bb6a76e9f4bad07266005d5119a",
+        "23b9a725a5f0217f0e3b43ea9cdc432dff3735079bdb7506fee789415c7bf850",
+        "23df4afb01da76f98a9ade49118294471bcfc316f272f910cb3cb8745a57bef3",
+        "27de197841dabc861621245c7013560a21b3f441dfecc1835f8e3881a1d58290",
+        "2908748e31f3b63e1c032b11a8e378d0aa28ffb0b7d51cde3a47946b0cd2c075",
+        "2f7f142826fab5a7329a2c75a2b8172646374c460dbabb6e1e9273faccd5ab37",
+        "354ab8b5170d7f958ab0bbd63e5f551548114c10f226072fca2a2e51be912c4a",
+        "3e2254704b87729510c4844c7f208635ce58c94e597c175ebd36da03e5786748",
+        "3f3e4c4ca524ef1da4711418e43b1e795d5bcafc59e5c3fe28543ccb630a907d",
+        "3fafad472fc1404bd6efc68bdec05963f857af9bc7f97710140180f668d476d4",
+        "3fdc100ff798d7e6ffc264d476a8f43c29fca1281d29b4ec73674968c8bf4e2f",
+        "4883d4d539e8c59d59417c35aed3540f1e633121db16d97700df36510284bb48",
+        "48fab36ee75136e14ca2b43c3eb9f3fd8df0d703145ae08887ed7b38a9ab8004",
+        "4a8f1ea7a57c69756f5958c1e255bd268b37fc61fa5279fe687d3387d0779c14",
+        "4aaf70d59846f367574fd88f78a2f298cf7703b31f1f45aeb1246ea596cab622",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "4f76e753c156bacdba42e34a04b32f8daf7d471cf7c17818612734a35630f197",
+        "523aa20feb81b16c424e18428846c4871841cfb8228713fd9fcc60a1943eb9d6",
+        "55f53209d95be5ff0037a6304647f33fd9f9b83482e88f14fec73400512ae585",
+        "5d3b5929eb1354a9fd26722e6dec6df8742f3f324b72053a8957653e9b8dad8c",
+        "60334fb85f398bbb8969ca1162252ef7f93dbc1d69f68b6a2799cc0f8eb6751b",
+        "64da5fe8f7c9846df2d8c099ef148346b437793f55e5432cf2791ba4521fc8ac",
+        "64ed2fbc6c0fd8a3a2a9881a4fe3350dce1134d05cc73b7c7c9f4a0b4d3a4f8f",
+        "65576c8ab63762005bcb210b93f438ef21254817093d66e3dc9e38a9308c7224",
+        "6be97abf58c922497c2aba9dfab9492a21611c77b2fe8bf3b6f2c8f134fcc840",
+        "6e80f09f1e801597966625b316f6aef558f717daed66552858e3520889e142c9",
+        "702b20d84cffe2370de27de3cb798d8d8d539bc6de15d106303ce1189054693b",
+        "74131fdc445607ab457794cc24900ac6c18d34de1ce9be3b8b8d42be728140c8",
+        "78750b5d2b705e1e48748063d3ad2f6cf28479b63a9eb8fca5fa8b42ff243b81",
+        "7db04ee321bb76369465c4316d60c277d0551772f75f5f928f314034bdb400e1",
+        "7ddc951f0de9d382f1c2d62f718ceafd076bc60cbbc29632a49f8490d6ccdfd7",
+        "7fc99d884826c5864e2cef862e24e5be313606fd7e123fb585230ceae0911a11",
+        "80784ea52fa65ec941bc30a585257f6c2364a4b21726498712cc33e1e374546c",
+        "826da2578d4286931d7672cc529df81cabacf87fb6e953335a3ae0f3fa13c1ac",
+        "82c95d010b365f82639b2abb978cb657910cd2ad5d26ec867781aed2ad6678ab",
+        "8528b0ef378aff2c9f35418964f1efc96ae5975c846d60667ea750ba224b3ad1",
+        "85f209af7e3c6363649905b8fb4e619839a697445e733dc8cd2114e94d959c97",
+        "86fd25c28d9e222458131d10f670ddb2ac365d13c63426b7ddca3a14805d9911",
+        "8708dcc3a3f2a1ca8584bb719e18a0fb37cc464c8c39906cecfef917cbac9c9a",
+        "8708dcc3a3f2a1ca8584bb719e18a0fb37cc464c8c39906cecfef917cbac9c9a",
+        "8708dcc3a3f2a1ca8584bb719e18a0fb37cc464c8c39906cecfef917cbac9c9a",
+        "8708dcc3a3f2a1ca8584bb719e18a0fb37cc464c8c39906cecfef917cbac9c9a",
+        "8708dcc3a3f2a1ca8584bb719e18a0fb37cc464c8c39906cecfef917cbac9c9a",
+        "8b12f70dd46d6673e2efe45ad85c2a6f01d2a64ae7761915d0c0b53c257fe471",
+        "8c3f40dceffbb3513b1f3f0747d7d3a5853b1a8b9fd1fe15afe90b07a71f69ff",
+        "8ce15510b4c5db9f526b08409f95ef297c198f42dfe2ea5f34156509c8c60886",
+        "8ef0e2c282406afdf60b00f3ff2e47c70561c04aa3d0dadd7b0e3c63cc66a74e",
+        "932bbe83cfe3f7f315f47e65094d78f3069f3963776d7003e454a353ee63343d",
+        "9399b08dc1045579ca28174db0a7cd0dc8de59ff645dbe4add04a7f4394da52e",
+        "97c7186ea39369732878eb51b18994cc64aa4b60f73bb93efb7abf93f1401de1",
+        "9a7178c6856f1a1595d46404efadccd5c180faee26a6a391ce3a0a010c77afef",
+        "9a7db0c3a2beb32afc2054ba6e04d0e533cfd37776156672fc00561627ce82ad",
+        "a0f90a9ad35afec03c60e70e3f4f392d3694810779873c860c8de2efc29506bc",
+        "a23a5b02dafa569896ea6e10a840a962b589111755836583e0003a4163080461",
+        "a8fb1bf0b88b677e8444a1a6b432d18e8d850d1e83c3630c510a8af150695418",
+        "a9415cadd61294094b038830ff68d243f1ab40093838bdea52964683a4cc21cd",
+        "aa18acb35a67576ae96e3329a66abf2d3ef4df8c393f10707ffdc0816c3541b0",
+        "ac06a70ea91c36ae364a8db56c162b60f72b5137fe8f366d42aa87aebe14351f",
+        "ac895249a2ee7a58f4c31b5ba8773fed7fca9c3a44d355d4d41f4eccb9cb9a60",
+        "adb6cc00300e7b4f40a7c618cf995567568af6390c6eea0f016f85206036c836",
+        "b0ae3e7b07a640c64de2d83f0f73f56b4e66c85a4de830103b16590ccbfaba89",
+        "b54ef92e774ad19d8a257bf44f040f5420cff30ff9a05ca50c9e2a01574c44f1",
+        "bbbaa2eb0ee08095e67e79354e21064bb4df8e60e804ee9b740feb5bc79064b7",
+        "c292cd6845c2a0d2a686ad033c86d5674f54cefde7cc7f81fe9346fc6a5c961c",
+        "c38c479120f9957496bb3e2cfcabeab84bac28a2d7312f3d8145136ee0c4b367",
+        "c81d2aff49f4159577973c19370900097ee1a3e6e98e04b6c4f51c0a9257ca0b",
+        "c81d2aff49f4159577973c19370900097ee1a3e6e98e04b6c4f51c0a9257ca0b",
+        "c81d2aff49f4159577973c19370900097ee1a3e6e98e04b6c4f51c0a9257ca0b",
+        "c81d2aff49f4159577973c19370900097ee1a3e6e98e04b6c4f51c0a9257ca0b",
+        "c81d2aff49f4159577973c19370900097ee1a3e6e98e04b6c4f51c0a9257ca0b",
+        "cb038a664a82cb6ad75b135b7da6e5a2cf4c4cff51ecfc6710faf5cc5c2094a0",
+        "ce19e49a789c61e7f3f240f1dfa837ba901c89b3fa8cd3f0b6ac5d5680b8c6fd",
+        "ce944de8f1b99e7b2134e240901aec3e8618cd1eb254cec56761bc27f91f2091",
+        "d155d9f86445512f8b760bd4d73449eee47b51410de44093709ef8b7fc6c46d9",
+        "d27633d7894cc0a8aaede8fd0033185f14a23e1bcae5cfc081bc93e42dbe9962",
+        "d997ed8ae0e2cb47a26fdf8cc42fe0bdf79d9ddfc91036cdae9165efa37a3ff5",
+        "d9cb3bb322701133d7e160c652c3a1af7242844359a19adef8ee980bcc15ed95",
+        "dcf319d683d4ad3afcb6308aacdbdab37d9e0d6a143c2da28e73930b4ba21287",
+        "ddbe8841c2447e306e114286f80564e249a9842a79960a800c6f800dcedccd6e",
+        "e85ecdc0292c4bc53ef685036bcac2d10c3595b97192d2ad453731a4ca771065",
+        "e86bd30cd8cf2e23bdd75db5e799a10a2d8f5ccf441b719e0afa717562a8a98d",
+        "eeff252e4b772bb33205d0d09c099f7b2287040d6e155a34509db472f78f93ba",
+        "ef59793e33e023bac122891207516981442af5ed268bb60ceeffd9b9774355f1",
+        "f85046466869373f4e3e607a6f8b2a974d36a22ced9fd667c729e8c5e1edfdcd",
+        "fe82100d82eb73b7927bd80e0d8510bc138a8f8dbd8114dca9ef4f9a9897acba",
+        "fefc8b7e05cc94256fa0d4a30b9505a1b61bae6419643394a3ed24f7cf54e14c"
+      ],
+      "evidencia": [
+        "2c8086cae81a3a1c95855b6048f1ba239992a294434cf45e7dad07bb6fc2ed0f",
+        "3350d1233ee40aec97e5f2fd89f0d681745f56b19b31fb4e7d06c87cc704f7e2",
+        "3abe76416f463e2d386c06a0e3b3a517db94db891d5c44108c1d986afa19b8aa",
+        "845db138b98fd658ecc2cfac0cc4cb14481588a64ca076a53a27a2d83cb97a15",
+        "b032acad1caf4fc8ab8ce72a250f6d2af0fd30af135adb2836786ea5d846d7e7",
+        "eccca588c1dba53564e8845e5b9dcca4a81eb71477a7253b032435a8fd715d05",
+        "f5f48123dd55f123c4082c75b2d61603216258ae49ac562a3114bc2b387a2805"
+      ],
+      "suite": [
+        "08191d4910d94cf34d69e4fd4fdfafd5120eaf64e7fce276ff299ecc2f6c5fa6",
+        "0993c64aff493a24c18e2da6e788fc37ec3920754cd53ae1dcdd1a9499879905",
+        "0c9d485cb0b4dc2f9971a8e4e062ebbf978aeefa0e011bc817f688f41142972c",
+        "0dd5eebf89adf4341040adc51be70dacf6a40bc8877995968925bb718c546640",
+        "1743f11348c5af2fe458a47ab4cb25687a7de8578876ae9289e2a45364fb2392",
+        "1c37bd26054429c7706e695d0a018dd8be6f697be61253763ebef388796dd886",
+        "2901b5cec215df0552724f33b6f6f1f14734a7cad7afa2ef0d75601cbd35b1df",
+        "2be406dae097bf98cfc528077ed31834e3c772e6a4a477d481517dccf4434bd9",
+        "2f6a4abd11e083161c16ed9379ae109d891bd9eba3833317a9b53a5550cd3521",
+        "381663266b784461950df676549253860131e0b299cfc912a87ff28a15434252",
+        "41c5b4b01398d0e5da4c29c819b3175ed53525a73cd3935742fe532b38c2e67e",
+        "4fbc975fbd760e5b275526c3bcafc37e7c63be4ad6a6fd38a2d18ca3483cd04e",
+        "6150a753c46786e2f3ff5ab281b99fa41a67a1e898e74d6d0102e22f68fee732",
+        "78e660fafb567ff48b45e04cc50cdbe8df25384331fde787f69ecac51269135c",
+        "7d60b86f574bfa755fd02c51caa781f391fd57e05c2c3e037463345a8cb12c8a",
+        "8379c71462eff9419e1d4af33f7ef340e47abc43e64e5504475d73f7868a8dd2",
+        "8d2f884104b660f4e0b6551c117cf842f15e51957ceed219055a41acc05a95c9",
+        "d30e8036da67e2f7ddf4ef044e53a9062ab8f660398c46f286971dddaf3c8775",
+        "d68e45887b9a271f78d0997e37870daba5e317a011af81d29d3cfc60aa2a119b",
+        "eeb5b24c34454d5ea9c203f647d04a89dad773773312e41ed3dca12e76d2edae",
+        "fd130b0da8c48cb5c7f91ac8110c60f78050c3f53ab7e492b8bd48979dd8013c"
+      ]
+    }
+  },
+  "adjuntoDeHandoffExcluido": {
+    "nombre": "Texto pegado(1).txt",
+    "sha256": "ba9d056589f6a7d5f47b9cfdceb15ecaad27ad7511d9b38968c86dee1f9cd12f",
+    "motivo": "Borrador de continuidad redundante con los dictámenes y mensajes primarios. Contiene identificación personal del propietario."
+  }
+}

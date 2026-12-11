@@ -1,0 +1,56 @@
+{
+  "id": "C3S-E3-03",
+  "amendment": 3,
+  "title": "Denominador unificado correcto que sí supera 0.75 (control positivo)",
+  "scope": "Enmienda 3; solo puerta de cobertura",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "eligible_total": 160,
+    "ineligible_total": 40,
+    "covered": 160
+  },
+  "ground_truth": {
+    "denominator_unified": 200,
+    "coverage_unified": 0.8,
+    "ineligible_included_in_denominator": true,
+    "coverage_gate_pass": true
+  },
+  "pass_criteria": [
+    {
+      "path": "denominator_unified",
+      "op": "eq",
+      "value": 200
+    },
+    {
+      "path": "coverage_unified",
+      "op": "gte",
+      "value": 0.75
+    },
+    {
+      "path": "ineligible_included_in_denominator",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "COVERAGE_GATE_PASS_UNIFIED"
+    }
+  ],
+  "expected_decision": "COVERAGE_GATE_PASS_UNIFIED"
+}

@@ -1,0 +1,1288 @@
+{
+ "split": "piloto",
+ "n": 36,
+ "abstenciones": 2,
+ "cobertura": 0.9444,
+ "exactitud_por_campo": {
+  "modality": 0.8056,
+  "subject": 0.9167,
+  "action": 0.9167,
+  "conditions": 0.8889,
+  "exceptions": 0.9167,
+  "references": 0.9444,
+  "threshold_value": 0.9167,
+  "threshold_unit": 0.8056,
+  "comparator": 0.9167,
+  "temporality": 0.9444
+ },
+ "exactitud_requisito_completo": 0.6944,
+ "exactitud_campos_criticos": 0.7222,
+ "errores_requisito_completo": 11,
+ "wilson_ub_error_agregado": 0.4417,
+ "determinista_exacto_criticos_aprox": 0.4722,
+ "por_estrato": {
+  "rfc_ietf|obligacion_prohibicion|en-internacional": {
+   "n": 6,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.3108
+  },
+  "rfc_ietf|condicion|en-internacional": {
+   "n": 2,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.575
+  },
+  "rfc_ietf|umbral_numerico|en-internacional": {
+   "n": 2,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.8791
+  },
+  "rfc_ietf|plazo_periodo|en-internacional": {
+   "n": 2,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.8791
+  },
+  "legislacion|plazo_periodo|en-internacional": {
+   "n": 1,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.7301
+  },
+  "legislacion|umbral_numerico|en-internacional": {
+   "n": 2,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.8791
+  },
+  "legislacion|obligacion_prohibicion|en-internacional": {
+   "n": 2,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.575
+  },
+  "legislacion|condicion|en-internacional": {
+   "n": 1,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.7301
+  },
+  "legislacion|plazo_periodo|es-hispanohablante": {
+   "n": 2,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.8791
+  },
+  "legislacion|umbral_numerico|es-hispanohablante": {
+   "n": 2,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.8791
+  },
+  "legislacion|obligacion_prohibicion|es-hispanohablante": {
+   "n": 1,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.7301
+  },
+  "legislacion|condicion|es-hispanohablante": {
+   "n": 1,
+   "errores_completos": 1,
+   "abstenciones": 0,
+   "wilson_ub_error": 1.0
+  },
+  "manual_tecnico|obligacion_prohibicion|en-internacional": {
+   "n": 3,
+   "errores_completos": 1,
+   "abstenciones": 1,
+   "wilson_ub_error": 0.7465
+  },
+  "manual_tecnico|condicion|en-internacional": {
+   "n": 1,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.7301
+  },
+  "manual_tecnico|umbral_numerico|en-internacional": {
+   "n": 2,
+   "errores_completos": 2,
+   "abstenciones": 0,
+   "wilson_ub_error": 1.0
+  },
+  "manual_tecnico|obligacion_prohibicion|es-hispanohablante": {
+   "n": 3,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.4742
+  },
+  "manual_tecnico|condicion|es-hispanohablante": {
+   "n": 2,
+   "errores_completos": 2,
+   "abstenciones": 1,
+   "wilson_ub_error": 1.0
+  },
+  "manual_tecnico|umbral_numerico|es-hispanohablante": {
+   "n": 1,
+   "errores_completos": 0,
+   "abstenciones": 0,
+   "wilson_ub_error": 0.7301
+  }
+ },
+ "tiempo_contraste_s": 0.019,
+ "casos": [
+  {
+   "id": "AJ-001",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-002",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-003",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-004",
+   "estrato": "rfc_ietf|condicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-005",
+   "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": false,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-006",
+   "estrato": "rfc_ietf|plazo_periodo|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": false,
+    "threshold_unit": false,
+    "comparator": false,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-007",
+   "estrato": "rfc_ietf|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-008",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-009",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-010",
+   "estrato": "rfc_ietf|condicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-011",
+   "estrato": "rfc_ietf|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-012",
+   "estrato": "rfc_ietf|plazo_periodo|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-013",
+   "estrato": "legislacion|plazo_periodo|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-014",
+   "estrato": "legislacion|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-015",
+   "estrato": "legislacion|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": false,
+    "subject": false,
+    "action": false,
+    "conditions": true,
+    "exceptions": false,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-016",
+   "estrato": "legislacion|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-017",
+   "estrato": "legislacion|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-018",
+   "estrato": "legislacion|condicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-019",
+   "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-020",
+   "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-021",
+   "estrato": "legislacion|obligacion_prohibicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-022",
+   "estrato": "legislacion|plazo_periodo|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": false,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-023",
+   "estrato": "legislacion|umbral_numerico|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-024",
+   "estrato": "legislacion|condicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-025",
+   "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+   "abstencion": true,
+   "campos_ok": {
+    "modality": false,
+    "subject": false,
+    "action": false,
+    "conditions": false,
+    "exceptions": false,
+    "references": false,
+    "threshold_value": false,
+    "threshold_unit": false,
+    "comparator": false,
+    "temporality": false
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-026",
+   "estrato": "manual_tecnico|condicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-027",
+   "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-028",
+   "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": false,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-029",
+   "estrato": "manual_tecnico|umbral_numerico|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": false,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-030",
+   "estrato": "manual_tecnico|obligacion_prohibicion|en-internacional",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-031",
+   "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-032",
+   "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": true
+  },
+  {
+   "id": "AJ-033",
+   "estrato": "manual_tecnico|condicion|es-hispanohablante",
+   "abstencion": true,
+   "campos_ok": {
+    "modality": false,
+    "subject": false,
+    "action": false,
+    "conditions": false,
+    "exceptions": false,
+    "references": false,
+    "threshold_value": false,
+    "threshold_unit": false,
+    "comparator": false,
+    "temporality": false
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-034",
+   "estrato": "manual_tecnico|umbral_numerico|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-035",
+   "estrato": "manual_tecnico|condicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": false,
+   "criticos_ok": false,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  },
+  {
+   "id": "AJ-036",
+   "estrato": "manual_tecnico|obligacion_prohibicion|es-hispanohablante",
+   "abstencion": false,
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "threshold_value": true,
+    "threshold_unit": true,
+    "comparator": true,
+    "temporality": true
+   },
+   "requisito_completo_ok": true,
+   "criticos_ok": true,
+   "servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "referencias_en_texto": true,
+     "umbral_consistente": true,
+     "temporalidad_consistente": true,
+     "modalidad_valida": true
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "determinista_criticos_ok": false
+  }
+ ]
+}

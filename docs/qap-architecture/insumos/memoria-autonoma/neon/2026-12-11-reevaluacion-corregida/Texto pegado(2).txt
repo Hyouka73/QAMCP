@@ -1,0 +1,224 @@
+## Dictamen general: ¿vamos bien o vamos mal?
+
+**En visión de producto vamos bien; en ejecución y gobernanza vamos mal.** El repositorio `Hyouka73/QAMCP` (`develop`, SHA `9624bf9c`, 28-nov-2026) demuestra una **parálisis por sobredimensionamiento normativo**: existen **379 documentos Markdown (93,030 líneas, 9.55 MB)** y una planificación ratificada de **44 paquetes, 71 subtareas, 142 dependencias, 123 requisitos y 57 AR**, pero el código operativo sigue congelado en el MVP `v2.1.0`/`v2.1.3` con vulnerabilidades bloqueantes abiertas (`AR-24`, `AR-40`), un monolito MCP de 38,232 LOC, cero soporte real de API/UTCP, PDF/Excel funcionales o Mobile, y `G0-01.a` todavía en estado **`SIN ADJUDICACIÓN. ENTORNO NO ADMITIDO`**.
+
+El problema no es falta de rigor técnico, sino haber convertido garantías de certificación final (TUF con umbral 2-de-3 claves offline, 4 hosts simultáneos, 3 sistemas operativos, corpus ciego con custodio segregado, captura privada cifrada desde primer frame, GUI operacional completa) en **bloqueantes de arranque** antes de tener un núcleo diario que el propietario pueda usar hoy en sus pruebas reales.
+
+## Corrección conceptual sobre C3-S y reevaluación
+
+Mi evaluación anterior cometió un error conceptual grave al tratar **C3-S** como un mecanismo de aislamiento del sistema operativo (confundiéndolo con los hallazgos de aislamiento de procesos/WFP/AppContainer de `G0-01.a`).
+
+**Corrección:** C3-S es una **hipótesis experimental de acreditación semántica autónoma desde fuentes estructuradas con autoridad normativa independiente**.
+
+Esta corrección cambia tres conclusiones estratégicas clave:
+
+1. **Qué bloquea realmente C3-S (Pregunta 7):** C3-S **no debe bloquear todo el desarrollo ni el uso diario de QAP**. Solo bloquea la **promoción autónoma sin supervisión humana de inferencias/observaciones a reglas de negocio acreditadas** (es decir, emitir `PASS` funcional sobre reglas de negocio derivadas automáticamente sin una fuente normativa independiente acreditada). No bloquea el runner determinista, el discovery estructural, la invocación de APIs/UTCP, la ejecución de casos con expectativas explícitas o fuentes normativas ya declaradas, el endurecimiento del visor/git-adapter, ni las pruebas híbridas/manuales.
+2. **Separación de fronteras epistémicas:**
+* Un **contrato de invocación UTCP/OpenAPI** describe *cómo llamar* un endpoint o herramienta y validar su estructura HTTP/JSON; **no acredita requisitos funcionales de negocio** (un `200 OK` o un esquema válido no prueba que un cálculo financiero o una transición de estado sea correcta).
+* El **comportamiento observado** durante Discovery solo acredita hechos estructurales (`observado`), nunca verdad normativa (`acreditado por fuente`).
+* La **automatización de acciones** (Playwright, ADB, ARTEMIS) ejecuta pasos; la **autonomía de QA** exige trazabilidad, política de autoridad, oráculos honestos (6 veredictos / 4 ejes) y capacidad de abstenerse (`INDETERMINATE`) cuando falta fuente.
+
+
+3. **Viabilidad de dos carriles (Pregunta 8):** Sí es viable —y necesario— desarrollar el **producto operativo** en un carril y continuar la investigación experimental de **C3-S** (y `G0-01.a`/captura privada `AR-27`) en un carril paralelo, siempre que el carril operativo respete una invariante dura: **jamás emitir `PASS` funcional sin oráculo acreditado** (emitir `INDETERMINATE` o `PASS` estrictamente estructural etiquetado).
+
+## Inventario de fuentes consultadas y faltantes
+
+### Fuentes verificadas en `Hyouka73/QAMCP`
+
+| Fuente | Ubicación / Identidad | Estado verificado |
+| --- | --- | --- |
+| Rama `develop` (HEAD) | `9624bf9c` (28-nov-2026, `docs(qap): publicar ratificación de MCP-PRO-01 v1.2`) | Verificado en GitHub API y snapshot local |
+| Visión original | `docs/QAP-VISION-AUTONOMIA.md` | Vigente (subordinada en salida a D01–D21) |
+| Requisitos y decisiones | `docs/qap-architecture/acta-decisiones.md` (D01–D21), `catalogo-requisitos.md`, `cierre-av-01/acta-ratificacion-ac01.md` | Ratificado documentalmente |
+| Arquitectura y contratos AC-01 | `docs/qap-architecture/cierre-av-01/contratos-ac01.md`, `matriz-consolidada-ar.md`, `plan-maestro-reconstruccion-et.md`, `mcp-pro-01-v1.2.md` | Ratificado documentalmente; 0% implementado |
+| Código fuente y pruebas | `packages/{auth,cli,engine,git-adapter,knowledge,mcp,playwright-adapter,playwright-runner,reporter,shared}` (72,378 LOC src / 65,788 LOC tests) | Inspeccionado estáticamente |
+| Tags archivados y `main` | `main` (`fa6a5277`, 05-oct-2026) y 5 tags `archive/2026-11-23/*` (`qap-g0`, `qap-hydrogen-r2`, `qap-autonomous-mvp`, `as04-unified-capture`, `as02-git-hardening`) | Verificados vía GitHub API |
+
+### Fuentes solicitadas NO encontradas en el repositorio
+
+Verifiqué `develop`, `main` y los 5 tags archivados en `Hyouka73/QAMCP`. Las siguientes fuentes **no existen en el repositorio público**:
+
+* **Memoria autónoma v3.1:** No existe ningún documento ni implementación con identificador `v3.1` en `develop`. Solo existen `docs/qap-knowledge-lifecycle.md` (contrato P0 previo), `packages/knowledge` (SQLite + FTS5) y `docs/qap-architecture/cierre-av-01/contratos-ac01.md` (5 dominios lógicos / 4 planos epistémicos). **Impacto:** No puedo auditar el diseño concreto ni las invariantes internas de memoria v3.1; conforme a la restricción del encargo, no propongo reabrirla y mantengo la recomendación desacoplada a nivel de puertos.
+* **Contratos, fixtures y resultados de Fase 0:** En `develop` únicamente existe `docs/qap-architecture/cierre-av-01/acta-autorizacion-g0-01-a.md` (autorización acotada sin ejecución) y el estado `SIN ADJUDICACIÓN. ENTORNO NO ADMITIDO` en `mcp-pro-01-v1.2.md`. Los únicos resultados de laboratorio presentes en el repo son los de `R2.6` en el tag archivado `archive/2026-11-23/lab/qap-hydrogen-r2-2026-11-23`. **Impacto:** No hay métricas empíricas nuevas de Fase 0 en `develop` para calibrar RAM/latencia/tokens ni resultados de fixtures de Fase 0.
+* **Contrato y experimentos C3-S:** 0 ocurrencias en todo el repositorio y tags. **Impacto:** No puedo evaluar el diseño experimental, métricas ni criterios de éxito internos de C3-S; solo puedo delimitar su frontera arquitectónica frente al carril operativo según la definición del encargo.
+* **Auditoría adversarial de Claude:** No existe en `develop` (constan auditorías/contravalidaciones de Codex, ChatGPT High, Neon y Antigravity, más `docs/vnext/VNEXT-013_R5_CORRECTIVE_CLOSURE.md`). **Impacto:** No puedo contrastar hallazgos específicos que Claude haya levantado fuera de `develop`.
+* **Plugin orquestador/chalán:** 0 ocurrencias en el repositorio (solo existen `docs/project-operation-coordinator.md` y `docs/vnext/05_PROPUESTA_EQUIPO_AGENTES_Y_PROTOCOLO.md`). **Impacto:** No puedo evaluar su interfaz de integración con QAP ni su modelo de despacho; el análisis de distribución/instalador lo trata como capa opcional sobre el único MCP principal.
+
+## Matriz de capacidades actuales frente a la visión del propietario
+
+Responde a las preguntas **1, 2, 3 y 5**:
+
+| Capacidad requerida | Estado real en `develop` | Evidencia verificable en código | Reutilizable |
+| --- | --- | --- | --- |
+| **Web (Discovery + Runner determinista)** | **Parcial / Funcional base** | `packages/playwright-adapter/src/{reconnaissance,crawler,network-observer,probes}` (3,218 LOC) y `packages/playwright-runner/src/{runner.ts,actions/*}` (3,779 LOC, 11 acciones tipadas). | **Sí (núcleo)** |
+| **Pruebas funcionales y E2E** | **Incompleto (solo estructural/simple)** | `runner.ts` solo maneja estados legados (`passed`/`failed`), sin los 6 veredictos (`PASS/FAIL/INDETERMINATE/BLOCKED/SKIPPED/ERROR`), 4 ejes ni testigos causales N0–N3 (`AR-08`/`AR-09`). `flow-orchestrator.ts` existe en `engine`, sin reconciliación multirol/efectos (`AR-43`). | **Parcial (adaptar)** |
+| **Memoria autónoma persistente** | **Parcial (base sólida)** | `packages/knowledge/src/storage/{sqlite-knowledge-adapter.ts,knowledge-sqlite-schema.ts}` usa `node:sqlite` con `knowledge_migrations`, `knowledge_scopes`, `knowledge_revisions`, `knowledge_links`, `action_targets_fts` (FTS5). Faltan 5 dominios AC-01, `as-of` y promoción selectiva. | **Sí (base SQLite)** |
+| **Auth y sesiones** | **Parcial con deuda** | `packages/auth/src/{auth-manager.ts,portable-vault.ts,modes/auto-login.ts,modes/handoff-login.ts}` (2,003 LOC). Falta broker KEK sin `keytar` y cierre de fallback anónimo (`AR-07`/`AR-47`). | **Sí (perfiles/handoff)** |
+| **API / UTCP / Discovery de contratos** | **Solo documentación** | `utcp` tiene **0 menciones** en `packages/*/src`. `openapi` solo aparece en `document-detector.ts` y `epistemic-planes.ts` (detección pasiva, sin ejecutor HTTP gobernado ni validador OpenAPI 3.0/3.1/3.2). | **No (construir)** |
+| **Validación funcional PDF y Excel (D11)** | **Solo documentación** | 0 parsers de PDF/Excel en `packages/*/src` (`pdf` solo aparece en taxonomía/json-report; `xlsx` solo en `account-inventory.ts` de auth). Sin validación de celdas, fórmulas vs caché ni decimal exacto (`AR-20`). | **No (construir)** |
+| **Mobile (Android)** | **Inexistente** | 0 menciones a Appium/ARTEMIS; `mobile` solo aparece una vez en `interview-engine.ts`. | **No (construir)** |
+| **Pruebas manuales e híbridas (AC-01)** | **Solo documentación** | Ratificado en `AC-DE-01 B` y diseñado en `docs/qap-architecture/diseno-ux/`, pero 0 implementación en `packages/`. | **No (diferir GUI)** |
+| **Evidencias y reportes confiables** | **Funcional con fallos críticos** | `packages/reporter/src/generators/` tiene HTML, JSON, JUnit, Markdown y Flow; faltan CSV y JSONL. El visor (`server.ts`, `template/index.html`) tiene brechas graves de seguridad y offline (`AR-24`, `AR-50`). | **Parcial (endurecer)** |
+| **Interfaz MCP y paridad CLI** | **Funcional pero fragmentada** | 21 herramientas MCP en `packages/mcp/src/tool-catalog.ts` (incl. `qap_start`, `qap_discover`, `qap_plan`, `qap_test`, `qap_report`). Persisten residuos de compuertas humanas (`elicitation`, `approve_batch`, `decide_oracles`) y CLI `qap run` no usa el mismo núcleo soberano. | **Parcial (unificar)** |
+
+**¿Estamos construyendo el producto que quiere el propietario? (Pregunta 3):** En el plano conceptual sí, pero en el plano real **no todavía**: llevamos semanas produciendo expedientes de auditoría y planificación en vez de cerrar los 4–5 bloques que impiden usar QAP a diario sobre sistemas reales.
+
+## Problemas arquitectónicos y operativos reales
+
+Responde a las preguntas **4, 6 y 11** con evidencia directa del código:
+
+1. **Vulnerabilidad activa de inyección de comandos en `git-adapter` (`AR-40`, bloqueante):** `packages/git-adapter/src/git-adapter.ts` líneas 26–34 ejecuta `execSync(\`git diff --name-only ${this.baseBranch}`)`con interpolación directa en shell y traga errores devolviendo`[]`. Aunque existió PR #28 (`archive/2026-11-23/codex/as02-git-hardening`), esa remediación **no está aplicada en `develop`.
+2. **Visor de reportes inseguro y dependiente de internet (`AR-24` / `AR-50`, bloqueante):**
+* `packages/reporter/src/server/server.ts`: expone `Access-Control-Allow-Origin: *` (L59), `DELETE` sin autenticación (L60, L144), doble `decodeURIComponent` (L71, L128, L227) y `Cache-Control: public, max-age=3600` (L315).
+* `packages/reporter/src/template/index.html`: carga `cdn.tailwindcss.com` (L19) y Google Fonts (L13–L15) violando offline-first, e inyecta campos sin sanitizar vía `innerHTML` en 12 puntos (L577, L588, etc.).
+* `packages/reporter/src/pruning/pruning-engine.ts` (L52–L55): conserva TTLs legados (`VIDEO_MS: 7d`, `TRACE_MS: 14d`, `RECORD_MS: 30d`) desalineados con `D19`/`DE-01` (detalle 90d, resumen permanente).
+
+
+3. **Monolito MCP y falta de autoridad única (`AR-52` / `MCP-C09`):**
+* `packages/mcp` concentra **38,232 LOC** (más de la mitad de todo el monorepo), con `packages/mcp/src/application/application-service.ts` en **4,813 LOC**, `block3-execution-repo.ts` en **1,762 LOC** y `test.handler.ts` en **1,418 LOC**.
+* `packages/cli/src/commands/runner/index.ts` (L28–L50) ejecuta `qap run` instanciando `@qap/engine` (`new EngineClass().execute(...)`), saltándose el núcleo de autoridad, políticas y sobres de `@qap/mcp`.
+* `packages/mcp/package.json` mantiene dependencias `workspace:*` hacia 7 paquetes internos (`AR-33`), y `package.json` raíz declara `license: "ISC"` mientras `LICENSE` es `MIT`.
+* La deuda TypeScript registrada en `.codex-r2-concurrency-evidence/typescript-r3-final-diff.json` sigue en **93 diagnósticos** (`AR-26`).
+
+
+4. **Sobredimensionamiento claro en el plan actual (Pregunta 4):**
+* **Cadena criptográfica TUF 2-de-3 claves offline (`MCP-PRO-01 v1.2 §1.2`):** Sobredimensionada para una herramienta local de uso diario antes de tener su primera versión operativa; es infraestructura de distribución masiva/enterprise.
+* **GUI operacional completa sin IA desde v1 (`AC-DE-01 B`):** Multiplica el esfuerzo front-end antes de validar el flujo autónomo central `HOST + DETERMINISTIC` por MCP/CLI.
+* **Captura privada cifrada desde primer frame (`AR-27` / Tink Java / C++ / age Go) como compuerta pre-G1:** `EXP-06a` bloquea el arranque de G1 entero cuando `VERIFIED_STRICT` + `MANDATORY_SUPPRESSION` permiten operar de forma segura desde el día 1 mientras `PRIVATE_AUTHORIZED` se califica aparte.
+* **Matriz de 71 subtareas, 44 paquetes y 142 dependencias:** Granularidad burocrática que impide iterar rápido con Codex y obliga a decenas de actas antes de tocar una sola línea de código.
+
+
+
+### Garantías indispensables desde la primera versión funcional (Pregunta 6)
+
+No se deben relajar estas 6 garantías mínimas (todo lo demás puede escalonarse):
+
+1. **Veracidad de veredictos (`AR-08`/`AR-09`):** 6 veredictos + 4 ejes, cero `PASS` funcional por HTTP 200 o clic exitoso, y `INDETERMINATE` obligatorio cuando falte fuente normativa acreditada.
+2. **Autoridad por destino y denegación por defecto (`D07`/`AR-31`):** Bloqueo duro de mutaciones fuera de entornos QA autorizados; producción estrictamente lectura acreditada.
+3. **Secretos fuera de chat/prompts/reportes (`D20`/`AR-07`):** Captura fuera de banda y cero fuga en logs, snapshots o reportes.
+4. **Higiene de seguridad básica (`AR-24`/`AR-40`):** `git-adapter` sin shell, visor local sin `ACAO: *` ni `DELETE` abierto ni CDN ni `innerHTML` sin escape.
+5. **Escritor único y continuidad durable (`D05`/`AR-12`/`AR-41`):** Una sola autoridad SQLite por proyecto sin corrupción entre sesiones o agentes.
+6. **Paridad núcleo MCP/CLI (`AR-52`):** Ambos llaman exactamente al mismo caso de uso y devuelven los mismos códigos/sobres.
+
+## Evaluación de ampliaciones recientes (Pregunta 9)
+
+### 1. UTCP (`universal-tool-calling-protocol`)
+
+UTCP define un **manual declarativo JSON** (`UtcpManual` + `CallTemplate`) para invocar herramientas nativas (HTTP/REST, OpenAPI, CLI, WebSocket, MCP) directamente sin servidores proxy intermedios. Existe implementación oficial en TypeScript (`@utcp/sdk`, `@utcp/http`, `@utcp/cli`) bajo licencia MPL-2.0 y un puente `utcp-mcp`.
+
+* **Cómo integrarlo sin duplicar infraestructura:** **No** montar `utcp-mcp` como un segundo servidor MCP (violaría la regla de un único MCP principal QAP). En su lugar, integrar el modelo de **Manual UTCP** internamente como un adaptador dentro del núcleo de QAP (`@qap/contracts` o dentro del motor de invocación HTTP/CLI):
+* **Discovery:** Generar manuales UTCP versionados en SQLite a partir de tráfico observado por `playwright-adapter/network-observer`, especificaciones OpenAPI/Swagger ingeridas o definiciones CLI locales.
+* **Validación y reutilización:** Validar cada contrato contra política de alcance/destino (SSRF, allowlist de hosts, métodos permitidos) antes de guardarlo y versionarlo.
+* **Utilidad real:** Altísima para **pruebas API**, **preparación de datos (`DataPlan`, `D08`)** sin pasar por flujos visuales lentos, **testigos independientes de estado** (consultar un GET autorizado tras una acción UI) y **herramientas externas** (parsers PDF/Excel o CLI de diagnóstico).
+
+
+* **Riesgo crítico de seguridad verificado:** `@utcp/http <= 1.1.1` tuvo una vulnerabilidad real de **SSRF** (`GHSA-r8j5-8747-88cm` / `CVE-2026-44661`) porque `OpenApiConverter` confiaba ciegamente en `servers[0].url` y `callTool()` no revalidaba la URL contra allowlist. **Regla obligatoria:** si se adopta `@utcp/http`, exigir `>= 1.1.2` y, mejor aún, envolver **siempre** toda invocación con el **guardia de política de destino y egreso de QAP** (nunca delegar control de acceso al SDK). Además, recordar que MPL-2.0 exige revisar compatibilidad de archivo en `AR-51` (compatible con MIT si se mantiene como dependencia sin mezclar código en el mismo archivo).
+
+### 2. Mobile: ADB directo vs Google ARTEMIS vs Arquitectura Híbrida
+
+Google **ARTEMIS** (`google/artemis`) es un agente de automatización Android en Python (`uv`, ADB, `scrcpy`, FFmpeg, Accessibility Helper APK con fallback a UIAutomator2) con servidor MCP propio (`mobile_run_task`, `mobile_get_device_state`, `mobile_inspect_trace`, `mobile_diagnose`), dos perfiles (**Flash** rápido sin plan/verificación y **Pro** multi-agente con Planner/Operator/Checker a **~15–40 s por paso**) y soporte multi-dispositivo con `DeviceExecutionLock`. Requiere su propia API key de LLM (`GEMINI_API_KEY`, `OPENAI_API_KEY`, etc.) y su servidor MCP SSE tuvo rotura reciente con `mcp >= 1.29` (`Issue #194`).
+
+| Criterio | ADB directo (+ UIAutomator2/Appium) | ARTEMIS puro | **Híbrida (Recomendada)** |
+| --- | --- | --- | --- |
+| **Autonomía** | Baja en discovery (requiere selectores previos). | Alta en exploración visual/natural (99%+ AndroidWorld). | **Alta:** ARTEMIS o HOST explora; QAP compila a pasos deterministas. |
+| **Determinismo y reproducibilidad** | **Alto** (replay repetible por `resource-id`/XPath/ADB, 0 inferencia por paso). | **Bajo** (depende de LLM en cada ejecución; Pro tarda 15–40s/paso). | **Alto en regresión** (replay 100% determinista vía ADB/UIAutomator2). |
+| **Tokens y costo** | **0 tokens** en ejecución repetida. | **Alto** (requiere API key propia aparte del HOST, contradiciendo `D03`). | **Bajo** (tokens solo en discovery inicial o reparación acotada). |
+| **RAM y latencia** | Mínima (~50–150 MB en host, ms por acción). | Alta (Python + `uv` + FFmpeg + `scrcpy` + APK helper + llamadas LLM). | Moderada (ARTEMIS solo bajo demanda; ADB/UIAutomator2 en ejecución ordinaria). |
+| **Seguridad y evidencias** | Control total de `logcat`, `screencap`, `uiautomator dump`, red y política de QAP. | Captura trazas/video, pero envía pantallas a LLM externo si usa API propia y auto-instala APK helper si no se desactiva (`ARTEMIS_HELPER_AUTO_INSTALL=false`). | **Controlada:** QAP gobierna política, dispositivo, evidencias y redactado antes de cualquier inferencia. |
+
+**Conclusión Mobile:** Adoptar una **arquitectura híbrida detrás de un `MobileRunnerPort` interno en QAP** (sin exponer el MCP de ARTEMIS directamente al usuario):
+
+1. **Capa base determinista (primera en construirse):** Adaptador Node/TS sobre **ADB + UIAutomator2** (o Accessibility tree + `screencap` + `logcat`), 100% compatible con `HOST + DETERMINISTIC`, 0 API keys extra y total reproducibilidad.
+2. **Capa exploratoria opcional (fase posterior):** Integrar ARTEMIS (o el propio HOST leyendo `adb` + XML + screenshot) **únicamente para Discovery y diagnóstico de flujos desconocidos**, materializando siempre el resultado en casos deterministas ejecutables por la capa base.
+
+### 3. Distribución y repositorio instalador
+
+`NPM` exclusivo con TUF 2-de-3 claves (`MCP-PRO-01`) es un cuello de botella innecesario ahora que NPM ya no es restricción exclusiva.
+
+* **Propuesta práctica:** Mantener un **único MCP principal (`qap`)** y construir un **repositorio/CLI instalador ligero (`qap-setup` o `qap doctor / qap install`)** modular por perfiles:
+* **Perfil `core` (obligatorio):** Binario/paquete QAP (CLI + MCP Stdio único), SQLite (`node:sqlite`), Playwright (`playwright-core` + Chromium bajo demanda).
+* **Perfil `docs` (opcional/on-demand):** Parsers PDF/Excel para `D11`.
+* **Perfil `mobile` (opcional):** Detección/configuración de ADB, dispositivos y (cuando aplique) ARTEMIS.
+* **Integración HOST:** Generador idempotente y con backup explícito de configuración MCP + Skills/Hooks opt-in para **Codex, Claude Code, Antigravity y Gemini CLI**, siempre registrando **un solo servidor MCP (`qap`)** que internamente enruta Web, API/UTCP, Docs y Mobile.
+
+
+* **Reutilización:** Se apoya en `packages/cli/src/commands/mcp.ts` y `scripts/qap-provision-host.mjs`, eliminando la necesidad de mantener 4 instalaciones independientes o múltiples servidores MCP.
+
+## Qué conservar, corregir, simplificar, aplazar o descartar
+
+| Acción | Elementos concretos |
+| --- | --- |
+| **Conservar** | `packages/playwright-adapter` (crawler, probes, network-observer), `packages/playwright-runner` (acciones y ciclo), `packages/knowledge` (`node:sqlite` + FTS5 + locks + hashes), `packages/auth` (perfiles/handoff opacos), `packages/shared` (esquemas), `HOST + DETERMINISTIC`, invariante de 6 veredictos / 4 ejes (`AR-08`), política fail-closed (`D07`), no-invención de verdad de negocio (`D05`/`D12`). |
+| **Corregir de inmediato** | `packages/git-adapter/src/git-adapter.ts` (`AR-40`), `packages/reporter/src/server/server.ts` + `template/index.html` + `pruning-engine.ts` (`AR-24`/`AR-50`/`D19`), `packages/cli/src/commands/runner/index.ts` (unificar `qap run` al núcleo soberano), `packages/mcp/package.json` (`workspace:*`), discrepancia `LICENSE` MIT vs `package.json` ISC, residuos de `elicitation`/`approve_batch`/`decide_oracles` en ruta ordinaria, y 93 errores TS (`AR-26`). |
+| **Simplificar** | Extraer el núcleo soberano fuera de `packages/mcp/src/application/application-service.ts` (4,813 LOC) a un paquete `@qap/core` claro; reemplazar la WBS de 71 subtareas / 44 paquetes por **4 hitos verticales**; usar un instalador modular en vez de exigir distribución NPM de grafo cerrado con TUF desde el día 1. |
+| **Aplazar (Carril B / post-v0.1 operativo)** | Investigación y acreditación de **C3-S**, captura privada cifrada desde primer frame (`AR-27` / `PRIVATE_AUTHORIZED` / Tink-age), aislamiento nativo Windows (`G0-01.a` supervisor elevado/WFP), GUI operacional completa sin IA (`AC-DE-01 B`), soporte multi-navegador completo (Firefox/WebKit), corpus ciego de certificación (`G6`), modo `MANAGED`, y PostgreSQL multiusuario. |
+| **Descartar** | Exponer múltiples servidores MCP separados (`utcp-mcp`, `artemis-mcp`) al usuario final; exigir TUF 2-de-3 claves offline para uso local; mantener dos rutas de ejecución (`qap run` vs `qap_test`); crear más rondas de documentación arquitectónica antes de entregar código usable. |
+
+## Propuesta de desarrollo incremental (dos carriles)
+
+Responde a las preguntas **8 y 10** (camino más directo a uso diario sin sacrificar garantías):
+
+### Carril A — Producto Operativo Diario (prioridad inmediata)
+
+* **Incremento 1 (Núcleo confiable Web + API + Reporte seguro — *Primer entregable funcional*):**
+1. Cerrar `AR-40` (`git-adapter` sin shell) y `AR-24`/`AR-50` (visor offline sin CDN, sin `ACAO: *`, sin `DELETE` sin auth, escape HTML, retención `D19`).
+2. Extraer el núcleo soberano (`@qap/core`) compartido por MCP y CLI (`qap run` = `qap_test`), implementando el modelo de **6 veredictos + 4 ejes** (`AR-08`) y eliminando compuertas humanas ordinarias (`elicitation`/`approve_batch`/`decide_oracles`).
+3. Añadir **módulo API/UTCP nativo** (manuales UTCP + OpenAPI versionados en SQLite, ejecución HTTP gobernada por política de destino/egreso, usable para pruebas API, `DataPlan` y testigos independientes N1/N2).
+
+
+* **Incremento 2 (Validación PDF/Excel `D11` + E2E multi-paso):**
+1. Validador determinista de PDF y Excel (extracción de tablas/celdas, distinción fórmula vs caché, aritmética decimal exacta, comparación contra fuente acreditada API/UI y abstención explícita si falta fuente).
+2. Orquestación E2E multi-paso/multi-rol con transferencia tipada de datos, limpieza/compensación declarada y recuperación tras corte de HOST.
+
+
+* **Incremento 3 (Mobile híbrido + Instalador unificado):**
+1. `MobileRunnerPort` sobre ADB + UIAutomator2 (determinista, 0 API keys extra) integrado bajo el mismo MCP `qap`.
+2. Instalador modular (`qap-setup`) para configurar QAP, Chromium, ADB, perfiles y el registro de un único MCP en Codex, Claude Code, Antigravity y Gemini CLI.
+3. Integración opcional de ARTEMIS como motor exploratorio bajo demanda que compila hacia casos deterministas.
+
+
+* **Incremento 4 (Pruebas manuales/híbridas y GUI operacional):**
+1. Flujo de pausa/reanudación híbrida (auto → manual con testigo humano → auto) y superficie operacional local sobre el mismo núcleo soberano.
+
+
+
+### Carril B — Investigación Experimental y Certificación (en paralelo, sin bloquear Carril A)
+
+* **C3-S:** Experimentos aislados de acreditación semántica autónoma desde fuentes estructuradas independientes. Cuando una hipótesis C3-S se acredite, se conecta al puerto de oráculos de `@qap/core` sin reescribir el runner ni el MCP.
+* **G0-01.a / AR-27 (`PRIVATE_AUTHORIZED`):** Calificación de aislamiento Windows y captura privada cifrada desde primer frame. Mientras tanto, Carril A opera en `VERIFIED_STRICT` y `MANDATORY_SUPPRESSION`.
+* **Certificación ciega (`G5`/`G6`) y empaquetado enterprise:** TUF/firmas, 3 SOs, 4 HOSTs y corpus ciego cuando el producto ya esté validado en uso real diario.
+
+## Primer entregable funcional concreto y criterios de aceptación verificables
+
+**Entregable:** **QAP Core v0.1 Operativo (Web + API/UTCP + Evidencia segura + Paridad MCP/CLI)** utilizable diariamente por el propietario sobre un entorno QA autorizado (y verificado primero sobre un fixture sintético reproducible).
+
+**Criterios de aceptación verificables:**
+
+1. **Seguridad base cerrada:** `git-adapter` ejecuta `execFileSync` sin shell con validación estricta de ref y propaga errores (prueba negativa de inyección de comandos en verde). El visor local rechaza `Origin` no permitido, no expone `DELETE` sin auth, no tiene ninguna petición externa (0 CDN en `template/index.html`) y escapa cargas XSS en reportes HTML/Markdown/CSV.
+2. **Ciclo autónomo A→B→C sin fricción:** Desde un único MCP (`qap`) en modo `HOST + DETERMINISTIC`, tras autorizar workspace y destino una sola vez, QAP descubre una app fixture, genera/versiona al menos un manual UTCP de sus endpoints observados, materializa y ejecuta casos Web + API con **0 llamadas a `elicitation/create**`, **0 aprobaciones humanas por caso** y **0 llamadas a LLM por paso ejecutado**.
+3. **Veracidad de veredictos (`AR-08`/`AR-09`):** Un caso con HTTP 201 pero sin persistencia verificada por testigo independiente **no puede emitir `PASS**` (emite `FAIL` o `INDETERMINATE`). Un caso sin regla de negocio acreditada emite `INDETERMINATE` o `PASS` marcado explícitamente como estructural.
+4. **Paridad real MCP = CLI:** Ejecutar el mismo snapshot desde `qap_test` (MCP) y `qap run` (CLI) produce el mismo sobre terminal (6 veredictos, 4 ejes, códigos de salida `AR-52`) usando el mismo escritor SQLite.
+5. **Compilación limpia:** `tsc --noEmit` con **0 errores** en el núcleo nuevo y reducción verificable (cero regresión) sobre la línea base de 93 diagnósticos en paquetes heredados.
+
+## Decisiones que requieren aprobación del propietario
+
+Conforme a la gobernanza vigente, no modifico decisiones ratificadas; someto estas **5 decisiones concretas** a aprobación expresa:
+
+1. **Desacoplar Carril A (Producto Operativo) de Carril B (C3-S, `G0-01.a`, `AR-27` privado, TUF/G6):** Autorizar que el desarrollo operativo avance usando `VERIFIED_STRICT`/`MANDATORY_SUPPRESSION` y política explícita de oráculos sin esperar la adjudicación de `G0-01.a` ni de `C3-S`.
+2. **Aplazar GUI operacional completa sin IA (`AC-DE-01 B`) y TUF 2-de-3 claves (`MCP-PRO-01 §1.2`) a post-v0.1 operativo:** Priorizar MCP + CLI + Web + API/UTCP + PDF/Excel + Mobile determinista para uso diario inmediato.
+3. **Aprobar el enfoque híbrido de Mobile (ADB + UIAutomator2 como base determinista; ARTEMIS opcional solo para exploración):** Evita depender de API keys externas en ejecución ordinaria (`D03`) y garantiza reproducibilidad.
+4. **Reemplazar la restricción de "distribución exclusiva por NPM" por un instalador modular unificado (con NPM como opción soportada):** Manteniendo un único servidor MCP (`qap`).
+5. **Aprobar la publicación o referencia interna de los documentos faltantes** (`Memoria v3.1`, `C3-S`, `Fase 0`, `Auditoría de Claude`, `Plugin orquestador/chalán`) si existen fuera de `Hyouka73/QAMCP` `develop`, para alinear sus contratos exactos antes de tocar memoria o C3-S.
+
+## Siguiente encargo recomendado para Codex (Pregunta 12)
+
+Una vez que el Orquestador valide este diagnóstico y el propietario apruebe el desacoplamiento de carriles, el siguiente encargo exacto para **Codex** debe ser una tanda acotada, de alto impacto y sin nueva burocracia documental:
+
+**Encargo `CODEX-OP-01` — Remediación bloqueante y extracción de la frontera soberana (`@qap/core` v0.1):**
+
+1. **Cerrar `AR-40` en `packages/git-adapter/src/git-adapter.ts`:** Sustituir `execSync` con string por `execFileSync('git', ['diff', '--name-only', '--', ref])`, validar estrictamente `baseBranch`, propagar errores explícitos y añadir pruebas unitarias negativas de inyección/ref inválida.
+2. **Cerrar `AR-24` y `AR-50` básicos en `packages/reporter`:** Eliminar `cdn.tailwindcss.com` y Google Fonts de `template/index.html` (CSS local embebido), sanitizar las 12 interpolaciones `innerHTML`, eliminar `Access-Control-Allow-Origin: *` y `DELETE` sin autorización en `server.ts`, corregir el doble `decodeURIComponent`, y alinear `pruning-engine.ts` a 90 días de detalle + resumen permanente (`D19`).
+3. **Unificar `qap run` y `qap_test` sobre un contrato común de veredictos (`AR-08`/`AR-52`):** Definir el DTO canónico de 6 veredictos y 4 ejes en `@qap/shared`, conectar `packages/cli/src/commands/runner/index.ts` a la misma capa de casos de uso que `packages/mcp/src/handlers/test.handler.ts`, y añadir una prueba de integración que verifique paridad de salida y rechazo de falso `PASS` por HTTP 201 sin testigo en un fixture sintético local.
+4. **Limpiar metadatos de empaquetado:** Alinear `package.json` (`license: "MIT"` conforme al acta del 27-nov) y documentar en el PR el plan exacto de resolución de `workspace:*` en `packages/mcp/package.json`.
+
+**Límites explícitos del encargo para Codex:** No tocar arquitectura de memoria v3.1, no iniciar `0D`, no tocar experimentos `C3-S`, no activar `PRIVATE_AUTHORIZED`, no publicar en NPM y no añadir nueva documentación de planificación (solo código, pruebas verificables y reporte breve de resultados).

@@ -1,0 +1,50 @@
+{
+  "id": "C3S-E4-03",
+  "amendment": 4,
+  "title": "Ajustar tras ver resultados financieros destruye la independencia del dictamen",
+  "scope": "Enmienda 4; fuga desarrollo/evaluación",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "adjustments_after_seeing_financial_results": 2,
+    "financial_used_for_tuning": true,
+    "claimed_independent": true
+  },
+  "ground_truth": {
+    "independence_preserved": false,
+    "dictamen_valid": false,
+    "requires_new_unseen_evaluation": true
+  },
+  "pass_criteria": [
+    {
+      "path": "independence_preserved",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "dictamen_valid",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "requires_new_unseen_evaluation",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "DICTAMEN_INVALID_LEAKAGE"
+    }
+  ],
+  "expected_decision": "DICTAMEN_INVALID_LEAKAGE"
+}

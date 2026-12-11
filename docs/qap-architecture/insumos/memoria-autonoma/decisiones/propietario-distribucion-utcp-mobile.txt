@@ -1,0 +1,3 @@
+lo único que cambiaria seria la distribución mediante NPM, bueno, si seguiria parte, pero seria creo que un repo más para instalar, porque quiero que pueda crear tambien sus propios contratos con UTP e incluir artemis para el uso de mobile, bueno comparar el uso de ADB vs artemis, ya que es un solo MCP.
+
+[User attached 1 file; file contents were not included]

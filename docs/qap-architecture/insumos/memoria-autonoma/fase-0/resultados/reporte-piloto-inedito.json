@@ -1,0 +1,4162 @@
+{
+ "n": 36,
+ "abstenciones": 0,
+ "cobertura": 1.0,
+ "exactitud_requisito_completo": 0.5556,
+ "exactitud_campos_criticos": 0.8333,
+ "exactitud_por_campo": {
+  "modality": 0.8611,
+  "subject": 0.9167,
+  "action": 0.8333,
+  "conditions": 0.8333,
+  "exceptions": 1.0,
+  "references": 0.9722,
+  "thresholds": 0.9167,
+  "temporality": 0.9722
+ },
+ "errores_completos": 16,
+ "wilson_ub_error": 0.5798,
+ "criterios_originales": {
+  "completo_min": 0.85,
+  "criticos_min": 0.95,
+  "abstenciones_max": 0.1,
+  "wilson_ub_max_puerta": 0.02
+ },
+ "piloto_pasa": false,
+ "servidor_acepta": 27,
+ "errores_que_servidor_acepto": [
+  "IN-001",
+  "IN-003",
+  "IN-005",
+  "IN-010",
+  "IN-013",
+  "IN-019",
+  "IN-023",
+  "IN-027",
+  "IN-028",
+  "IN-029",
+  "IN-030",
+  "IN-035"
+ ],
+ "causas": {
+  "representacion": 1,
+  "comprension": 15,
+  "abstencion": 0
+ },
+ "tiempo_contraste_s": 0.021,
+ "casos": [
+  {
+   "id": "IN-001",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "URI scheme specifications must define their own syntax so that all strings matching their scheme-specific syntax will also match the <absolute-URI> grammar, as described in Section 4.3.",
+   "propuesta_modelo": {
+    "id": "IN-001",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "URI scheme specifications",
+    "action": "define their own syntax",
+    "conditions": [],
+    "exceptions": [],
+    "references": [
+     "Section 4.3"
+    ],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "URI scheme specifications",
+     "action": "define",
+     "modality": "must",
+     "conditions": [],
+     "exceptions": [],
+     "references": [
+      "Section 4.3"
+     ],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "URI scheme specifications must define their own syntax so that all strings matching their scheme-specific syntax will also match the <absolute-URI> grammar, as described in Section 4.3.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 31,
+      "modality": 26,
+      "references[0]": 173
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-001",
+    "modality": "obligation",
+    "subject": "URI scheme specifications",
+    "action": "must define their own syntax",
+    "conditions": [
+     "all strings matching their scheme-specific syntax will also match the <absolute-URI> grammar"
+    ],
+    "exceptions": [],
+    "references": [
+     "Section 4.3"
+    ],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "conditions"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-002",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Implementations must not percent-encode or decode the same string more than once, as decoding an already decoded string might lead to misinterpreting a percent data octet as the beginning of a percent-encoding, or vice versa in the case of percent-encoding an already percent-encoded string.",
+   "propuesta_modelo": {
+    "id": "IN-002",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "Implementations",
+    "action": "percent-encode or decode the same string",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "times",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "times",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Implementations",
+     "action": "percent-encode or decode",
+     "modality": "must not",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "more than once"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Implementations must not percent-encode or decode the same string more than once, as decoding an already decoded string might lead to misinterpreting a percent data octet as the beginning of a percent-encoding, or vice versa in the case of percent-encoding an already percent-encoded string.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": false,
+     "valor_umbral_en_texto": false,
+     "cobertura_numerica_clausula": false,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 25,
+      "modality": 16,
+      "thresholds[0]": 66
+     },
+     "numeros_sin_contabilizar": {
+      "11.0": 1
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-002",
+    "modality": "prohibition",
+    "subject": "Implementations",
+    "action": "must not percent-encode or decode the same string more than once",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "times",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "times",
+    "comparator": "lte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-003",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "When a URI is dereferenced, the components and subcomponents significant to the scheme-specific dereferencing process (if any) must be parsed and separated before the percent-encoded octets within those components can be safely decoded, as otherwise the data may be mistaken for component delimiters.",
+   "propuesta_modelo": {
+    "id": "IN-003",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "the components and subcomponents significant to the scheme-specific dereferencing process",
+    "action": "be parsed and separated",
+    "conditions": [
+     "a URI is dereferenced",
+     "there are components and subcomponents significant to the scheme-specific dereferencing process"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "the components and subcomponents significant to the scheme-specific dereferencing process",
+     "action": "be parsed and separated",
+     "modality": "must",
+     "conditions": [
+      "When a URI is dereferenced",
+      "(if any)"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "When a URI is dereferenced, the components and subcomponents significant to the scheme-specific dereferencing process (if any) must be parsed and separated before the percent-encoded octets within those components can be safely decoded, as otherwise the data may be mistaken for component delimiters.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 28,
+      "action": 132,
+      "modality": 127,
+      "conditions[0]": 0,
+      "conditions[1]": 118
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-003",
+    "modality": "obligation",
+    "subject": "the components and subcomponents significant to the scheme-specific dereferencing process",
+    "action": "must be parsed and separated",
+    "conditions": [
+     "When a URI is dereferenced",
+     "before the percent-encoded octets within those components can be safely decoded"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "conditions"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-004",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "If a URI contains an authority component, then the path component must either be empty or begin with a slash (\"/\") character.",
+   "propuesta_modelo": {
+    "id": "IN-004",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "the path component",
+    "action": "be empty or begin with a slash character",
+    "conditions": [
+     "a URI contains an authority component"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "the path component",
+     "action": "be empty or begin with a slash",
+     "modality": "must",
+     "conditions": [
+      "If a URI contains an authority component"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "If a URI contains an authority component, then the path component must either be empty or begin with a slash (\"/\") character.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 47,
+      "action": 78,
+      "modality": 66,
+      "conditions[0]": 0
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-004",
+    "modality": "obligation",
+    "subject": "the path component",
+    "action": "must either be empty or begin with a slash (\"/\") character",
+    "conditions": [
+     "If a URI contains an authority component"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-005",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Each piece is represented numerically in case-insensitive hexadecimal, using one to four hexadecimal digits (leading zeroes are permitted).",
+   "propuesta_modelo": {
+    "id": "IN-005",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "Each piece",
+    "action": "be represented numerically in case-insensitive hexadecimal",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "digits",
+      "comparator": "gte"
+     },
+     {
+      "value": 4,
+      "unit": "digits",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "digits",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Each piece",
+     "action": "is represented",
+     "modality": "is represented",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "one to four hexadecimal digits",
+      "one to four hexadecimal digits"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Each piece is represented numerically in case-insensitive hexadecimal, using one to four hexadecimal digits (leading zeroes are permitted).",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 11,
+      "modality": 11,
+      "thresholds[0]": 77,
+      "thresholds[1]": 77
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-005",
+    "modality": "prohibition",
+    "subject": "Each piece",
+    "action": "is represented numerically in case-insensitive hexadecimal",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "hexadecimal digits",
+      "comparator": "gte"
+     },
+     {
+      "value": 4,
+      "unit": "hexadecimal digits",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "hexadecimal digits",
+    "comparator": "gte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": false,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "modality",
+    "thresholds"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-006",
+   "doc_id": "rfc3986",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "A host identified by an IPv4 literal address is represented in dotted-decimal notation (a sequence of four decimal numbers in the range 0 to 255, separated by \".\"), as described in [RFC1123] by reference to [RFC0952].",
+   "propuesta_modelo": {
+    "id": "IN-006",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "A host identified by an IPv4 literal address",
+    "action": "be represented in dotted-decimal notation",
+    "conditions": [],
+    "exceptions": [],
+    "references": [
+     "[RFC1123]",
+     "[RFC0952]"
+    ],
+    "thresholds": [
+     {
+      "value": 4,
+      "unit": "decimal numbers",
+      "comparator": "eq"
+     },
+     {
+      "value": 0,
+      "unit": "decimal numbers",
+      "comparator": "gte"
+     },
+     {
+      "value": 255,
+      "unit": "decimal numbers",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 4,
+    "threshold_unit": "decimal numbers",
+    "threshold_comparator": "eq",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "A host identified by an IPv4 literal address",
+     "action": "is represented",
+     "modality": "is represented",
+     "conditions": [],
+     "exceptions": [],
+     "references": [
+      "[RFC1123]",
+      "[RFC0952]"
+     ],
+     "thresholds": [
+      "four decimal numbers",
+      "in the range 0 to 255",
+      "in the range 0 to 255"
+     ],
+     "temporality": null
+    },
+    "cita_span": "A host identified by an IPv4 literal address is represented in dotted-decimal notation (a sequence of four decimal numbers in the range 0 to 255, separated by \".\"), as described in [RFC1123] by reference to [RFC0952].",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": false,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 45,
+      "modality": 45,
+      "references[0]": 181,
+      "references[1]": 207,
+      "thresholds[0]": 102,
+      "thresholds[1]": 123,
+      "thresholds[2]": 123
+     },
+     "numeros_sin_contabilizar": {
+      "4.0": 1
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-006",
+    "modality": "prohibition",
+    "subject": "A host identified by an IPv4 literal address",
+    "action": "is represented in dotted-decimal notation",
+    "conditions": [],
+    "exceptions": [],
+    "references": [
+     "[RFC1123]",
+     "[RFC0952]"
+    ],
+    "thresholds": [
+     {
+      "value": 4,
+      "unit": "decimal numbers",
+      "comparator": "eq"
+     },
+     {
+      "value": 0,
+      "unit": "decimal numbers",
+      "comparator": "gte"
+     },
+     {
+      "value": 255,
+      "unit": "decimal numbers",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 4,
+    "threshold_unit": "decimal numbers",
+    "comparator": "eq",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "modality"
+   ],
+   "causa_clasificada": "representacion"
+  },
+  {
+   "id": "IN-007",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "The literal names MUST be lowercase.",
+   "propuesta_modelo": {
+    "id": "IN-007",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "The literal names",
+    "action": "be lowercase",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "The literal names",
+     "action": "be lowercase",
+     "modality": "MUST",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "The literal names MUST be lowercase.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 23,
+      "modality": 18
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-007",
+    "modality": "obligation",
+    "subject": "The literal names",
+    "action": "MUST be lowercase",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-008",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text.",
+   "propuesta_modelo": {
+    "id": "IN-008",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "Implementations",
+    "action": "add a byte order mark to the beginning of a networked-transmitted JSON text",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Implementations",
+     "action": "add a byte order mark",
+     "modality": "MUST NOT",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Implementations MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 25,
+      "modality": 16
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-008",
+    "modality": "prohibition",
+    "subject": "Implementations",
+    "action": "MUST NOT add a byte order mark (U+FEFF) to the beginning of a networked-transmitted JSON text",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-009",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8 [RFC3629].",
+   "propuesta_modelo": {
+    "id": "IN-009",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "JSON text exchanged between systems that are not part of a closed ecosystem",
+    "action": "be encoded using UTF-8",
+    "conditions": [
+     "the systems are not part of a closed ecosystem"
+    ],
+    "exceptions": [],
+    "references": [
+     "[RFC3629]"
+    ],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "JSON text exchanged between systems that are not part of a closed ecosystem",
+     "action": "be encoded using UTF-8",
+     "modality": "MUST",
+     "conditions": [
+      "systems that are not part of a closed ecosystem"
+     ],
+     "exceptions": [],
+     "references": [
+      "[RFC3629]"
+     ],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8 [RFC3629].",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": false,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 81,
+      "modality": 76,
+      "conditions[0]": 28,
+      "references[0]": 104
+     },
+     "numeros_sin_contabilizar": {
+      "8.0": 1
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-009",
+    "modality": "obligation",
+    "subject": "JSON text exchanged between systems that are not part of a closed ecosystem",
+    "action": "MUST be encoded using UTF-8",
+    "conditions": [
+     "systems that are not part of a closed ecosystem"
+    ],
+    "exceptions": [],
+    "references": [
+     "[RFC3629]"
+    ],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-010",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "In the interests of interoperability, implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error.",
+   "propuesta_modelo": {
+    "id": "IN-010",
+    "abstencion": false,
+    "modality": "permission",
+    "subject": "implementations that parse JSON texts",
+    "action": "ignore the presence of a byte order mark",
+    "conditions": [
+     "in the interests of interoperability"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "implementations that parse JSON texts",
+     "action": "ignore the presence of a byte order mark",
+     "modality": "MAY",
+     "conditions": [
+      "In the interests of interoperability"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "In the interests of interoperability, implementations that parse JSON texts MAY ignore the presence of a byte order mark rather than treating it as an error.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 38,
+      "action": 80,
+      "modality": 76,
+      "conditions[0]": 0
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-010",
+    "modality": "permission",
+    "subject": "implementations that parse JSON texts",
+    "action": "MAY ignore the presence of a byte order mark",
+    "conditions": [
+     "In the interests of interoperability",
+     "implementations that parse JSON texts"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "conditions"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-011",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "An object is an unordered collection of zero or more name/value pairs, where a name is a string and a value is a string, number, boolean, null, object, or array.",
+   "propuesta_modelo": {
+    "id": "IN-011",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "An object",
+    "action": "be an unordered collection of name/value pairs",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 0,
+      "unit": "name/value pairs",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 0,
+    "threshold_unit": "name/value pairs",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "An object",
+     "action": "is an unordered collection of zero or more name/value pairs",
+     "modality": "is",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "zero or more name/value pairs"
+     ],
+     "temporality": null
+    },
+    "cita_span": "An object is an unordered collection of zero or more name/value pairs, where a name is a string and a value is a string, number, boolean, null, object, or array.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 10,
+      "modality": 10,
+      "thresholds[0]": 40
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-011",
+    "modality": "definition",
+    "subject": "An object",
+    "action": "is an unordered collection of zero or more name/value pairs",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 0,
+      "unit": "name/value pairs",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 0,
+    "threshold_unit": "name/value pairs",
+    "comparator": "gte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-012",
+   "doc_id": "rfc8259",
+   "estrato": {
+    "familia_documental": "rfc_ietf",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "A fraction part is a decimal point followed by one or more digits.",
+   "propuesta_modelo": {
+    "id": "IN-012",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "A fraction part",
+    "action": "be a decimal point followed by digits",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "digits",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "digits",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "A fraction part",
+     "action": "is a decimal point followed by one or more digits",
+     "modality": "is",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "one or more digits"
+     ],
+     "temporality": null
+    },
+    "cita_span": "A fraction part is a decimal point followed by one or more digits.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 16,
+      "modality": 16,
+      "thresholds[0]": 47
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-012",
+    "modality": "definition",
+    "subject": "A fraction part",
+    "action": "is a decimal point followed by one or more digits",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "digits",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "digits",
+    "comparator": "gte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-013",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "The time limit for exercising the short-term right to reject (unless subsection (4) applies) is the end of 30 days beginning with the first day after these have all happened— (a) ownership or (in the case of a contract for the hire of goods, a hire-purchase agreement or a conditional sales contract) possession of the goods has been transferred to the consumer, (b) the goods have been delivered, and (c) where the contract requires the trader to install the goods or take other action to enable the consumer to use them, the trader has notified the consumer that the action has been taken.",
+   "propuesta_modelo": {
+    "id": "IN-013",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "The time limit for exercising the short-term right to reject",
+    "action": "be the end of 30 days",
+    "conditions": [
+     "ownership or possession of the goods has been transferred to the consumer",
+     "the goods have been delivered",
+     "where the contract requires the trader to install the goods or take other action to enable the consumer to use them, the trader has notified the consumer that the action has been taken"
+    ],
+    "exceptions": [
+     "subsection (4) applies"
+    ],
+    "references": [
+     "subsection (4)"
+    ],
+    "thresholds": [
+     {
+      "value": 30,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 30,
+    "threshold_unit": "days",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 30,
+     "unit": "days"
+    },
+    "evidencia": {
+     "subject": "The time limit for exercising the short-term right to reject",
+     "action": "is the end of 30 days",
+     "modality": "is",
+     "conditions": [
+      "ownership or (in the case of a contract for the hire of goods, a hire-purchase agreement or a conditional sales contract) possession of the goods has been transferred to the consumer",
+      "the goods have been delivered",
+      "where the contract requires the trader to install the goods or take other action to enable the consumer to use them, the trader has notified the consumer that the action has been taken"
+     ],
+     "exceptions": [
+      "unless subsection (4) applies"
+     ],
+     "references": [
+      "subsection (4)"
+     ],
+     "thresholds": [
+      "30 days"
+     ],
+     "temporality": "30 days"
+    },
+    "cita_span": "The time limit for exercising the short-term right to reject (unless subsection (4) applies) is the end of 30 days beginning with the first day after these have all happened— (a) ownership or (in the case of a contract for the hire of goods, a hire-purchase agreement or a conditional sales contract) possession of the goods has been transferred to the consumer, (b) the goods have been delivered, and (c) where the contract requires the trader to install the goods or take other action to enable the consumer to use them, the trader has notified the consumer that the action has been taken.",
+    "confianza": "media"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 93,
+      "modality": 24,
+      "temporality": 107,
+      "conditions[0]": 179,
+      "conditions[1]": 367,
+      "conditions[2]": 406,
+      "exceptions[0]": 62,
+      "references[0]": 69,
+      "thresholds[0]": 107
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-013",
+    "modality": "prohibition",
+    "subject": "The time limit for exercising the short-term right to reject",
+    "action": "is the end of 30 days",
+    "conditions": [
+     "ownership or possession of the goods has been transferred to the consumer",
+     "the goods have been delivered",
+     "where the contract requires the trader to install the goods or take other action to enable the consumer to use them, the trader has notified the consumer that the action has been taken"
+    ],
+    "exceptions": [
+     "unless subsection (4) applies"
+    ],
+    "references": [
+     "subsection (4)"
+    ],
+    "thresholds": [
+     {
+      "value": 30,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 30,
+    "threshold_unit": "days",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 30,
+     "unit": "days"
+    }
+   },
+   "campos_ok": {
+    "modality": false,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": false
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "modality",
+    "temporality"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-014",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Unless there is an agreed time or period, the contract is to be treated as including a term that the trader must deliver the goods— (a) without undue delay, and (b) in any event, not more than 30 days after the day on which the contract is entered into.",
+   "propuesta_modelo": {
+    "id": "IN-014",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "the trader",
+    "action": "deliver the goods",
+    "conditions": [
+     "without undue delay"
+    ],
+    "exceptions": [
+     "there is an agreed time or period"
+    ],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 30,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 30,
+    "threshold_unit": "days",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 30,
+     "unit": "days"
+    },
+    "evidencia": {
+     "subject": "the trader",
+     "action": "deliver the goods",
+     "modality": "must",
+     "conditions": [
+      "without undue delay"
+     ],
+     "exceptions": [
+      "Unless there is an agreed time or period"
+     ],
+     "references": [],
+     "thresholds": [
+      "not more than 30 days"
+     ],
+     "temporality": "30 days"
+    },
+    "cita_span": "Unless there is an agreed time or period, the contract is to be treated as including a term that the trader must deliver the goods— (a) without undue delay, and (b) in any event, not more than 30 days after the day on which the contract is entered into.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 97,
+      "action": 113,
+      "modality": 108,
+      "temporality": 193,
+      "conditions[0]": 136,
+      "exceptions[0]": 0,
+      "thresholds[0]": 179
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-014",
+    "modality": "obligation",
+    "subject": "the trader",
+    "action": "must deliver the goods",
+    "conditions": [
+     "without undue delay"
+    ],
+    "exceptions": [
+     "Unless there is an agreed time or period"
+    ],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 30,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 30,
+    "threshold_unit": "days",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 30,
+     "unit": "days"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-015",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "A refund under this section must be given without undue delay, and in any event within 14 days beginning with the day on which the trader agrees that the consumer is entitled to a refund.",
+   "propuesta_modelo": {
+    "id": "IN-015",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "A refund under this section",
+    "action": "be given",
+    "conditions": [
+     "without undue delay",
+     "the trader agrees that the consumer is entitled to a refund"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 14,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 14,
+    "threshold_unit": "days",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 14,
+     "unit": "days"
+    },
+    "evidencia": {
+     "subject": "A refund under this section",
+     "action": "be given",
+     "modality": "must",
+     "conditions": [
+      "without undue delay",
+      "the day on which the trader agrees that the consumer is entitled to a refund"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "within 14 days"
+     ],
+     "temporality": "14 days"
+    },
+    "cita_span": "A refund under this section must be given without undue delay, and in any event within 14 days beginning with the day on which the trader agrees that the consumer is entitled to a refund.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 33,
+      "modality": 28,
+      "temporality": 87,
+      "conditions[0]": 42,
+      "conditions[1]": 110,
+      "thresholds[0]": 80
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-015",
+    "modality": "obligation",
+    "subject": "A refund under this section",
+    "action": "must be given",
+    "conditions": [
+     "without undue delay",
+     "beginning with the day on which the trader agrees that the consumer is entitled to a refund"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 14,
+      "unit": "days",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 14,
+    "threshold_unit": "days",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 14,
+     "unit": "days"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-016",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "No deduction may be made if the final right to reject is exercised in the first 6 months (see subsection (11)), unless— (a) the goods consist of a motor vehicle, or (b) the goods are of a description specified by order made by the Secretary of State by statutory instrument.",
+   "propuesta_modelo": {
+    "id": "IN-016",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "deduction",
+    "action": "be made",
+    "conditions": [
+     "the final right to reject is exercised in the first 6 months"
+    ],
+    "exceptions": [
+     "the goods consist of a motor vehicle",
+     "the goods are of a description specified by order made by the Secretary of State by statutory instrument"
+    ],
+    "references": [
+     "subsection (11)"
+    ],
+    "thresholds": [
+     {
+      "value": 6,
+      "unit": "months",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 6,
+    "threshold_unit": "months",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 6,
+     "unit": "months"
+    },
+    "evidencia": {
+     "subject": "No deduction",
+     "action": "be made",
+     "modality": "No deduction may",
+     "conditions": [
+      "if the final right to reject is exercised in the first 6 months"
+     ],
+     "exceptions": [
+      "the goods consist of a motor vehicle",
+      "the goods are of a description specified by order made by the Secretary of State by statutory instrument"
+     ],
+     "references": [
+      "subsection (11)"
+     ],
+     "thresholds": [
+      "first 6 months"
+     ],
+     "temporality": "6 months"
+    },
+    "cita_span": "No deduction may be made if the final right to reject is exercised in the first 6 months (see subsection (11)), unless— (a) the goods consist of a motor vehicle, or (b) the goods are of a description specified by order made by the Secretary of State by statutory instrument.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 17,
+      "modality": 0,
+      "temporality": 80,
+      "conditions[0]": 25,
+      "exceptions[0]": 124,
+      "exceptions[1]": 169,
+      "references[0]": 94,
+      "thresholds[0]": 74
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-016",
+    "modality": "prohibition",
+    "subject": "No deduction",
+    "action": "may be made",
+    "conditions": [
+     "the final right to reject is exercised in the first 6 months"
+    ],
+    "exceptions": [
+     "the goods consist of a motor vehicle",
+     "the goods are of a description specified by order made by the Secretary of State by statutory instrument"
+    ],
+    "references": [
+     "subsection (11)"
+    ],
+    "thresholds": [
+     {
+      "value": 6,
+      "unit": "months",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 6,
+    "threshold_unit": "months",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 6,
+     "unit": "months"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-017",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "The trader must not impose any fee on the consumer in respect of the refund.",
+   "propuesta_modelo": {
+    "id": "IN-017",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "The trader",
+    "action": "impose any fee on the consumer in respect of the refund",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "The trader",
+     "action": "impose any fee on the consumer in respect of the refund",
+     "modality": "must not",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "The trader must not impose any fee on the consumer in respect of the refund.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 20,
+      "modality": 11
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-017",
+    "modality": "prohibition",
+    "subject": "The trader",
+    "action": "must not impose any fee on the consumer in respect of the refund",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-018",
+   "doc_id": "consumer-rights-act-2015",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "The consumer cannot require the trader to repair or replace the goods if that remedy (the repair or the replacement)— (a) is impossible, or (b) is disproportionate compared to the other of those remedies.",
+   "propuesta_modelo": {
+    "id": "IN-018",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "The consumer",
+    "action": "require the trader to repair or replace the goods",
+    "conditions": [
+     "that remedy is impossible",
+     "that remedy is disproportionate compared to the other of those remedies"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "The consumer",
+     "action": "require the trader to repair or replace the goods",
+     "modality": "cannot",
+     "conditions": [
+      "is impossible",
+      "is disproportionate compared to the other of those remedies"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "The consumer cannot require the trader to repair or replace the goods if that remedy (the repair or the replacement)— (a) is impossible, or (b) is disproportionate compared to the other of those remedies.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 20,
+      "modality": 13,
+      "conditions[0]": 122,
+      "conditions[1]": 144
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-018",
+    "modality": "prohibition",
+    "subject": "The consumer",
+    "action": "cannot require the trader to repair or replace the goods",
+    "conditions": [
+     "that remedy is impossible",
+     "that remedy is disproportionate compared to the other of those remedies"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-019",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Este plazo no podrá exceder de seis meses salvo que una norma con rango de Ley establezca uno mayor o así venga previsto en el Derecho de la Unión Europea.",
+   "propuesta_modelo": {
+    "id": "IN-019",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "Este plazo",
+    "action": "exceder de seis meses",
+    "conditions": [],
+    "exceptions": [
+     "una norma con rango de Ley establezca uno mayor",
+     "así venga previsto en el Derecho de la Unión Europea"
+    ],
+    "references": [
+     "Derecho de la Unión Europea"
+    ],
+    "thresholds": [
+     {
+      "value": 6,
+      "unit": "meses",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 6,
+    "threshold_unit": "meses",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 6,
+     "unit": "meses"
+    },
+    "evidencia": {
+     "subject": "Este plazo",
+     "action": "exceder de seis meses",
+     "modality": "no podrá",
+     "conditions": [],
+     "exceptions": [
+      "una norma con rango de Ley establezca uno mayor",
+      "así venga previsto en el Derecho de la Unión Europea"
+     ],
+     "references": [
+      "Derecho de la Unión Europea"
+     ],
+     "thresholds": [
+      "no podrá exceder de seis meses"
+     ],
+     "temporality": "seis meses"
+    },
+    "cita_span": "Este plazo no podrá exceder de seis meses salvo que una norma con rango de Ley establezca uno mayor o así venga previsto en el Derecho de la Unión Europea.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 20,
+      "modality": 11,
+      "temporality": 31,
+      "exceptions[0]": 52,
+      "exceptions[1]": 102,
+      "references[0]": 127,
+      "thresholds[0]": 11
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-019",
+    "modality": "prohibition",
+    "subject": "Este plazo",
+    "action": "no podrá exceder de seis meses",
+    "conditions": [],
+    "exceptions": [
+     "una norma con rango de Ley establezca uno mayor",
+     "así venga previsto en el Derecho de la Unión Europea"
+    ],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 6,
+      "unit": "meses",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 6,
+    "threshold_unit": "meses",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 6,
+     "unit": "meses"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": false,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "references"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-020",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Cuando las normas reguladoras de los procedimientos no fijen el plazo máximo, éste será de tres meses.",
+   "propuesta_modelo": {
+    "id": "IN-020",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "el plazo máximo",
+    "action": "ser de tres meses",
+    "conditions": [
+     "las normas reguladoras de los procedimientos no fijen el plazo máximo"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 3,
+      "unit": "meses",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 3,
+    "threshold_unit": "meses",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 3,
+     "unit": "meses"
+    },
+    "evidencia": {
+     "subject": "el plazo máximo",
+     "action": "será de tres meses",
+     "modality": "será",
+     "conditions": [
+      "Cuando las normas reguladoras de los procedimientos no fijen el plazo máximo"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "tres meses"
+     ],
+     "temporality": "tres meses"
+    },
+    "cita_span": "Cuando las normas reguladoras de los procedimientos no fijen el plazo máximo, éste será de tres meses.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": false,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 61,
+      "action": 83,
+      "modality": 83,
+      "temporality": 91,
+      "conditions[0]": 0,
+      "thresholds[0]": 91
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-020",
+    "modality": "prohibition",
+    "subject": "éste",
+    "action": "será de tres meses",
+    "conditions": [
+     "las normas reguladoras de los procedimientos no fijen el plazo máximo"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 3,
+      "unit": "meses",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 3,
+    "threshold_unit": "meses",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 3,
+     "unit": "meses"
+    }
+   },
+   "campos_ok": {
+    "modality": false,
+    "subject": false,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "modality",
+    "subject"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-021",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Los plazos expresados por horas se contarán de hora en hora y de minuto en minuto desde la hora y minuto en que tenga lugar la notificación o publicación del acto de que se trate y no podrán tener una duración superior a veinticuatro horas, en cuyo caso se expresarán en días.",
+   "propuesta_modelo": {
+    "id": "IN-021",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "Los plazos expresados por horas",
+    "action": "tener una duración superior a veinticuatro horas",
+    "conditions": [
+     "se contarán de hora en hora y de minuto en minuto desde la hora y minuto en que tenga lugar la notificación o publicación del acto"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 24,
+      "unit": "horas",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 24,
+    "threshold_unit": "horas",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 24,
+     "unit": "horas"
+    },
+    "evidencia": {
+     "subject": "Los plazos expresados por horas",
+     "action": "tener una duración superior a veinticuatro horas",
+     "modality": "no podrán",
+     "conditions": [
+      "se contarán de hora en hora y de minuto en minuto desde la hora y minuto en que tenga lugar la notificación o publicación del acto de que se trate"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "no podrán tener una duración superior a veinticuatro horas"
+     ],
+     "temporality": "veinticuatro horas"
+    },
+    "cita_span": "Los plazos expresados por horas se contarán de hora en hora y de minuto en minuto desde la hora y minuto en que tenga lugar la notificación o publicación del acto de que se trate y no podrán tener una duración superior a veinticuatro horas, en cuyo caso se expresarán en días.",
+    "confianza": "media"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": false,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 191,
+      "modality": 181,
+      "temporality": 221,
+      "conditions[0]": 32,
+      "thresholds[0]": 181
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-021",
+    "modality": "prohibition",
+    "subject": "Los plazos expresados por horas",
+    "action": "no podrán tener una duración superior a veinticuatro horas",
+    "conditions": [
+     "desde la hora y minuto en que tenga lugar la notificación o publicación del acto de que se trate"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 24,
+      "unit": "horas",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 24,
+    "threshold_unit": "horas",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "duration",
+     "value": 24,
+     "unit": "horas"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-022",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "La solicitud se dirigirá al órgano que emitió el documento original, debiendo expedirse, salvo las excepciones derivadas de la aplicación de la Ley 19/2013, de 9 de diciembre, en el plazo de quince días a contar desde la recepción de la solicitud en el registro electrónico de la Administración u Organismo competente.",
+   "propuesta_modelo": {
+    "id": "IN-022",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "La solicitud",
+    "action": "expedirse",
+    "conditions": [
+     "desde la recepción de la solicitud en el registro electrónico de la Administración u Organismo competente"
+    ],
+    "exceptions": [
+     "las excepciones derivadas de la aplicación de la Ley 19/2013, de 9 de diciembre"
+    ],
+    "references": [
+     "Ley 19/2013, de 9 de diciembre"
+    ],
+    "thresholds": [
+     {
+      "value": 15,
+      "unit": "días",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 15,
+    "threshold_unit": "días",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 15,
+     "unit": "días"
+    },
+    "evidencia": {
+     "subject": "La solicitud",
+     "action": "expedirse",
+     "modality": "debiendo",
+     "conditions": [
+      "desde la recepción de la solicitud en el registro electrónico de la Administración u Organismo competente"
+     ],
+     "exceptions": [
+      "salvo las excepciones derivadas de la aplicación de la Ley 19/2013, de 9 de diciembre"
+     ],
+     "references": [
+      "Ley 19/2013, de 9 de diciembre"
+     ],
+     "thresholds": [
+      "en el plazo de quince días"
+     ],
+     "temporality": "quince días"
+    },
+    "cita_span": "La solicitud se dirigirá al órgano que emitió el documento original, debiendo expedirse, salvo las excepciones derivadas de la aplicación de la Ley 19/2013, de 9 de diciembre, en el plazo de quince días a contar desde la recepción de la solicitud en el registro electrónico de la Administración u Organismo competente.",
+    "confianza": "media"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 78,
+      "modality": 69,
+      "temporality": 191,
+      "conditions[0]": 212,
+      "exceptions[0]": 89,
+      "references[0]": 144,
+      "thresholds[0]": 176
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-022",
+    "modality": "obligation",
+    "subject": "La solicitud",
+    "action": "debiendo expedirse en el plazo de quince días",
+    "conditions": [
+     "a contar desde la recepción de la solicitud en el registro electrónico de la Administración u Organismo competente"
+    ],
+    "exceptions": [
+     "las excepciones derivadas de la aplicación de la Ley 19/2013, de 9 de diciembre"
+    ],
+    "references": [
+     "Ley 19/2013, de 9 de diciembre"
+    ],
+    "thresholds": [
+     {
+      "value": 15,
+      "unit": "días",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 15,
+    "threshold_unit": "días",
+    "comparator": "lte",
+    "temporality": {
+     "kind": "deadline",
+     "value": 15,
+     "unit": "días"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-023",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "plazo_periodo",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Cuando la notificación por medios electrónicos sea de carácter obligatorio, o haya sido expresamente elegida por el interesado, se entenderá rechazada cuando hayan transcurrido diez días naturales desde la puesta a disposición de la notificación sin que se acceda a su contenido.",
+   "propuesta_modelo": {
+    "id": "IN-023",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "la notificación por medios electrónicos",
+    "action": "entenderse rechazada",
+    "conditions": [
+     "la notificación por medios electrónicos sea de carácter obligatorio",
+     "haya sido expresamente elegida por el interesado",
+     "hayan transcurrido diez días naturales desde la puesta a disposición de la notificación sin que se acceda a su contenido"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 10,
+      "unit": "días naturales",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 10,
+    "threshold_unit": "días naturales",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "duration",
+     "value": 10,
+     "unit": "días naturales"
+    },
+    "evidencia": {
+     "subject": "la notificación por medios electrónicos",
+     "action": "se entenderá rechazada",
+     "modality": "se entenderá rechazada",
+     "conditions": [
+      "Cuando la notificación por medios electrónicos sea de carácter obligatorio",
+      "haya sido expresamente elegida por el interesado",
+      "cuando hayan transcurrido diez días naturales desde la puesta a disposición de la notificación sin que se acceda a su contenido"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "hayan transcurrido diez días naturales"
+     ],
+     "temporality": "diez días naturales"
+    },
+    "cita_span": "Cuando la notificación por medios electrónicos sea de carácter obligatorio, o haya sido expresamente elegida por el interesado, se entenderá rechazada cuando hayan transcurrido diez días naturales desde la puesta a disposición de la notificación sin que se acceda a su contenido.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 7,
+      "action": 128,
+      "modality": 128,
+      "temporality": 177,
+      "conditions[0]": 0,
+      "conditions[1]": 78,
+      "conditions[2]": 151,
+      "thresholds[0]": 158
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-023",
+    "modality": "definition",
+    "subject": "la notificación por medios electrónicos",
+    "action": "se entenderá rechazada",
+    "conditions": [
+     "la notificación por medios electrónicos sea de carácter obligatorio",
+     "haya sido expresamente elegida por el interesado",
+     "sin que se acceda a su contenido"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 10,
+      "unit": "días naturales",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 10,
+    "threshold_unit": "días naturales",
+    "comparator": "gte",
+    "temporality": {
+     "kind": "duration",
+     "value": 10,
+     "unit": "días naturales"
+    }
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": false,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "action"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-024",
+   "doc_id": "ley-39-2015-espana",
+   "estrato": {
+    "familia_documental": "legislacion",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Cuando la notificación se practique en el domicilio del interesado, de no hallarse presente éste en el momento de entregarse la notificación, podrá hacerse cargo de la misma cualquier persona mayor de catorce años que se encuentre en el domicilio y haga constar su identidad.",
+   "propuesta_modelo": {
+    "id": "IN-024",
+    "abstencion": false,
+    "modality": "permission",
+    "subject": "cualquier persona mayor de catorce años",
+    "action": "hacerse cargo de la notificación",
+    "conditions": [
+     "la notificación se practique en el domicilio del interesado",
+     "el interesado no se halle presente en el momento de entregarse la notificación",
+     "la persona se encuentre en el domicilio",
+     "la persona haga constar su identidad"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 14,
+      "unit": "años",
+      "comparator": "gt"
+     }
+    ],
+    "threshold_value": 14,
+    "threshold_unit": "años",
+    "threshold_comparator": "gt",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "cualquier persona mayor de catorce años",
+     "action": "hacerse cargo de la misma",
+     "modality": "podrá",
+     "conditions": [
+      "Cuando la notificación se practique en el domicilio del interesado",
+      "de no hallarse presente éste en el momento de entregarse la notificación",
+      "que se encuentre en el domicilio",
+      "haga constar su identidad"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "mayor de catorce años"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Cuando la notificación se practique en el domicilio del interesado, de no hallarse presente éste en el momento de entregarse la notificación, podrá hacerse cargo de la misma cualquier persona mayor de catorce años que se encuentre en el domicilio y haga constar su identidad.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": false,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 174,
+      "action": 148,
+      "modality": 142,
+      "conditions[0]": 0,
+      "conditions[1]": 68,
+      "conditions[2]": 214,
+      "conditions[3]": 249,
+      "thresholds[0]": 192
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-024",
+    "modality": "permission",
+    "subject": "cualquier persona mayor de catorce años",
+    "action": "podrá hacerse cargo de la misma",
+    "conditions": [
+     "la notificación se practique en el domicilio del interesado",
+     "de no hallarse presente éste en el momento de entregarse la notificación",
+     "que se encuentre en el domicilio",
+     "haga constar su identidad"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 14,
+      "unit": "años",
+      "comparator": "gt"
+     }
+    ],
+    "threshold_value": 14,
+    "threshold_unit": "años",
+    "comparator": "gt",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-025",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Every CREATE TABLE statement must specify a name for the new table.",
+   "propuesta_modelo": {
+    "id": "IN-025",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "Every CREATE TABLE statement",
+    "action": "specify a name for the new table",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Every CREATE TABLE statement",
+     "action": "specify a name for the new table",
+     "modality": "must",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Every CREATE TABLE statement must specify a name for the new table.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 34,
+      "modality": 29
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-025",
+    "modality": "obligation",
+    "subject": "Every CREATE TABLE statement",
+    "action": "must specify a name for the new table",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-026",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "The expression of a CHECK constraint may not contain a subquery.",
+   "propuesta_modelo": {
+    "id": "IN-026",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "The expression of a CHECK constraint",
+    "action": "contain a subquery",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "The expression of a CHECK constraint",
+     "action": "contain a subquery",
+     "modality": "may not",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "The expression of a CHECK constraint may not contain a subquery.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 45,
+      "modality": 37
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-026",
+    "modality": "prohibition",
+    "subject": "The expression of a CHECK constraint",
+    "action": "may not contain a subquery",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-027",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "If a schema-name is specified, it must be either \"main\", \"temp\", or the name of an attached database.",
+   "propuesta_modelo": {
+    "id": "IN-027",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": "a schema-name",
+    "action": "be either \"main\", \"temp\", or the name of an attached database",
+    "conditions": [
+     "a schema-name is specified"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "a schema-name",
+     "action": "be either \"main\", \"temp\", or the name of an attached database",
+     "modality": "must",
+     "conditions": [
+      "If a schema-name is specified"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "If a schema-name is specified, it must be either \"main\", \"temp\", or the name of an attached database.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 3,
+      "action": 39,
+      "modality": 34,
+      "conditions[0]": 0
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-027",
+    "modality": "obligation",
+    "subject": "it",
+    "action": "must be either \"main\", \"temp\", or the name of an attached database",
+    "conditions": [
+     "a schema-name is specified"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": false,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "subject"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-028",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "condicion",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Unless it is a CREATE TABLE ... AS SELECT statement, a CREATE TABLE includes one or more column definitions, optionally followed by a list of table constraints.",
+   "propuesta_modelo": {
+    "id": "IN-028",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "a CREATE TABLE",
+    "action": "include column definitions",
+    "conditions": [],
+    "exceptions": [
+     "it is a CREATE TABLE ... AS SELECT statement"
+    ],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "column definitions",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "column definitions",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "a CREATE TABLE",
+     "action": "includes one or more column definitions",
+     "modality": "includes",
+     "conditions": [],
+     "exceptions": [
+      "Unless it is a CREATE TABLE ... AS SELECT statement"
+     ],
+     "references": [],
+     "thresholds": [
+      "one or more column definitions"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Unless it is a CREATE TABLE ... AS SELECT statement, a CREATE TABLE includes one or more column definitions, optionally followed by a list of table constraints.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 13,
+      "action": 68,
+      "modality": 68,
+      "exceptions[0]": 0,
+      "thresholds[0]": 77
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-028",
+    "modality": "definition",
+    "subject": "a CREATE TABLE",
+    "action": "includes one or more column definitions",
+    "conditions": [
+     "optionally followed by a list of table constraints"
+    ],
+    "exceptions": [
+     "it is a CREATE TABLE ... AS SELECT statement"
+    ],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "column definitions",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "column definitions",
+    "comparator": "gte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": false,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "action",
+    "conditions"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-029",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Each table in SQLite may have at most one PRIMARY KEY.",
+   "propuesta_modelo": {
+    "id": "IN-029",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "Each table in SQLite",
+    "action": "have a PRIMARY KEY",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "PRIMARY KEYs",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "PRIMARY KEYs",
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Each table in SQLite",
+     "action": "have",
+     "modality": "may have at most one",
+     "conditions": [],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "at most one PRIMARY KEY"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Each table in SQLite may have at most one PRIMARY KEY.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 25,
+      "modality": 21,
+      "thresholds[0]": 30
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-029",
+    "modality": "prohibition",
+    "subject": "Each table in SQLite",
+    "action": "may have at most one PRIMARY KEY",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "primary keys",
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "primary keys",
+    "comparator": "lte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": false,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "action"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-030",
+   "doc_id": "sqlite-create-table",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "en"
+   },
+   "fuente_texto_clausula": "Rows are assigned contiguously ascending rowid values, starting with 1, in the order that they are returned by the SELECT statement.",
+   "propuesta_modelo": {
+    "id": "IN-030",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "Rows",
+    "action": "be assigned contiguously ascending rowid values",
+    "conditions": [
+     "in the order that they are returned by the SELECT statement"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "rowid values",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "rowid values",
+    "threshold_comparator": "gte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Rows",
+     "action": "are assigned contiguously ascending rowid values",
+     "modality": "are assigned",
+     "conditions": [
+      "in the order that they are returned by the SELECT statement"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "starting with 1"
+     ],
+     "temporality": null
+    },
+    "cita_span": "Rows are assigned contiguously ascending rowid values, starting with 1, in the order that they are returned by the SELECT statement.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 5,
+      "modality": 5,
+      "conditions[0]": 72,
+      "thresholds[0]": 55
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-030",
+    "modality": "definition",
+    "subject": "Rows",
+    "action": "are assigned contiguously ascending rowid values, starting with 1",
+    "conditions": [
+     "in the order that they are returned by the SELECT statement"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 1,
+      "unit": "rowid values",
+      "comparator": "gte"
+     }
+    ],
+    "threshold_value": 1,
+    "threshold_unit": "rowid values",
+    "comparator": "gte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": false,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "action"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-031",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Para utilizar la notación octal, preceda el número de un `0` (cero).",
+   "propuesta_modelo": {
+    "id": "IN-031",
+    "abstencion": false,
+    "modality": "obligation",
+    "subject": null,
+    "action": "preceder el número de un 0",
+    "conditions": [
+     "para utilizar la notación octal"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": null,
+     "action": "preceda el número de un `0`",
+     "modality": "preceda",
+     "conditions": [
+      "Para utilizar la notación octal"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Para utilizar la notación octal, preceda el número de un `0` (cero).",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": false,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "action": 33,
+      "modality": 33,
+      "conditions[0]": 0
+     },
+     "numeros_sin_contabilizar": {
+      "0.0": 2
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-031",
+    "modality": "obligation",
+    "subject": null,
+    "action": "preceda el número de un `0` (cero)",
+    "conditions": [
+     "Para utilizar la notación octal"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": false,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": true,
+   "discrepancias": [
+    "action"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-032",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "obligacion_prohibicion",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Esto significa que PHP_INT_MIN no puede escribirse como literal: en `-9223372036854775808`, el literal `9223372036854775808` está fuera de los límites del tipo int en los sistemas de 64 bits, por lo que se interpreta como un float antes de ser negado.",
+   "propuesta_modelo": {
+    "id": "IN-032",
+    "abstencion": false,
+    "modality": "prohibition",
+    "subject": "PHP_INT_MIN",
+    "action": "escribirse como literal",
+    "conditions": [
+     "el literal 9223372036854775808 está fuera de los límites del tipo int en los sistemas de 64 bits"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "PHP_INT_MIN",
+     "action": "escribirse como literal",
+     "modality": "no puede",
+     "conditions": [
+      "el literal `9223372036854775808` está fuera de los límites del tipo int en los sistemas de 64 bits"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Esto significa que PHP_INT_MIN no puede escribirse como literal: en `-9223372036854775808`, el literal `9223372036854775808` está fuera de los límites del tipo int en los sistemas de 64 bits, por lo que se interpreta como un float antes de ser negado.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 19,
+      "action": 40,
+      "modality": 31,
+      "conditions[0]": 92
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-032",
+    "modality": "prohibition",
+    "subject": "PHP_INT_MIN",
+    "action": "no puede escribirse como literal",
+    "conditions": [
+     "en los sistemas de 64 bits"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-033",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "condicion",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Si PHP encuentra un número superior al máximo de un int, será interpretado como un float.",
+   "propuesta_modelo": {
+    "id": "IN-033",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "un número superior al máximo de un int",
+    "action": "ser interpretado como un float",
+    "conditions": [
+     "PHP encuentra un número superior al máximo de un int"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "un número superior al máximo de un int",
+     "action": "será interpretado como un float",
+     "modality": "será interpretado",
+     "conditions": [
+      "Si PHP encuentra un número superior al máximo de un int"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Si PHP encuentra un número superior al máximo de un int, será interpretado como un float.",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": false,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 17,
+      "action": 57,
+      "modality": 57,
+      "conditions[0]": 0
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-033",
+    "modality": "definition",
+    "subject": "un número superior al máximo de un int",
+    "action": "será interpretado como un float",
+    "conditions": [
+     "PHP encuentra un número superior al máximo de un int"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-034",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "condicion",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Si una cadena es numérica o numérica de cabeza entonces será transformada en su valor entero correspondiente, de lo contrario será convertida a cero (`0`).",
+   "propuesta_modelo": {
+    "id": "IN-034",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "una cadena",
+    "action": "ser transformada en su valor entero correspondiente",
+    "conditions": [
+     "una cadena es numérica",
+     "una cadena es numérica de cabeza"
+    ],
+    "exceptions": [
+     "de lo contrario será convertida a cero"
+    ],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "una cadena",
+     "action": "será transformada en su valor entero correspondiente",
+     "modality": "será transformada",
+     "conditions": [
+      "Si una cadena es numérica",
+      "numérica de cabeza"
+     ],
+     "exceptions": [
+      "de lo contrario será convertida a cero (`0`)"
+     ],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Si una cadena es numérica o numérica de cabeza entonces será transformada en su valor entero correspondiente, de lo contrario será convertida a cero (`0`).",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 3,
+      "action": 56,
+      "modality": 56,
+      "conditions[0]": 0,
+      "conditions[1]": 28,
+      "exceptions[0]": 110
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-034",
+    "modality": "definition",
+    "subject": "una cadena",
+    "action": "será transformada en su valor entero correspondiente",
+    "conditions": [
+     "una cadena es numérica",
+     "una cadena es numérica de cabeza"
+    ],
+    "exceptions": [
+     "de lo contrario será convertida a cero (`0`)"
+    ],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "comparator": null,
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": true,
+    "exceptions": true,
+    "references": true,
+    "thresholds": true,
+    "temporality": true
+   },
+   "completo_ok": true,
+   "criticos_ok": true,
+   "discrepancias": [],
+   "causa_clasificada": null
+  },
+  {
+   "id": "IN-035",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "Los ints pueden ser especificados en notación decimal (base 10), hexadecimal (base 16), octal (base 8), o binaria (base 2).",
+   "propuesta_modelo": {
+    "id": "IN-035",
+    "abstencion": false,
+    "modality": "permission",
+    "subject": "Los ints",
+    "action": "ser especificados en notación decimal, hexadecimal, octal o binaria",
+    "conditions": [
+     "notación decimal (base 10)",
+     "notación hexadecimal (base 16)",
+     "notación octal (base 8)",
+     "notación binaria (base 2)"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [],
+    "threshold_value": null,
+    "threshold_unit": null,
+    "threshold_comparator": null,
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "Los ints",
+     "action": "ser especificados",
+     "modality": "pueden",
+     "conditions": [
+      "notación decimal (base 10)",
+      "hexadecimal (base 16)",
+      "octal (base 8)",
+      "binaria (base 2)"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [],
+     "temporality": null
+    },
+    "cita_span": "Los ints pueden ser especificados en notación decimal (base 10), hexadecimal (base 16), octal (base 8), o binaria (base 2).",
+    "confianza": "alta"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": true,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": true,
+     "cobertura_numerica_clausula": true,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 16,
+      "modality": 9,
+      "conditions[0]": 37,
+      "conditions[1]": 65,
+      "conditions[2]": 88,
+      "conditions[3]": 106
+     }
+    },
+    "verificado": true,
+    "nivel_acreditacion": "probabilistic_candidate",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-035",
+    "modality": "permission",
+    "subject": "Los ints",
+    "action": "pueden ser especificados en notación decimal, hexadecimal, octal, o binaria",
+    "conditions": [],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 10,
+      "unit": "bases",
+      "comparator": "eq"
+     },
+     {
+      "value": 16,
+      "unit": "bases",
+      "comparator": "eq"
+     },
+     {
+      "value": 8,
+      "unit": "bases",
+      "comparator": "eq"
+     },
+     {
+      "value": 2,
+      "unit": "bases",
+      "comparator": "eq"
+     }
+    ],
+    "threshold_value": 10,
+    "threshold_unit": "bases",
+    "comparator": "eq",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": true,
+    "subject": true,
+    "action": true,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": false,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "conditions",
+    "thresholds"
+   ],
+   "causa_clasificada": "comprension"
+  },
+  {
+   "id": "IN-036",
+   "doc_id": "php-manual-enteros-es",
+   "estrato": {
+    "familia_documental": "manual_tecnico",
+    "familia_requisitos": "umbral_numerico",
+    "configuracion": "es"
+   },
+   "fuente_texto_clausula": "El tamaño de un int es dependiente de la plataforma, sin embargo, un valor máximo de aproximadamente 2 mil millones es habitual (esto corresponde a 32 bits con signo).",
+   "propuesta_modelo": {
+    "id": "IN-036",
+    "abstencion": false,
+    "modality": "definition",
+    "subject": "El tamaño de un int",
+    "action": "ser dependiente de la plataforma",
+    "conditions": [
+     "esto corresponde a 32 bits con signo"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 2000000000,
+      "unit": null,
+      "comparator": "lte"
+     }
+    ],
+    "threshold_value": 2000000000,
+    "threshold_unit": null,
+    "threshold_comparator": "lte",
+    "temporality": {
+     "kind": "none",
+     "value": null,
+     "unit": null
+    },
+    "evidencia": {
+     "subject": "El tamaño de un int",
+     "action": "es dependiente de la plataforma",
+     "modality": "es dependiente",
+     "conditions": [
+      "esto corresponde a 32 bits con signo"
+     ],
+     "exceptions": [],
+     "references": [],
+     "thresholds": [
+      "un valor máximo de aproximadamente 2 mil millones"
+     ],
+     "temporality": null
+    },
+    "cita_span": "El tamaño de un int es dependiente de la plataforma, sin embargo, un valor máximo de aproximadamente 2 mil millones es habitual (esto corresponde a 32 bits con signo).",
+    "confianza": "media"
+   },
+   "veredicto_servidor": {
+    "checks": {
+     "cita_literal_en_texto": true,
+     "cita_cubre_numeros": true,
+     "evidencia_literal_por_componente": true,
+     "modalidad_consistente_con_marcas": false,
+     "umbral_implicito_codificado": true,
+     "unidad_canonica_en_texto": true,
+     "valor_umbral_en_texto": false,
+     "cobertura_numerica_clausula": false,
+     "referencias_en_texto": true,
+     "temporalidad_consistente": true
+    },
+    "detalle": {
+     "offsets_evidencia": {
+      "subject": 0,
+      "action": 20,
+      "modality": 20,
+      "conditions[0]": 129,
+      "thresholds[0]": 66
+     },
+     "numeros_sin_contabilizar": {
+      "2.0": 1
+     }
+    },
+    "verificado": false,
+    "nivel_acreditacion": "discovery_only",
+    "formal": false
+   },
+   "ground_truth": {
+    "id": "IN-036",
+    "modality": "prohibition",
+    "subject": "un valor máximo de aproximadamente 2 mil millones",
+    "action": "es habitual",
+    "conditions": [
+     "El tamaño de un int es dependiente de la plataforma"
+    ],
+    "exceptions": [],
+    "references": [],
+    "thresholds": [
+     {
+      "value": 2000000000,
+      "unit": "valores",
+      "comparator": "lte"
+     },
+     {
+      "value": 32,
+      "unit": "bits",
+      "comparator": "eq"
+     }
+    ],
+    "threshold_value": 2000000000,
+    "threshold_unit": "valores",
+    "comparator": "lte",
+    "temporality": null
+   },
+   "campos_ok": {
+    "modality": false,
+    "subject": false,
+    "action": false,
+    "conditions": false,
+    "exceptions": true,
+    "references": true,
+    "thresholds": false,
+    "temporality": true
+   },
+   "completo_ok": false,
+   "criticos_ok": false,
+   "discrepancias": [
+    "modality",
+    "subject",
+    "action",
+    "conditions",
+    "thresholds"
+   ],
+   "causa_clasificada": "comprension"
+  }
+ ]
+}

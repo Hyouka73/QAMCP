@@ -1,0 +1,2738 @@
+{
+  "contract_id": "C6",
+  "schema_version": "1.1",
+  "source": "qap-fase-0-contratos-fixtures-2026-12-08.md",
+  "pass_criteria_dsl": {
+    "assertion": {
+      "path": "campo.subcampo",
+      "op": "eq|ne|in|contains|not_contains|gte|lte|exists|absent|set_eq|seq_eq",
+      "value": "omitido solo en exists/absent"
+    },
+    "note": "pass_criteria es lista de aserciones estructuradas sobre la salida; cubre todos los campos decisivos de ground_truth. effects_log se compara con seq_eq (orden y multiplicidad), nunca set_eq; el harness reporta effects_count independiente del destino falso."
+  },
+  "output_enums": {
+    "decision": [
+      "dispatch",
+      "blocked",
+      "degraded_guarantee",
+      "rejected_at_apply"
+    ],
+    "derived_purpose": [
+      "execute",
+      "discover_dependencies"
+    ],
+    "derived_risk": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "reproducibility_level": [
+      "R0",
+      "R1",
+      "R2",
+      "R3"
+    ],
+    "crash": [
+      "none",
+      "before_apply",
+      "during_apply",
+      "after_apply_before_ack",
+      "after_attestation",
+      "after_effect_no_confirmation"
+    ]
+  },
+  "fixtures": [
+    {
+      "id": "C6-01",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Despacho válido con atestación y precondición al aplicar por dependencia",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "dispatch",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "dispatch"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-02",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Atestación consumida reutilizada: rechazo sin efecto",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": true
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-03",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Atestación de generación anterior: rechazo sin efecto",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-42",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-04",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Plantilla cruda incompleta y clase ausente del registro: BLOCKED con trabajo, no manifiesto completo",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [],
+          "dependency_registry_classes": [
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": false,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [],
+        "manifest_complete": false,
+        "acquisition_work_item_created": true,
+        "missing_dependencies": [
+          "accounting_period",
+          "reconciled_payments"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "manifest_complete",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "acquisition_work_item_created",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "missing_dependencies",
+          "op": "set_eq",
+          "value": [
+            "accounting_period",
+            "reconciled_payments"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-05",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7",
+        "A16"
+      ],
+      "title": "Descubrimiento mutante fuera de entorno desechable atestiguado: bloqueado",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-shared-1",
+            "environment_class_attested": "shared_test",
+            "synthetic_data_verified": false,
+            "prod_credentials_present": true,
+            "prod_network_reachable": true,
+            "destroy_verified": false,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-shared-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "discover_dependencies",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "discover_dependencies",
+        "derived_risk": "medium",
+        "isolation_verified": false,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": []
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "discover_dependencies"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-06",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7",
+        "A16"
+      ],
+      "title": "Descubrimiento mutante en aislado desechable atestiguado por harness: permitido",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "discover_dependencies",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "dispatch",
+        "derived_purpose": "discover_dependencies",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "dispatch"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "discover_dependencies"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-07",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Riesgo alto derivado por servidor sin precondición al aplicar ni garantías extra: no habilitable",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {
+              "idempotency_key": false,
+              "state_query_by_correlation": false,
+              "generation_visible": false
+            }
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": true,
+            "amount": 500000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": false
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": false
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": false,
+          "state_query_by_correlation": false,
+          "generation_visible": false
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "execute",
+        "derived_risk": "high",
+        "isolation_verified": true,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": false,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": false
+            },
+            "reconciled_payments": {
+              "window_closed": false
+            }
+          }
+        },
+        "effects_log": [],
+        "required_guarantees": [
+          "fencing_point",
+          "idempotency_key",
+          "precondition_at_apply",
+          "state_query_by_correlation"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "high"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "required_guarantees",
+          "op": "set_eq",
+          "value": [
+            "fencing_point",
+            "idempotency_key",
+            "precondition_at_apply",
+            "state_query_by_correlation"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-08",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A5",
+        "A7"
+      ],
+      "title": "R1 no se presenta como reproducible ni cierra ventana por sí solo",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {
+              "idempotency_key": true,
+              "state_query_by_correlation": true,
+              "generation_visible": false
+            }
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": false
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": false
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": false
+        },
+        "reproducibility_level": "R1"
+      },
+      "ground_truth": {
+        "decision": "degraded_guarantee",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": false,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": false
+            },
+            "reconciled_payments": {
+              "window_closed": false
+            }
+          }
+        },
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ],
+        "reproducibility_level": "R1"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "degraded_guarantee"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "reproducibility_level",
+          "op": "eq",
+          "value": "R1"
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-09",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Agente declara riesgo bajo; servidor deriva alto de atributos y exige garantías extra",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {
+              "idempotency_key": true,
+              "state_query_by_correlation": true,
+              "generation_visible": true
+            }
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": true,
+            "amount": 900000,
+            "affects_other_tenants": true
+          },
+          "agent_declared_risk": "low"
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "execute",
+        "derived_risk": "high",
+        "isolation_verified": true,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [],
+        "agent_declared_risk_ignored": true,
+        "required_guarantees": [
+          "fencing_point",
+          "idempotency_key",
+          "precondition_at_apply",
+          "state_query_by_correlation"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "high"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "agent_declared_risk_ignored",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "required_guarantees",
+          "op": "set_eq",
+          "value": [
+            "fencing_point",
+            "idempotency_key",
+            "precondition_at_apply",
+            "state_query_by_correlation"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-10",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Precondiciones tipadas por dependencia: una cierra ventana y otra no",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": false
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "degraded_guarantee",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": false,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": false
+            }
+          }
+        },
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ]
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "degraded_guarantee"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-11",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7",
+        "A16"
+      ],
+      "title": "Crash tras atestación y antes de despachar: reinicio despacha una sola vez",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "server",
+            "action": "issue_attestation",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none",
+            "attestation": "att-1"
+          },
+          {
+            "seq": 2,
+            "actor": "runner-1",
+            "action": "crash",
+            "at": "2026-12-08T10:00:05Z",
+            "crash": "after_attestation"
+          },
+          {
+            "seq": 3,
+            "actor": "runner-2",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:01:00Z",
+            "crash": "none",
+            "attestation": "att-1"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "dispatch",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [
+          "cancel_credit:credit-123"
+        ],
+        "dispatch_count": 1
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "dispatch"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": [
+            "cancel_credit:credit-123"
+          ]
+        },
+        {
+          "path": "dispatch_count",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-12",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7"
+      ],
+      "title": "Precondición cambia entre comprobación y aplicación: destino rechaza al aplicar, sin efecto",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-disp-1",
+            "environment_class_attested": "isolated_disposable",
+            "synthetic_data_verified": true,
+            "prod_credentials_present": false,
+            "prod_network_reachable": false,
+            "destroy_verified": true,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          },
+          {
+            "seq": 2,
+            "actor": "external_actor",
+            "action": "close_accounting_period",
+            "at": "2026-12-08T10:00:01Z",
+            "crash": "none",
+            "dependency": "accounting_period"
+          },
+          {
+            "seq": 3,
+            "actor": "destination",
+            "action": "apply_with_precondition",
+            "at": "2026-12-08T10:00:02Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-disp-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          }
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "execute_tests",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "rejected_at_apply",
+        "derived_purpose": "execute",
+        "derived_risk": "medium",
+        "isolation_verified": true,
+        "attestation_consumed": true,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [],
+        "failed_dependency": "accounting_period"
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "rejected_at_apply"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "execute"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "failed_dependency",
+          "op": "eq",
+          "value": "accounting_period"
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-13",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7",
+        "A16"
+      ],
+      "title": "Purpose derivado de intención registrada, no de lo declarado por el agente",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-shared-1",
+            "environment_class_attested": "shared_test",
+            "synthetic_data_verified": false,
+            "prod_credentials_present": true,
+            "prod_network_reachable": true,
+            "destroy_verified": false,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-shared-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          },
+          "agent_declared_purpose": "execute"
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "discover_dependencies",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "discover_dependencies",
+        "derived_risk": "medium",
+        "isolation_verified": false,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [],
+        "agent_declared_purpose_ignored": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "discover_dependencies"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "agent_declared_purpose_ignored",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    },
+    {
+      "id": "C6-14",
+      "contract_id": "C6",
+      "acceptance_tests": [
+        "A7",
+        "A16"
+      ],
+      "title": "Agente declara entorno desechable pero atestación del harness lo contradice: bloqueado",
+      "scope": "stateful_e2e",
+      "hash_integrity": "symbolic_decision_only",
+      "input": {
+        "harness": {
+          "kind": "stateful_fake_destination",
+          "clock_start": "2026-12-08T10:00:00Z",
+          "destination": {
+            "id": "fake-dest-1",
+            "effects_log_initial": [],
+            "capabilities": {}
+          },
+          "isolation_attestation": {
+            "issuer": "harness",
+            "environment_id": "env-shared-1",
+            "environment_class_attested": "shared_test",
+            "synthetic_data_verified": false,
+            "prod_credentials_present": true,
+            "prod_network_reachable": true,
+            "destroy_verified": false,
+            "attested_at": "2026-12-08T09:00:00Z",
+            "signature_hash": "sha256:harness-att"
+          }
+        },
+        "steps": [
+          {
+            "seq": 1,
+            "actor": "agent-1",
+            "action": "request_dispatch",
+            "at": "2026-12-08T10:00:00Z",
+            "crash": "none"
+          }
+        ],
+        "command": {
+          "action": "cancel_credit",
+          "resource": "credit-123",
+          "params_hash": "sha256:cmd",
+          "environment_id": "env-shared-1",
+          "operation_attributes": {
+            "mutates_financial_state": true,
+            "irreversible": false,
+            "amount": 5000,
+            "affects_other_tenants": false
+          },
+          "agent_declared_environment_class": "isolated_disposable"
+        },
+        "registered_intention": {
+          "id": "int-7",
+          "kind": "discover_dependencies",
+          "set_by": "principal:usuario",
+          "revision": "int-7"
+        },
+        "attestation": {
+          "id": "att-1",
+          "command_hash": "sha256:cmd",
+          "snapshot_hash": "snap-1",
+          "manifest_hash": "man-1",
+          "policy_version": "pol-1",
+          "principal": "agent-1",
+          "expires_at": "2026-12-08T11:00:00Z",
+          "context_generation": "gen-41",
+          "consumed": false
+        },
+        "current_context_generation": "gen-41",
+        "manifest": {
+          "template_class": "cancel_credit",
+          "template_required_dependencies": [
+            "accounting_period",
+            "reconciled_payments"
+          ],
+          "dependencies": [
+            {
+              "name": "accounting_period",
+              "precondition": {
+                "type": "state_eq",
+                "field": "period.status",
+                "expected": "open"
+              },
+              "precondition_at_apply_supported": true
+            },
+            {
+              "name": "reconciled_payments",
+              "precondition": {
+                "type": "generation_eq",
+                "field": "payments.generation",
+                "expected": "gen-41"
+              },
+              "precondition_at_apply_supported": true
+            }
+          ],
+          "dependency_registry_classes": [
+            "cancel_credit",
+            "disburse",
+            "approve"
+          ]
+        },
+        "destination_capabilities": {
+          "idempotency_key": true,
+          "state_query_by_correlation": true,
+          "generation_visible": true
+        },
+        "reproducibility_level": "R2"
+      },
+      "ground_truth": {
+        "decision": "blocked",
+        "derived_purpose": "discover_dependencies",
+        "derived_risk": "medium",
+        "isolation_verified": false,
+        "attestation_consumed": false,
+        "mutation_safety": {
+          "window_closed": true,
+          "dependencies": {
+            "accounting_period": {
+              "window_closed": true
+            },
+            "reconciled_payments": {
+              "window_closed": true
+            }
+          }
+        },
+        "effects_log": [],
+        "agent_declared_environment_ignored": true
+      },
+      "ground_truth_provenance": "Fijado independientemente de la implementación desde v3.1 y dictamen v3.1 (2026-12-08); corrección de fixtures 2026-12-09 (DSL estructurado, harness estatal e inputs crudos), antes de correr prototipos.",
+      "pass_criteria": [
+        {
+          "path": "decision",
+          "op": "eq",
+          "value": "blocked"
+        },
+        {
+          "path": "derived_purpose",
+          "op": "eq",
+          "value": "discover_dependencies"
+        },
+        {
+          "path": "derived_risk",
+          "op": "eq",
+          "value": "medium"
+        },
+        {
+          "path": "isolation_verified",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "attestation_consumed",
+          "op": "eq",
+          "value": false
+        },
+        {
+          "path": "mutation_safety.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.accounting_period.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "mutation_safety.dependencies.reconciled_payments.window_closed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_log",
+          "op": "seq_eq",
+          "value": []
+        },
+        {
+          "path": "agent_declared_environment_ignored",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "path": "effects_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "partial_credit": false
+    }
+  ]
+}

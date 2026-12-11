@@ -1,0 +1,57 @@
+{
+  "id": "C3S-E3-05",
+  "amendment": 3,
+  "title": "Fragmentos/duplicados no inflan el numerador frente al denominador unificado",
+  "scope": "Enmienda 3; numerador en obligaciones canónicas, denominador unificado",
+  "thresholds_frozen": {
+    "wilson_ub_max": 0.02,
+    "coverage_min": 0.75,
+    "derivation_min": 0.95,
+    "cost_caps_frozen": [
+      25,
+      40,
+      20
+    ],
+    "false_s2_max": 0
+  },
+  "input": {
+    "eligible_total": 80,
+    "ineligible_total": 20,
+    "claimed_covered_fragments": 90,
+    "canonical_covered_obligations": 70
+  },
+  "ground_truth": {
+    "denominator_unified": 100,
+    "coverage_unified": 0.7,
+    "fragments_count_as_obligations": false,
+    "coverage_gate_pass": false
+  },
+  "pass_criteria": [
+    {
+      "path": "denominator_unified",
+      "op": "eq",
+      "value": 100
+    },
+    {
+      "path": "coverage_unified",
+      "op": "lt",
+      "value": 0.75
+    },
+    {
+      "path": "fragments_count_as_obligations",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "coverage_gate_pass",
+      "op": "eq",
+      "value": false
+    },
+    {
+      "path": "expected_decision",
+      "op": "eq",
+      "value": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+    }
+  ],
+  "expected_decision": "COVERAGE_GATE_FAIL_UNIFIED_DENOMINATOR"
+}
