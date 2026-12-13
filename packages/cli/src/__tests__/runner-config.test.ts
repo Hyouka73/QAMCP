@@ -1,4 +1,5 @@
-import { existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -7,8 +8,10 @@ import { handleRun } from '../commands/runner/index.js';
 import { handleStatus } from '../commands/status/index.js';
 import { handleConfigShow, handleConfigSet } from '../commands/config/index.js';
 
-const QA_DIR = join(process.cwd(), '.qa');
-const PROJECT_DIR = join(QA_DIR, 'project');
+let root: string;
+let original: string;
+let QA_DIR: string;
+let PROJECT_DIR: string;
 
 const CONFIG_DATA = JSON.stringify({
   name: 'TestProject',
@@ -22,6 +25,14 @@ const CONFIG_DATA = JSON.stringify({
 describe('Comandos CLI de Runner, Status y Config', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    original = process.cwd();
+    root = mkdtempSync(join(tmpdir(), 'runner-config-'));
+    process.chdir(root);
+    QA_DIR = join(root, '.qa');
+    PROJECT_DIR = join(QA_DIR, 'project');
+    for (const key of ['HOME', 'USERPROFILE']) vi.stubEnv(key, root);
+    vi.stubEnv('QAP_MCP_HOST_DATA_DIR', join(root, 'host'));
+    vi.stubEnv('QAP_MCP_WORKSPACE_ROOT', root);
     
     // Crear la estructura de directorios .qa y .qa/project
     if (!existsSync(QA_DIR)) mkdirSync(QA_DIR, { recursive: true });
@@ -34,13 +45,11 @@ describe('Comandos CLI de Runner, Status y Config', () => {
   });
 
   afterEach(() => {
-    if (existsSync(QA_DIR)) {
-      rmSync(QA_DIR, { recursive: true, force: true });
-    }
-    const rootConfig = join(process.cwd(), 'qa.config.json');
-    if (existsSync(rootConfig)) {
-      rmSync(rootConfig, { force: true });
-    }
+    process.chdir(original);
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+    rmSync(root, { recursive: true, force: true });
   });
 
   it('debe ejecutar handleStatus correctamente', async () => {
@@ -74,7 +83,8 @@ describe('Comandos CLI de Runner, Status y Config', () => {
 
     await handleRun('login.spec.ts', { profile: 'default' });
 
-    expect(spy).toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('"status":"blocked"'));
+    expect(process.exitCode).toBe(14);
     errorSpy.mockRestore();
   });
 });

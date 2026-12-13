@@ -9,10 +9,11 @@ import type { TCStep } from '@qap/shared';
  * imágenes, CSS incluidos), más estricto que 'domcontentloaded' que
  * solo espera el parseo del HTML.
  */
-export async function executeNavigate(page: Page, step: TCStep): Promise<void> {
+export async function executeNavigate(page: Page, step: TCStep, requireSuccess = false): Promise<void> {
   if (!step.url) {
     throw new Error(`Paso 'navigate' sin campo 'url' definido.`);
   }
 
-  await page.goto(step.url, { waitUntil: 'load' });
+  const response = await page.goto(step.url, { waitUntil: 'load' });
+  if (requireSuccess && !response?.ok()) throw new Error('La navegacion estructural no obtuvo una respuesta valida.');
 }

@@ -1,7 +1,8 @@
-import { PlaywrightRunner } from '@qap/playwright-runner';
+import { realpathSync } from 'node:fs';
+
+import { callLocalQapTool, withLocalQapClient } from '@qap/mcp';
 import { FileSystemStorage } from '@qap/knowledge';
-import { GitAdapter } from '@qap/git-adapter';
-import type { TestPlan, ExecutionResult, ExecutionStatus } from '@qap/shared';
+import { GitAdapter, GitDiffError } from '@qap/git-adapter';
 
 import { DataError } from '../errors.js';
 
@@ -14,218 +15,78 @@ export interface TestCommandOptions {
   failFast?: boolean;
   fromDiff?: boolean;
   forceUnlock?: boolean;
+  profile?: string;
 }
 
 
-interface ResolvedCase {
-  module: string;
-  caseId: string;
+// AR-52 v2.0, restricted to terminal responses supported by this synchronous client.
+// A successful transport, a legacy result alone or an empty selection never authorize zero.
+export function executionExitCode(codes: number[]): number {
+  if (codes.includes(18)) return 18;
+  if (codes.includes(10)) return codes.some(code => code !== 0 && code !== 10) ? 11 : 10;
+  for (const veto of [12, 13, 14, 15]) if (codes.includes(veto)) return veto;
+  if (codes.includes(0)) return codes.every(code => code === 0) ? 0 : 15;
+  return codes.includes(16) ? 16 : 17;
 }
 
-function parseShard(shard: string): { index: number; total: number } {
-  const match = /^(\d+)\/(\d+)$/.exec(shard.trim());
-  if (!match) {
-    throw new DataError(`--shard invalido: "${shard}". Formato esperado "i/n" (ej. "1/3").`);
+function outcome(payload: Record<string, unknown>, isError: boolean): number {
+  if (payload.code === 'execution_digest_mismatch') return 18;
+  if (payload.status === 'blocked' || payload.functional_verdict === 'blocked') return 14;
+  if (isError || payload.status === 'error' || payload.status === 'partial') return 12;
+  if (payload.status === 'completed' && payload.code === 'structural_observation' &&
+      payload.functional_verdict === 'indeterminate' &&
+      ['passed', 'failed'].includes(String(payload.structural_result))) return 16;
+  if (payload.functional_verdict === 'indeterminate') return 14;
+  if (payload.scope === 'functional_effect' && payload.execution_id && payload.attempt_id) {
+    if (payload.functional_verdict === 'fail' && payload.result === 'failed' && payload.status === 'completed') return 10;
+    if (payload.functional_verdict === 'pass' && payload.result === 'passed' && payload.status === 'success' &&
+        payload.evidence === 'assertion_timeline') return 0;
   }
-  const index = Number(match[1]);
-  const total = Number(match[2]);
-  if (total < 1 || index < 1 || index > total) {
-    throw new DataError(`--shard invalido: "${shard}". El indice debe estar entre 1 y el total.`);
-  }
-  return { index, total };
+  return 12;
 }
 
 export async function handleTest(
   moduleArg: string | undefined,
   options: TestCommandOptions = {}
 ): Promise<void> {
-  const storage = new FileSystemStorage({ rootDir: process.cwd() });
-
-  if (options.forceUnlock) {
-    const { LockManager } = await import ('@qap/knowledge');
-    const lockManager = new LockManager ({ rootDir: process.cwd () });
-    await lockManager.forceUnlock(moduleArg);
-    console.log(
-      moduleArg 
-      ? `Lock del módulo '${moduleArg}' liberado forzadamente antes de ejecutar.`
-      : 'Todos los locks activos fueron liberados forzadamente antes de ejecutar.'
-    );
+  if (options.forceUnlock || options.tags !== undefined || options.shard !== undefined ||
+      options.retries !== undefined || options.failFast) {
+    throw new DataError('operation_disabled: usa un modulo, --case, --from-diff o --profile con el plan vigente del servidor.');
   }
 
+  const targetPath = realpathSync(process.cwd());
+  const storage = new FileSystemStorage({ rootDir: targetPath });
   let modules: string[];
-
-  if (options.fromDiff) {
-    const gitAdapter = new GitAdapter({ cwd: process.cwd() });
-    const affectedModules = await gitAdapter.getAffectedModules(storage);
-
-    if (moduleArg) {
-      // Intersección: solo correr el módulo pedido si de verdad está afectado.
-      modules = affectedModules.includes(moduleArg) ? [moduleArg] : [];
-    } else {
-      modules = affectedModules;
-    }
-
-    if (modules.length === 0) {
-      console.log(
-        '--from-diff: no hay módulos afectados por los cambios actuales respecto a la rama base. Nada que ejecutar.'
-      );
-      process.exitCode = 0;
-      return;
-    }
-
-    console.log(`--from-diff: acotando ejecución a ${modules.length} módulo(s) afectado(s): ${modules.join(', ')}`);
-  } else {
-    modules = moduleArg ? [moduleArg] : await storage.listModules();
+  try {
+    modules = options.fromDiff
+      ? await new GitAdapter({ cwd: targetPath }).getAffectedModules(storage)
+      : moduleArg ? [moduleArg] : await storage.listModules();
+  } catch (error) {
+    if (error instanceof GitDiffError) throw new DataError(error.message);
+    throw error;
   }
-
-  if (modules.length === 0) {
-    throw new DataError('No hay modulos registrados en .qa/modules/. Ejecuta "qap discover" primero.');
-  }
-  const requestedTags = options.tags
-    ? options.tags.split(',').map((t) => t.trim()).filter(Boolean)
-    : [];
-
-  // 1. Resolver casos por modulo, aplicando --case y --tagsF
-  const resolved: ResolvedCase[] = [];
-  for (const moduleName of modules) {
-    if (!(await storage.hasModule(moduleName))) continue;
-
-    const caseIds = await storage.listTestCases(moduleName);
-    for (const caseId of caseIds) {
-      if (options.case && caseId !== options.case) continue;
-
-      if (requestedTags.length > 0) {
-        const testCase = await storage.getTestCase(moduleName, caseId);
-        const caseTags = testCase.tags ?? [];
-        if (!requestedTags.some((tag) => caseTags.includes(tag))) continue;
-      }
-
-      resolved.push({ module: moduleName, caseId });
-    }
-  }
-
-  if (options.case && resolved.length === 0) {
-    throw new DataError(`No se encontro el caso "${options.case}" en los modulos indicados.`);
-  }
-
-  if (resolved.length === 0) {
-    console.warn('No se encontraron casos que coincidan con --tags.');
+  if (options.fromDiff && moduleArg) modules = modules.filter(name => name === moduleArg);
+  if (!modules.length) {
+    console.log(JSON.stringify({ code: 'empty_selection', count: 0, message: 'Nada que ejecutar.' }));
+    process.exitCode = 17;
     return;
   }
 
-  // 2. --shard: particion determinista "i/n"
-  let finalCases = resolved;
-  if (options.shard) {
-    const { index, total } = parseShard(options.shard);
-    finalCases = resolved.filter((_, i) => i % total === index - 1);
-    console.log(`Shard ${index}/${total}: ${finalCases.length} de ${resolved.length} casos asignados.`);
-  }
 
-  const byModule = new Map<string, string[]>();
-  for (const { module, caseId } of finalCases) {
-    if (!byModule.has(module)) byModule.set(module, []);
-    byModule.get(module)!.push(caseId);
-  }
-
-  const maxRetries = options.retries ? Number(options.retries) : 0;
-  if (options.retries && (!Number.isInteger(maxRetries) || maxRetries < 0)) {
-    throw new DataError(`--retries invalido: "${options.retries}". Debe ser un entero >= 0.`);
-  }
-
-  const runner = new PlaywrightRunner();
-  let overallPassed = 0;
-  let overallFailed = 0;
-  let overallTotal = 0;
-
-  // 3. Ejecutar por modulo (PlaywrightRunner.execute solo soporta un modulo por plan)
-  for (const [moduleName, caseIds] of byModule) {
-    const plan: TestPlan = {
-      modules: [moduleName],
-      cases: caseIds,
-      tags: requestedTags.length > 0 ? requestedTags : undefined,
-      fail_fast: options.failFast ?? false,
-    };
-
-    const result = await runner.execute(plan, {
-      headless: !(options.headed ?? false),
-      fail_fast: options.failFast ?? false,
-      storageResolver: (mod, caseId) => storage.getTestCase(mod, caseId),
-      screenshotsDir: '.qa/reports/screenshots',
-    });
-
-    // 4. Reintentos: orquestados aqui porque PlaywrightRunner.execute() no los implementa.
-    //    Solo se re-ejecutan los casos que fallaron, hasta maxRetries veces.
-    const caseMap = new Map(result.cases.map((c) => [c.id, c]));
-
-// Si el runner murio antes de generar un ExecutedCase para algun caso esperado
-// (ej. fallo de infraestructura como chromium.launch()), lo marcamos como fallido
-// en vez de dejarlo fuera del conteo silenciosamente.
-for (const caseId of caseIds) {
-  if (!caseMap.has(caseId)) {
-    caseMap.set(caseId, {
-      id: caseId,
-      title: caseId,
-      result: 'failed',
-      duration_ms: 0,
-      failure_type: 'execution_timeout',
-      steps: [
-        {
-          action: 'execute',
-          status: 'failed',
-          message: 'El caso no se ejecuto: fallo de infraestructura antes del loop de casos (ver logs del runner).',
-        },
-      ],
-    });
-  }
-}
-
-let attempt = 0;
-
-    while (attempt < maxRetries) {
-      const failedIds = [...caseMap.values()].filter((c) => c.result === 'failed').map((c) => c.id);
-      if (failedIds.length === 0) break;
-
-      attempt += 1;
-      console.log(`[${moduleName}] Reintento ${attempt}/${maxRetries} para ${failedIds.length} caso(s) fallido(s).`);
-
-      const retryResult = await runner.execute(
-        { ...plan, cases: failedIds },
-        {
-          headless: !(options.headed ?? false),
-          fail_fast: false,
-          storageResolver: (mod, caseId) => storage.getTestCase(mod, caseId),
-          screenshotsDir: '.qa/reports/screenshots',
-        }
-      );
-
-      for (const c of retryResult.cases) {
-        caseMap.set(c.id, c);
-      }
+  await withLocalQapClient(async client => {
+    const codes: number[] = [];
+    for (const module of modules) {
+      const { payload, isError } = await callLocalQapTool(client, 'qap_test', {
+        targetPath, module,
+        ...(options.case ? { case_ids: [options.case] } : {}),
+        ...(options.profile ? { profile: options.profile } : {}),
+        ...(options.headed ? { headed: true } : {}),
+      });
+      const code = outcome(payload, isError);
+      codes.push(code);
+      console.log(JSON.stringify({ ...payload, exit_code: code }));
+      if (isError) break;
     }
-
-    const mergedCases = [...caseMap.values()];
-    const passed = mergedCases.filter((c) => c.result === 'passed').length;
-    const failed = mergedCases.filter((c) => c.result === 'failed').length;
-    const total = mergedCases.length;
-    const overallResult: ExecutionStatus = failed === 0 ? 'passed' : passed === 0 ? 'failed' : 'partial';
-
-    const finalResult: ExecutionResult = {
-      ...result,
-      finished_at: new Date().toISOString(),
-      result: overallResult,
-      summary: { ...result.summary, total, passed, failed },
-      cases: mergedCases,
-    };
-
-    await storage.saveExecutionResult(finalResult.execution_id, finalResult);
-
-    console.log(`[${moduleName}] ${passed}/${total} casos ok (${overallResult})`);
-
-    overallPassed += passed;
-    overallFailed += failed;
-    overallTotal += total;
-  }
-
-  console.log(`Total: ${overallPassed}/${overallTotal} casos ok.`);
-  process.exitCode = overallFailed > 0 ? 1 : 0;
+    process.exitCode = executionExitCode(codes);
+  });
 }

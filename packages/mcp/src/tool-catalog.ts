@@ -474,7 +474,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'qap_discover',
-    description: `Observa una ruta mediante BlackBoxCrawler real, con modo estático o SPA de solo lectura. QAP reutiliza el permiso de observación para las rutas del mismo entorno y origen cuando el host lo concedió con ese alcance. Si el módulo ya está en el plan, sigue siguiente_accion sin pedir que se vuelva a elegir o autorizar. Persiste observaciones y evidencias en IKnowledgeStore. Usa profile para una sesión ya verificada; credentials, profileId, sesiones aportadas y headed=true se rechazan. GET puede tener efectos en el servidor. ${UX_DIRECTIVE}\n\n${QAP_CORE_DIRECTIVES}`,
+    description: `Observa una ruta mediante BlackBoxCrawler real, con modo estático o SPA de solo lectura. QAP reutiliza el permiso de observación para las rutas del mismo entorno y origen cuando el host lo concedió con ese alcance. Si el módulo ya está en el plan, sigue siguiente_accion sin pedir que se vuelva a elegir o autorizar. Persiste observaciones y evidencias en IKnowledgeStore. Usa profile para una sesión ya verificada aprovisionada en el host. credentials, profileId, sesiones aportadas y headed=true se rechazan. GET puede tener efectos en el servidor. ${UX_DIRECTIVE}\n\n${QAP_CORE_DIRECTIVES}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -504,19 +504,6 @@ export const TOOLS: Tool[] = [
         profile: {
           type: 'string',
           description: 'Perfil verificado explícito; requiere autorización nominal del host. No hay selección implícita.',
-        },
-        profileId: {
-          type: 'string',
-          description: 'Alias de profile para compatibilidad',
-        },
-        credentials: {
-          type: 'object',
-          properties: {
-            username: { type: 'string', description: 'Nombre de usuario o email' },
-            password: { type: 'string', description: 'Contraseña' },
-          },
-          required: ['username', 'password'],
-          description: 'Credenciales explícitas para iniciar sesión si la ruta es de autenticación',
         },
         allow_spa: {
           type: 'boolean',
@@ -643,14 +630,14 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'qap_test',
-    description: `Ejecuta el plan de pruebas de un módulo o la suite completa (en desarrollo para Sprint 7). ${UX_DIRECTIVE}`,
+    description: `Comprueba casos estructurales aprobados del plan vigente. El modo actual usa Chromium sin scripts de la aplicación, sin captura ni veredicto funcional. Las pruebas con sesión o mutaciones quedan bloqueadas. ${UX_DIRECTIVE}`,
     inputSchema: {
       type: 'object',
       properties: {
         targetPath: TARGET_PATH_PROP,
         module: {
           type: 'string',
-          description: 'Nombre del módulo específico a probar (si se omite, corre toda la suite)',
+          description: 'Módulo del plan vigente',
         },
         environment: {
           type: 'string',

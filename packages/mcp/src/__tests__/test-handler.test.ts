@@ -1,5 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -17,6 +17,7 @@ import { FileSystemStorage, LockManager, SemanticHasher } from '@qap/knowledge';
 import { SchemaValidator, type TCCase } from '@qap/shared';
 import { PlaywrightRunner } from '@qap/playwright-runner';
 
+import { evaluateFixtureEffect } from '../handlers/execution-evidence.js';
 import { createMcpServer } from '../server.js';
 import { materializeReviewedCase } from '../handlers/conversational-case-workflow.js';
 import { PlanHandler, computeCasesFingerprint } from '../handlers/plan.handler.js';
@@ -134,6 +135,8 @@ async function startLocalHttpServer(): Promise<{ server: HttpServer; port: numbe
         const respond = () => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!DOCTYPE html><html><body><h1 id="title">Approved Page</h1></body></html>');
         const barrier = navigationBarrier;
         if (barrier) { barrier.arrived(); void barrier.released.then(respond); } else respond();
+      } else if (url === '/technical') {
+        res.writeHead(500).end('Approved Page');
       } else if (url === '/failed') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<!DOCTYPE html><html><body><h1 id="title">Denied Page</h1></body></html>');
@@ -719,7 +722,10 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const approvedCase = service.listServiceCases(project.project_id, 'mcp-mod').find(tc => tc.case_id === 'TC-001')!;
     await new FileSystemStorage({ rootDir: root }).saveTestCase('mcp-mod', materializeReviewedCase(approvedCase, 'mcp-mod'));
     await generateLegitimatePlan(root, 'mcp-mod', 'local');
+    const syntheticFixture = { projectId: project.project_id, confirmationDigest: approvedCase.confirmation_digest!,
+      url: localServerUrl + '/approved' };
     const server = createMcpServer({
+      syntheticFixture,
       projectRoots: [root],
       testAuthorizations: [{ allowedOrigins: ['http://127.0.0.1:*'] }],
       applicationService: service,
@@ -751,13 +757,24 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const data = JSON.parse((callRes.content as any)[0].text);
     expect(data.status).toBe('success');
     expect(data.result).toBe('passed');
+    expect(data).toMatchObject({ functional_verdict: 'pass', scope: 'functional_effect',
+      artifacts: { trace_zip_path: null, video_path: null, screenshots: [] } });
+    const report = await client.callTool({ name: 'qap_report', arguments: {
+      module: 'mcp-mod', targetPath: root, executionId: data.execution_id, format: 'json',
+    } });
+    expect(report.isError, JSON.stringify(report)).toBeFalsy();
+    const saved = JSON.parse(readFileSync(join(root, '.qa/executions', data.execution_id + '.json'), 'utf8'));
+    const check = { caseId: saved.cases[0].id, expected: 'Approved Page', selector: '#title', url: syntheticFixture.url };
+    expect(evaluateFixtureEffect(check, data.attempt_id, saved)).toBe('passed');
+    expect(evaluateFixtureEffect(check, data.attempt_id, { ...saved, timeline: saved.timeline.slice(0, 1) })).toBe('indeterminate');
+    expect(evaluateFixtureEffect({ ...check, expected: '' }, data.attempt_id, saved)).toBe('indeterminate');
 
     await client.close();
     await server.close();
     const connectStdio = async () => {
       const c = new Client({ name: 'publication-integration', version: '1' });
       await c.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
-        env: { ...process.env, QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: root, NODE_ENV: 'test' } as Record<string, string> }));
+        env: { ...process.env, QAP_MCP_SYNTHETIC_FIXTURE: JSON.stringify(syntheticFixture), QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: root, NODE_ENV: 'test' } as Record<string, string> }));
       return c;
     };
     const first = await connectStdio();
@@ -810,7 +827,9 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const reporterUrl = pathToFileURL(resolve('../reporter/dist/index.js')).href;
     const runnerUrl = pathToFileURL(resolve('../playwright-runner/dist/index.js')).href;
     const { QapDatabase, startViewerServer } = await import(reporterUrl);
-    const viewer = await startViewerServer({ storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
+    const accessToken = crypto.randomUUID();
+    const viewerAuth = { headers: { authorization: 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64') } };
+    const viewer = await startViewerServer({ accessToken, storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
     const runner = new PlaywrightRunner({ projectRoot: root });
     const prepared = await runner.prepare({ modules: ['mcp-mod'], cases: ['TC-CRASH'], environment: 'local' }, {
       attemptId: 'interrupted-host-recovery', allowImplicitAuth: false, lock_owned_by_caller: true,
@@ -859,8 +878,8 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
       expect(existsSync(join(runDir, 'run.json'))).toBe(true);
       expect(existsSync(join(runDir, '.qap-publication-pending'))).toBe(true);
       expect(dbRows()).toEqual(before);
-      expect((await fetch(runUrl)).status).toBe(404);
-      expect((await fetch(shotUrl)).status).toBe(404);
+      expect((await fetch(runUrl, viewerAuth)).status).toBe(404);
+      expect((await fetch(shotUrl, viewerAuth)).status).toBe(404);
       const preReport = new QapDatabase(join(root, '.qa/runtime'));
       expect(preReport.getRun('interrupted-host-recovery')).toBeNull();
       preReport.reindex();
@@ -879,8 +898,8 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
           expect(dbRows()).toEqual(before);
           expect(snapshot(join(root, '.qa/runtime/runs'))).toEqual(committedBefore);
           expect(snapshot(join(otherRoot, '.qa'))).toEqual(otherBefore);
-          expect((await fetch(runUrl)).status).toBe(404);
-          expect((await fetch(shotUrl)).status).toBe(404);
+          expect((await fetch(runUrl, viewerAuth)).status).toBe(404);
+          expect((await fetch(shotUrl, viewerAuth)).status).toBe(404);
           const report = new QapDatabase(join(root, '.qa/runtime'));
           expect(report.getRun('interrupted-host-recovery')).toBeNull();
           report.reindex();
@@ -1120,10 +1139,10 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
     process: { execPath: string; env: Record<string, string | undefined> };
     setTimeout: (cb: () => void, ms: number) => unknown;
     clearTimeout: (handle: unknown) => void;
-    fetch: (url: string) => Promise<{ status: number }>;
+    fetch: (url: string, options?: RequestInit) => Promise<{ status: number }>;
   };
 
-  async function setupAuthorizedMcpWorkspace() {
+  async function setupAuthorizedMcpWorkspace(steps?: TCCase['steps']) {
     const root = realpathSync(initProject(localServerUrl));
     const otherRoot = realpathSync(initProject(localServerUrl));
     seedModule(root, 'mcp-mod');
@@ -1163,7 +1182,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
           expected_outcome: 'Approved Page',
           oracle_source: 'user',
           expectation_metadata: { decision_status: 'accredited' },
-          steps: [
+          steps: steps ?? [
             { type: 'navigate', url: `${localServerUrl}/approved` },
             { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'Approved Page' },
           ],
@@ -1187,7 +1206,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
     bootstrap.close();
     service.close();
 
-    return { root, otherRoot, host, appDir, workspaceDir, projectId: project.project_id, executeGrantId: executeGrant.grant_id };
+    return { root, otherRoot, host, appDir, workspaceDir, projectId: project.project_id, confirmationDigest: approvedCase.confirmation_digest!, executeGrantId: executeGrant.grant_id };
   }
 
   const snapshotTree = (dir: string): Array<[string, string]> =>
@@ -1198,6 +1217,139 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
           .filter((p: string) => statSync(join(dir, p)).isFile())
           .map((p: string) => [p, createHash('sha256').update(readFileSync(join(dir, p))).digest('hex')])
       : [];
+
+  it.each([
+    ['observacion positiva', 'visible', '#title', 'passed'],
+    ['asercion fallida', 'visible', '#missing', 'failed'],
+    ['aparente exito sin oraculo de efecto', 'contains', '#title', 'blocked'],
+    ['mutacion sin permiso', 'click', '#title', 'blocked'],
+  ] as const)('OP-01 aplica la politica del servidor a %s', async (_name: string, type: 'visible' | 'contains' | 'click', selector: string,
+    outcome: 'passed' | 'failed' | 'blocked') => {
+    const { root, host, appDir, workspaceDir } = await setupAuthorizedMcpWorkspace([
+      { type: 'navigate', url: localServerUrl + '/approved' },
+      type === 'click' ? { type: 'click', selector } :
+        { type: 'assert', selector, assertion_type: type, expected: 'Approved Page', timeout: 500 },
+      ...(type === 'visible' ? [{ type: 'screenshot' as const, filename: 'suppressed.png' }] : []),
+    ]);
+    const tmp = join(host, 'tmp');
+    mkdirSync(tmp);
+    writeFileSync(join(workspaceDir, 'test-authorizations.json'), JSON.stringify([
+      { projectRoot: root, allowedOrigins: [localServerUrl] },
+    ]));
+    const files: string[] = [];
+    const watcher = watch(root, { recursive: true }, (_event, filename) => { if (filename) files.push(filename); });
+    const tmpWatcher = watch(tmp, { recursive: true }, (_event, filename) => { if (filename) files.push(filename); });
+    let requests = 0;
+    const count = () => { requests++; };
+    localHttpServer!.on('request', count);
+    const client = new Client({ name: 'op-01-structural', version: '1' });
+    try {
+      const env = { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp, NODE_ENV: 'test',
+        QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_APP_SERVICE_DIR: appDir,
+        QAP_MCP_WORKSPACE_HOST_DIR: workspaceDir, QAP_MCP_WORKSPACE_ROOT: root } as Record<string, string>;
+      await client.connect(new StdioClientTransport({
+        command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
+        env,
+      }));
+      const reply = await client.callTool({ name: 'qap_test', arguments: {
+        module: 'mcp-mod', targetPath: root, environment: 'local', case_ids: ['TC-001'],
+      }});
+      const data = JSON.parse((reply.content as Array<{ text: string }>)[0].text);
+      if (outcome === 'blocked') {
+        expect(data, JSON.stringify(data)).toMatchObject({ status: 'blocked',
+          code: type === 'click' ? 'mutation_scope_unavailable' : 'structural_case_required' });
+        expect(data.functional_verdict).toBe('blocked');
+        expect(requests).toBe(0);
+      } else {
+        expect(data, JSON.stringify(data)).toMatchObject({
+          status: 'completed', capture: 'suppressed', structural_result: outcome, functional_verdict: 'indeterminate',
+        });
+        expect(requests).toBeGreaterThan(0);
+      }
+      if (outcome === 'passed') {
+        for (const command of ['run', 'test']) {
+          await expect(promisify(execFile)(process.execPath, [
+            resolve('../cli/dist/entrypoint.js'), command, 'mcp-mod',
+          ], { cwd: root, env, windowsHide: true, timeout: 20000 })).rejects.toMatchObject({
+            code: 16, stdout: expect.stringContaining('"functional_verdict":"indeterminate"'),
+          });
+        }
+        const beforeBlocked = requests;
+        for (const args of [
+          ['flow', 'fixture'], ['flow', 'run', 'fixture'], ['flow', 'resume', 'fixture'],
+          ['discover', 'fixture', '--phase', 'navigate'],
+        ]) {
+          await expect(promisify(execFile)(process.execPath, [
+            resolve('../cli/dist/entrypoint.js'), ...args,
+          ], { cwd: root, env, windowsHide: true, timeout: 10000 })).rejects.toMatchObject({
+            code: 1, stderr: expect.stringContaining('operation_disabled'),
+          });
+        }
+        const missingSession = await client.callTool({ name: 'qap_test', arguments: {
+          targetPath: root, module: 'mcp-mod', profile: 'unprovisioned',
+        }});
+        expect(missingSession.isError).toBe(true);
+        expect(requests).toBe(beforeBlocked);
+      }
+      expect(data).not.toHaveProperty('execution_id');
+      expect(data).not.toHaveProperty('result');
+      expect(snapshotTree(join(root, '.qa', 'executions'))).toEqual([]);
+      expect(existsSync(join(root, '.qa', 'runtime', 'qap.sqlite'))).toBe(false);
+      expect([...files, ...readdirSync(tmp, { recursive: true }).map(String)].filter(
+        path => /(?:video-tmp|\.qap-provisional|screen.?shot|\.png$|\.webm$|\.zip$|\.har$|\.trace$)/i.test(path),
+      )).toEqual([]);
+    } finally {
+      await client.close();
+      watcher.close();
+      tmpWatcher.close();
+      localHttpServer!.off('request', count);
+    }
+  }, 45000);
+
+  it.each([
+    ['/failed', 'fail'], ['/technical', 'error'], ['/approved', 'pass'],
+  ])('R1 fixture %s has a distinct verdict %s and rejects a stale pin', async (path: string, verdict: string) => {
+    const url = localServerUrl + path;
+    const { root, host, projectId, confirmationDigest } = await setupAuthorizedMcpWorkspace([
+      { type: 'navigate', url }, { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'Approved Page' },
+    ]);
+    const run = async (digest: string) => {
+      const client = new Client({ name: 'fixture-control', version: '1' });
+      try {
+        await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')],
+          stderr: 'pipe', env: { ...process.env, QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: root,
+            QAP_MCP_SYNTHETIC_FIXTURE: JSON.stringify({ projectId, url, confirmationDigest: digest }),
+          } as Record<string, string> }));
+        const reply = await client.callTool({ name: 'qap_test', arguments: { targetPath: root, module: 'mcp-mod' } });
+        return JSON.parse((reply.content as Array<{ text: string }>)[0].text);
+      } finally { await client.close(); }
+    };
+    let hits = 0;
+    const count = () => { hits++; };
+    localHttpServer!.on('request', count);
+    try {
+      expect(await run('stale')).toMatchObject({ status: 'blocked', functional_verdict: 'blocked' });
+      expect(hits).toBe(0);
+      const result = await run(confirmationDigest);
+      expect(result, JSON.stringify(result)).toMatchObject({ functional_verdict: verdict });
+      expect(hits).toBe(1);
+      for (const command of ['test', 'run']) {
+        const invoke = promisify(execFile)(process.execPath, [resolve('../cli/dist/entrypoint.js'), command, 'mcp-mod'], {
+          cwd: root, timeout: 25000, windowsHide: true,
+          env: { ...process.env, QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: root,
+            QAP_MCP_SYNTHETIC_FIXTURE: JSON.stringify({ projectId, url, confirmationDigest }) },
+        });
+        const stdout = expect.stringContaining(`"functional_verdict":"${verdict}"`);
+        if (verdict === 'pass') await expect(invoke).resolves.toMatchObject({ stdout });
+        else await expect(invoke).rejects.toMatchObject({ stdout, code: verdict === 'fail' ? 10 : 12 });
+      }
+      if (verdict === 'error') expect(result).not.toHaveProperty('execution_id');
+      else {
+        expect(result.artifacts).toMatchObject({ trace_zip_path: null, video_path: null, screenshots: [] });
+        expect(result.timeline[1].observed).toBe(verdict === 'pass' ? 'Approved Page' : 'Denied Page');
+      }
+    } finally { localHttpServer!.off('request', count); }
+  }, 60000);
 
   it('C & E: recovers a crash after SQLite COMMIT without relaunching Chromium, preserves IDs, is idempotent, and isolates neighbor projects', async () => {
     const { root, otherRoot, host, appDir, workspaceDir, projectId } = await setupAuthorizedMcpWorkspace();
@@ -1225,8 +1377,12 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const [root, appDir, workspaceDir, url] = process.argv.slice(2);
       const service = new QapApplicationService({ hostRootDir: appDir, projectOperationDirectory: workspaceDir });
       const bootstrap = new WorkspaceBootstrap(workspaceDir, service);
+      const projectId = service.findActiveProjectByRoot(root).project_id;
+      const confirmationDigest = service.listServiceCases(projectId, 'mcp-mod')[0].confirmation_digest;
       const server = createMcpServer({
         projectRoots: [root],
+        fixtureVideo: true, // C/E also verifies the recovered video path.
+        syntheticFixture: { projectId, confirmationDigest, url: url + '/approved' },
         testAuthorizations: [{ projectRoot: root, allowedOrigins: [url] }],
         applicationService: service,
         workspaceBootstrap: bootstrap,
@@ -1302,7 +1458,9 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
         env: { ...runtimeGlobals.process.env, QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: root, NODE_ENV: 'test' } as Record<string, string>,
       }),
     );
-    const viewer = await startViewerServer({ storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
+    const accessToken = crypto.randomUUID();
+    const viewerAuth = { headers: { authorization: 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64') } };
+    const viewer = await startViewerServer({ accessToken, storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
     try {
       for (let i = 0; i < 3; i++) {
         const opened = await restarted.callTool({ name: 'qap_status', arguments: { targetPath: root } });
@@ -1329,7 +1487,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const reportDb = new QapDatabase(join(root, '.qa/runtime'));
       expect(reportDb.getRun(attemptId)?.runId).toBe(attemptId);
       reportDb.close();
-      expect((await runtimeGlobals.fetch(`${viewer.url}/api/runs/${attemptId}`)).status).toBe(200);
+      expect((await runtimeGlobals.fetch(`${viewer.url}/api/runs/${attemptId}`, viewerAuth)).status).toBe(200);
 
       const postService = new QapApplicationService({ hostRootDir: appDir, projectOperationDirectory: workspaceDir });
       const postAttempts = postService.listExecutionAttempts(projectId, 'mcp-mod');
@@ -1373,8 +1531,11 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const [root, appDir, workspaceDir, url] = process.argv.slice(2);
       const service = new QapApplicationService({ hostRootDir: appDir, projectOperationDirectory: workspaceDir });
       const bootstrap = new WorkspaceBootstrap(workspaceDir, service);
+      const projectId = service.findActiveProjectByRoot(root).project_id;
+      const confirmationDigest = service.listServiceCases(projectId, 'mcp-mod')[0].confirmation_digest;
       const server = createMcpServer({
         projectRoots: [root],
+        syntheticFixture: { projectId, confirmationDigest, url: url + '/approved' },
         testAuthorizations: [{ projectRoot: root, allowedOrigins: [url] }],
         applicationService: service,
         workspaceBootstrap: bootstrap,

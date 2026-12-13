@@ -7,8 +7,10 @@ import type { EnvironmentRecord } from '@qap/shared';
 
 const capture = vi.hoisted(() => vi.fn());
 vi.mock('../verified-handoff.js', () => ({ captureVerifiedPassword: capture }));
-vi.mock('@qap/auth', async original => ({ ...(await original<typeof import('@qap/auth')>()), readProfiles: () => [] }));
+vi.mock('@qap/auth', async original => ({ ...(await original<typeof import('@qap/auth')>()), readProfiles: () => [{ id: 'alice', username: 'alice', login_origin: fixtureOrigin,
+  env: 'qa', credential_source: 'keychain', login_route: '/login', verification_route: '/home' }] }));
 vi.mock('../application/safe-storage.js', () => ({ resolveContainedPath: () => 'profiles.json', atomicWritePrivateFile: vi.fn() }));
+const fixtureOrigin = 'https://example.test';
 import { authenticateScopedPassword } from '../scoped-password.js';
 
 describe('scoped password publication fence', () => {
@@ -26,7 +28,7 @@ describe('scoped password publication fence', () => {
       const otherSecret = join(dir, 'other-operation');
       writeFileSync(otherSecret, 'retained');
       const provider = {
-        set: async (ref: { account: string }, value: unknown) => { entered(); await barrier; writeFileSync(pathFor(ref), JSON.stringify(value)); },
+        get: async () => ({ password: 'test-password' }), set: async (ref: { account: string }, value: unknown) => { entered(); await barrier; writeFileSync(pathFor(ref), JSON.stringify(value)); },
         delete: async (ref: { account: string }) => { const path = pathFor(ref); if (existsSync(path)) unlinkSync(path); return true; },
       };
       const service = {
@@ -43,7 +45,7 @@ describe('scoped password publication fence', () => {
       } as unknown as QapApplicationService;
       capture.mockResolvedValue({ state: { cookies: [], origins: [] }, verificationPath: '/home' });
       const operation = authenticateScopedPassword(service, 'project-1', { name: 'qa', base_url: 'https://example.test', env_id: 'env-1', is_production: false } as EnvironmentRecord,
-        'root', { profile: 'alice', username: 'alice', password: 'test-password' }, new AbortController().signal, () => true);
+        dir, { profile: 'alice', method: 'auto' }, new AbortController().signal, () => true);
       await started;
       if (revoke) grant = 'G2';
       release();

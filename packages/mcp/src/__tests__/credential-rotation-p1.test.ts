@@ -1,3 +1,4 @@
+import { stageProfile } from './fixtures/host-profile.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,10 +16,11 @@ it('retries a failed rotation cleanup after reopening SQLite without deleting th
   const root = join(base, 'workspace'); mkdirSync(root);
   const host = join(base, 'host');
   const secrets = new Map<string, string>();
+  const staged: string[] = [];
   let failDelete = false;
   const provider: ICredentialProvider = {
     set: async (ref, value) => { secrets.set(ref.account, value.password!); },
-    get: async ref => secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
+    get: async ref => ref.auth_profile_id === 'alice' ? { password: staged.shift()! } : secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
     delete: async ref => { if (failDelete) throw Error('unavailable'); return secrets.delete(ref.account); },
     close: () => {},
   };
@@ -29,8 +31,12 @@ it('retries a failed rotation cleanup after reopening SQLite without deleting th
     const env = snapshot.environment!;
     service.authority.grant({ project_id: projectId, capability: 'access', scope: { root_path: root }, granted_by: 'test' });
     service.authority.grant({ project_id: projectId, capability: 'login', scope: { origin: 'https://example.test', profile_id: 'alice' }, granted_by: 'test' });
-    const login = (password: string) => authenticateScopedPassword(service, projectId, env, root,
-      { profile: 'alice', username: 'alice', password }, new AbortController().signal, () => true);
+    const login = (password: string) => {
+      stageProfile(root, 'alice', 'alice', env.base_url, '/home', env.name);
+      staged.push(password);
+      return authenticateScopedPassword(service, projectId, env, root,
+        { profile: 'alice', method: 'auto' }, new AbortController().signal, () => true);
+    };
     failDelete = true;
     expect((await login('first')).status).toBe('success');
     expect([...secrets.values()]).toEqual(['first']);

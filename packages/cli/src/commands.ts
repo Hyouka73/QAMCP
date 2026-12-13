@@ -182,7 +182,7 @@ export function registerCommands(program: Command): void {
   // 3d. Subcomando 'run' y grupo 'config'
   program
     .command('run [target]')
-    .description('Ejecuta las pruebas especificadas o la suite completa')
+    .description('Ejecuta el plan vigente de un modulo mediante QAP MCP')
     .option('-p, --profile <profile>', 'Perfil de autenticación a utilizar')
     .option('--headed', 'Ejecutar en modo con interfaz gráfica')
     .action(async (target?: string, options?: { profile?: string; headed?: boolean }) => {
@@ -191,7 +191,8 @@ export function registerCommands(program: Command): void {
 
   program
     .command('test [module]')
-    .description('Ejecuta pruebas filtrando por tags, caso individual o shard')
+    .description('Ejecuta el plan vigente mediante QAP MCP')
+    .option('-p, --profile <profile>', 'Perfil de autenticacion autorizado')
     .option('--tags <tags>', 'Lista de tags separados por coma (ej. smoke,regression)')
     .option('--case <caseId>', 'Ejecuta un unico caso por su id')
     .option('--shard <shard>', 'Particiona la ejecucion en formato "i/n" (ej. 1/3)')
@@ -206,8 +207,8 @@ export function registerCommands(program: Command): void {
 
   program 
     .command('discover [name]')
-    .description('Descubre un módulo por fases: interview, navigate, repo-map')
-    .option('--phase <phase>', 'Fase a ejecutar: interview | navigate | repo-map', 'interview')
+    .description('Documenta un módulo de qap_discover sin navegar')
+    .option('--phase <phase>', 'Fase a ejecutar: interview | repo-map', 'interview')
     .option('--amend', 'Corrige campos específicos de un módulo ya documentado, sin re-escaneo')
     .action(async (name: string | undefined, options: { phase?: string; amend?: boolean }) => {
       await handleDiscover(name, options);
@@ -265,7 +266,7 @@ export function registerCommands(program: Command): void {
 
   program
     .command('serve')
-    .description('Inicia el servidor web interactivo del Knowledge Graph en http://localhost:9280')
+    .description('Inicia el servidor web interactivo del Knowledge Graph en http://127.0.0.1:9280')
     .option('-p, --port <port>', 'Puerto en el que escuchará el servidor web (por defecto: 9280)', '9280')
     .action(async (options?: { port?: string | number }) => {
       await handleReport(undefined, { ...options, serve: true });
@@ -329,7 +330,7 @@ export function registerCommands(program: Command): void {
   const flowCmd = program
     .command('flow')
     .argument('<name>', 'Nombre del flujo a ejecutar (alias compatible de run)')
-    .description('Ejecuta y administra flujos multimódulo.')
+    .description('Inspecciona flujos multimódulo. La ejecución está deshabilitada.')
     .option('--env <env>', 'Entorno de ejecución')
     .option('--tags <tags>', 'Etiquetas separadas por coma')
     .option('--headed', 'Navegador visible')

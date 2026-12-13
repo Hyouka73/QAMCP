@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
+import { closeSync, createReadStream, fstatSync, readdirSync, lstatSync, realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { existsSync, createReadStream, statSync } from 'node:fs';
-import { join, normalize, extname, isAbsolute, relative, sep } from 'node:path';
+import { extname } from 'node:path';
 
 import type { IStorage } from '@qap/engine';
 import { validateDefinitions } from '@qap/knowledge';
@@ -8,12 +9,15 @@ import { validateDefinitions } from '@qap/knowledge';
 import { buildKnowledgeGraph } from '../graph/graph-builder.js';
 import { getTemplateHtml } from '../template/index.js';
 import { QapDatabase } from '../persistence/sqlite-client.js';
+import { allowLocalRead, localViewerAuthorization, LOOPBACK } from './local-http.js';
+import { assertViewerTree, openViewerFile, VIEWER_ID, viewerPath } from './viewer-files.js';
 
 export interface ViewerServerOptions {
   storage: IStorage;
   port?: number;
   host?: string;
   silent?: boolean;
+  accessToken?: string;
 }
 
 export interface ViewerServerInstance {
@@ -24,312 +28,197 @@ export interface ViewerServerInstance {
   close: () => Promise<void>;
 }
 
-const MIME_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
+const EXECUTIONS = ['.qa', 'executions'] as const;
+const RUNTIME = ['.qa', 'runtime'] as const;
+const REPORT_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  md: 'text/plain; charset=utf-8',
+  xml: 'application/xml',
+  json: 'application/json; charset=utf-8',
+};
+const MEDIA_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
 };
+const REPORT_POLICY = "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; " +
+  "style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'";
 
-function getMimeType(filePath: string): string {
-  const ext = extname(filePath).toLowerCase();
-  return MIME_TYPES[ext] || 'application/octet-stream';
+function json(res: ServerResponse, value: unknown, head: boolean): void {
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(head ? undefined : JSON.stringify(value));
 }
 
-/**
- * Crea e inicia el servidor HTTP nativo para el visor interactivo de QAP.
- */
-export function startViewerServer(options: ViewerServerOptions): Promise<ViewerServerInstance> {
-  const storage = options.storage;
+function byteRange(value: string, size: number): { start: number; end: number } | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!match || (!match[1] && !match[2]) || size === 0) return;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= size || start > end) return;
+  return { start, end };
+}
+
+function streamFile(req: IncomingMessage, res: ServerResponse, fd: number, type: string): void {
+  const size = fstatSync(fd).size;
+  const video = type.startsWith('video/');
+  const requestedRange = video ? req.headers.range : undefined;
+  const range = requestedRange ? byteRange(requestedRange, size) : undefined;
+  if (requestedRange && !range) {
+    closeSync(fd);
+    res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end();
+    return;
+  }
+  res.setHeader('Content-Type', type);
+  if (video) res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Length', range ? range.end - range.start + 1 : size);
+  if (range) res.setHeader('Content-Range', 'bytes ' + range.start + '-' + range.end + '/' + size);
+  res.writeHead(range ? 206 : 200);
+  if (req.method === 'HEAD') {
+    closeSync(fd);
+    res.end();
+    return;
+  }
+  const stream = createReadStream('', { fd, ...range });
+  stream.once('error', () => res.destroy());
+  res.once('close', () => stream.destroy());
+  stream.pipe(res);
+}
+
+function withRunDatabase<T>(root: string, read: (db: QapDatabase) => T): T | undefined {
+  if (!viewerPath(root, [...RUNTIME, 'qap.sqlite'])) return;
+  viewerPath(root, [...RUNTIME, 'qap.sqlite-wal']);
+  viewerPath(root, [...RUNTIME, 'qap.sqlite-shm']);
+  const db = new QapDatabase(viewerPath(root, RUNTIME)!, false, { readOnly: true });
+  try { return read(db); } finally { db.close(); }
+}
+
+function reportCatalog(root: string) {
+  const directory = viewerPath(root, EXECUTIONS);
+  const reports = new Map<string, { executionId: string; formats: string[]; generated_at: string }>();
+  if (!directory) return [];
+  for (const entry of readdirSync(directory)) {
+    const match = /^([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.report\.(html|md|xml|json)$/.exec(entry);
+    if (!match) continue;
+    try {
+      const path = viewerPath(root, [...EXECUTIONS, entry]);
+      if (!path) continue;
+      const info = lstatSync(path);
+      if (!info.isFile()) continue;
+      const [, executionId, format] = match;
+      const timestamp = info.mtime.toISOString();
+      const record = reports.get(executionId) ?? { executionId, formats: [], generated_at: timestamp };
+      record.formats.push(format);
+      if (record.generated_at < timestamp) record.generated_at = timestamp;
+      reports.set(executionId, record);
+    } catch { /* Never list an unsafe file. */ }
+  }
+  return [...reports.values()];
+}
+
+/** Read-only viewer bound to a single, explicit loopback address. */
+export async function startViewerServer(options: ViewerServerOptions): Promise<ViewerServerInstance> {
+  if (options.host && options.host !== 'localhost' && options.host !== LOOPBACK) {
+    throw new Error('El visor de QAP solo se admite en loopback.');
+  }
+  const authorize = localViewerAuthorization(options.accessToken);
+  const { storage } = options;
+  const projectRoot = realpathSync(storage.getProjectRoot());
   const preferredPort = options.port ?? 9280;
-  const host = options.host ?? 'localhost';
+  const host = LOOPBACK;
   const silent = options.silent ?? false;
+  const template = getTemplateHtml().replace(/\r\n?/g, '\n');
+  const scripts = Array.from(template.matchAll(/<script>([\s\S]*?)<\/script>/g),
+    match => "'sha256-" + createHash('sha256').update(match[1]).digest('base64') + "'");
+  const templatePolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
+    "connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; script-src " +
+    (scripts.join(' ') || "'none'");
 
   const requestListener = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    // Manejo de CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      res.end();
+    if (!allowLocalRead(req, res, req.socket.localPort ?? 0) || !authorize(req, res)) return;
+    const head = req.method === 'HEAD';
+    const pathname = req.url ?? '';
+    // Origin-form routes only. Catalog identifiers never require percent encoding.
+    if (!/^\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]*$/.test(pathname) ||
+        pathname.split('/').some(segment => segment === '.' || segment === '..')) {
+      res.writeHead(400).end();
       return;
     }
-
-    const rawUrl = req.url || '/';
-    const parsedUrl = new URL(rawUrl, `http://${host}:${preferredPort}`);
-    const pathname = decodeURIComponent(parsedUrl.pathname);
-    const method = req.method?.toUpperCase();
-
-    // 1. Ruta principal: Interfaz Web
-    // /graph-view es el alias canónico según QAP-v2.1-plan.md (S5-006).
-    if (
-      (pathname === '/' || pathname === '/index.html' || pathname === '/graph-view') &&
-      (method === 'GET' || method === 'HEAD')
-    ) {
-      const html = getTemplateHtml();
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache',
-      });
-      res.end(html);
+    if (pathname === '/' || pathname === '/index.html' || pathname === '/graph-view') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': templatePolicy });
+      res.end(head ? undefined : template);
       return;
     }
-
-    let projectRoot = process.cwd();
-    try {
-      projectRoot = storage.getProjectRoot();
-    } catch {
-      // Usar cwd
-    }
-    const runtimeDir = join(projectRoot, '.qa', 'runtime');
-    const definitionsDir = join(projectRoot, '.qa', 'definitions');
-
-    // 2. Ruta API: Definiciones canónicas estáticas de QAP v3.0
-    if (pathname === '/api/definitions' && method === 'GET') {
-      try {
-        const defs = validateDefinitions(definitionsDir);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, ...defs }));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: false, error: String(err) }));
-      }
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    if (pathname === '/api/definitions') {
+      const parts = ['.qa', 'definitions'];
+      assertViewerTree(projectRoot, parts);
+      const definitions = viewerPath(projectRoot, parts);
+      const defs = definitions ? validateDefinitions(definitions) :
+        { valid: false, modules: [], flows: [], capabilities: [], guardrails: [], errors: [] };
+      json(res, { success: true, ...defs, errors: defs.errors.map(() => 'Definición no válida') }, head);
       return;
     }
-
-    // 3. Rutas API: Telemetría dinámica y Persistencia (/api/runs)
-    if (pathname === '/api/runs' && method === 'GET') {
-      try {
-        const db = new QapDatabase(runtimeDir);
-        const runs = db.listRuns();
-        db.close();
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, count: runs.length, runs }));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: false, error: String(err) }));
-      }
+    if (pathname === '/api/graph') {
+      for (const dir of ['project', 'modules', 'flows', 'executions']) assertViewerTree(projectRoot, ['.qa', dir]);
+      json(res, await buildKnowledgeGraph(storage), head);
       return;
     }
-
-    const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
-    if (runMatch) {
-      const runId = decodeURIComponent(runMatch[1]);
-      const db = new QapDatabase(runtimeDir);
-
-      if (method === 'GET') {
-        const run = db.getRun(runId);
-        db.close();
-        if (!run) {
-          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ success: false, error: `Run no encontrado: ${runId}` }));
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, run }));
+    if (pathname === '/api/runs') {
+      const runs = withRunDatabase(projectRoot, db => db.listRuns()) ?? [];
+      json(res, { success: true, count: runs.length, runs }, head);
+      return;
+    }
+    const runId = pathname.startsWith('/api/runs/') ? pathname.slice('/api/runs/'.length) : '';
+    if (VIEWER_ID.test(runId)) {
+      assertViewerTree(projectRoot, [...RUNTIME, 'runs', runId]);
+      const run = withRunDatabase(projectRoot, db => db.getRun(runId));
+      if (run) {
+        json(res, { success: true, run }, head);
         return;
       }
-
-      if (method === 'DELETE') {
-        const deleted = db.deleteRun(runId);
-        db.close();
-        if (!deleted) {
-          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ success: false, error: `Run no encontrado: ${runId}` }));
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, deleted: true, runId }));
-        return;
-      }
-      db.close();
     }
-
-    // 4. Ruta API: Knowledge Graph Payload en JSON (Compatibilidad v2)
-    if (pathname === '/api/graph' && (method === 'GET' || method === 'HEAD')) {
-      try {
-        const payload = await buildKnowledgeGraph(storage);
-        const jsonContent = JSON.stringify(payload, null, 2);
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-cache',
-        });
-        res.end(jsonContent);
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'Error al generar grafo', details: errorMessage }));
-      }
+    if (pathname === '/api/reports') {
+      const reports = reportCatalog(projectRoot);
+      json(res, { success: true, count: reports.length, reports }, head);
       return;
     }
-
-    // 5. Ruta API: Reportes generados por qap_report
-    if (pathname === '/api/reports' && method === 'GET') {
-      try {
-        const execDir = join(projectRoot, '.qa', 'executions');
-        const reports: Array<{
-          executionId: string;
-          formats: string[];
-          generated_at: string;
-        }> = [];
-        
-        if (existsSync(execDir)) {
-          const { readdirSync } = await import('node:fs');
-          const files = readdirSync(execDir);
-          const reportFiles = files.filter(f => f.endsWith('.report.html') || f.endsWith('.report.md') || f.endsWith('.report.xml') || f.endsWith('.report.json'));
-          
-          // Agrupar por executionId
-          const grouped = new Map<string, string[]>();
-          for (const file of reportFiles) {
-            const match = file.match(/^(.+)\.report\.(html|md|xml|json)$/);
-            if (match) {
-              const execId = match[1];
-              const fmt = match[2];
-              if (!grouped.has(execId)) grouped.set(execId, []);
-              grouped.get(execId)!.push(fmt);
-            }
-          }
-          
-          for (const [execId, formats] of grouped) {
-            const firstFile = join(execDir, `${execId}.report.html`);
-            let generatedAt = new Date().toISOString();
-            try {
-              const { statSync } = await import('node:fs');
-              generatedAt = statSync(firstFile).mtime.toISOString();
-            } catch { /* usa default */ }
-            reports.push({ executionId: execId, formats, generated_at: generatedAt });
-          }
-        }
-        
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: true, count: reports.length, reports }));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: false, error: String(err) }));
-      }
-      return;
-    }
-
-    // Ruta para acceder a un reporte específico: /api/reports/:executionId/:format
-    const reportMatch = pathname.match(/^\/api\/reports\/([^/]+)\/(html|md|xml|json)$/);
-    if (reportMatch && method === 'GET') {
-      const execId = decodeURIComponent(reportMatch[1]);
-      const fmt = reportMatch[2];
-      const extMap: Record<string, string> = { html: 'html', md: 'md', xml: 'xml', json: 'json' };
-      const filePath = join(projectRoot, '.qa', 'executions', `${execId}.report.${extMap[fmt]}`);
-      
-      if (!existsSync(filePath)) {
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: false, error: `Reporte no encontrado: ${execId}.${fmt}` }));
+    const report = /^\/api\/reports\/([A-Za-z0-9][A-Za-z0-9_-]{0,127})\/(html|md|xml|json)$/.exec(pathname);
+    if (report) {
+      const [, id, format] = report;
+      const fd = openViewerFile(projectRoot, [...EXECUTIONS, id + '.report.' + format]);
+      if (fd !== undefined) {
+        if (format === 'html') res.setHeader('Content-Security-Policy', REPORT_POLICY);
+        if (format === 'xml') res.setHeader('Content-Disposition', 'attachment');
+        streamFile(req, res, fd, REPORT_TYPES[format]);
         return;
       }
-      
-      const mimeMap: Record<string, string> = {
-        html: 'text/html; charset=utf-8',
-        md: 'text/markdown; charset=utf-8',
-        xml: 'application/xml; charset=utf-8',
-        json: 'application/json; charset=utf-8',
-      };
-      res.writeHead(200, { 'Content-Type': mimeMap[fmt] });
-      createReadStream(filePath).pipe(res);
-      return;
     }
-
-    // 3. Ruta Estática: Evidencias y capturas de pantalla bajo /artifacts/
-    if (pathname.startsWith('/artifacts/')) {
-      const relativeArtifactPath = pathname.replace(/^\/artifacts\/?/, '');
-      
-      // Protección contra Path Traversal
-      const safePath = normalize(relativeArtifactPath).replace(/^(\.\.(\/|\\|$))+/, '');
-      if (!safePath || safePath.startsWith('..')) {
-        res.writeHead(403, { 'Content-Type': 'text/plain' });
-        res.end('Forbidden');
-        return;
-      }
-
-      let projectRoot: string;
-      try {
-        projectRoot = storage.getProjectRoot();
-      } catch {
-        projectRoot = process.cwd();
-      }
-
-      // Buscar en .qa/executions, .qa/cache/discover o .qa
-      const candidateRoots = [
-        join(projectRoot, '.qa', 'executions'),
-        join(projectRoot, '.qa', 'cache', 'discover'),
-        join(projectRoot, '.qa'),
-      ];
-
-      let targetFile: string | null = null;
-      for (const rootDir of candidateRoots) {
-        const candidate = isAbsolute(safePath) ? safePath : join(rootDir, safePath);
-        if (existsSync(candidate)) {
-          try {
-            const stat = statSync(candidate);
-            if (stat.isFile()) {
-              targetFile = candidate;
-              break;
-            }
-          } catch {
-            // Ignorar error de acceso
+    const artifact = /^\/artifacts\/([A-Za-z0-9][A-Za-z0-9_-]{0,127})\/artifacts\/([A-Za-z0-9][A-Za-z0-9._-]{0,159})$/.exec(pathname);
+    if (artifact) {
+      const [, id, filename] = artifact;
+      const type = MEDIA_TYPES[extname(filename)];
+      const runParts = [...RUNTIME, 'runs', id];
+      if (type) {
+        assertViewerTree(projectRoot, runParts);
+        const cataloged = withRunDatabase(projectRoot, db => db.getRunRow(id) && db.getRun(id));
+        const manifest = cataloged && cataloged.artifacts;
+        const path = [...runParts, 'artifacts', filename];
+        const declared = [manifest ? manifest.video?.filename : undefined,
+          ...(manifest ? manifest.screenshots.map(shot => shot.filename) : [])];
+        if (declared.some(value => value === filename || value === path.join('/'))) {
+          const fd = openViewerFile(projectRoot, path);
+          if (fd !== undefined) {
+            streamFile(req, res, fd, type);
+            return;
           }
         }
       }
-
-      if (targetFile) {
-        const parts = relative(join(projectRoot, '.qa'), targetFile).split(sep);
-        let visible = true;
-        if (parts[0] === 'runtime' && parts[1] === 'runs' && parts.length >= 4) {
-          // A run directory can exist before its SQLite transaction commits.
-          if (parts[2].startsWith('.qap-recovery-')) visible = false;
-          else {
-            try {
-              const runtime = join(projectRoot, '.qa', 'runtime');
-              const db = new QapDatabase(runtime, false, { readOnly: true });
-              try { visible = Boolean(db.getRunRow(parts[2])); } finally { db.close(); }
-            } catch { visible = false; }
-          }
-        } else if (parts[0] === 'reports' && parts[1] === 'screenshots' && parts[2]?.startsWith('qap-provisional-')) {
-          visible = existsSync(join(projectRoot, '.qa', 'reports', 'screenshots', parts[2], '.qap-committed'));
-        }
-        if (!visible) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
-          res.end('Artifact Not Found');
-          return;
-        }
-        const mime = getMimeType(targetFile);
-        res.writeHead(200, {
-          'Content-Type': mime,
-          'Cache-Control': 'public, max-age=3600',
-        });
-        if (req.method === 'HEAD') {
-          res.end();
-          return;
-        }
-        createReadStream(targetFile).pipe(res);
-        return;
-      }
-
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
-      res.end('Artifact Not Found');
-      return;
     }
-
-    // Cualquier otra ruta no contemplada
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('Not Found');
+    res.writeHead(404).end();
   };
 
   return new Promise((resolve, reject) => {
@@ -337,7 +226,10 @@ export function startViewerServer(options: ViewerServerOptions): Promise<ViewerS
     let hasRetried = false;
 
     const server = createServer((req, res) => {
-      void requestListener(req, res);
+      void requestListener(req, res).catch(() => {
+        if (res.headersSent) res.destroy();
+        else res.writeHead(403).end();
+      });
     });
 
     const tryListen = (portToTry: number): void => {

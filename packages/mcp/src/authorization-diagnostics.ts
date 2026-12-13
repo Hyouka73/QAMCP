@@ -2,15 +2,15 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, parse, resolve } from 'node:path';
+import { join, parse, resolve, sep } from 'node:path';
 
 let logPath: string | undefined;
 /** Local diagnostics only. A failed ACL setup never falls back to public stderr. */
 export function authorizationDiagnostic(event: string, details: Record<string, unknown> = {}): string {
   const id = randomUUID();
   try {
-    if (!logPath) {
-      const base = join(homedir(), '.qap', 'diagnostics');
+    const base = resolve(process.env.QAP_MCP_HOST_DATA_DIR ?? join(homedir(), '.qap'), 'diagnostics');
+    if (!logPath?.startsWith(base + sep)) {
       let part = parse(base).root;
       for (const segment of base.slice(part.length).split(/[\\/]/).filter(Boolean)) {
         part = join(part, segment);

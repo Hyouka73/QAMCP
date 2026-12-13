@@ -2,36 +2,15 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { URL } from 'node:url';
 
 import { QapDatabase } from '../persistence/sqlite-client.js';
-import { PruningEngine } from '../pruning/pruning-engine.js';
+import { allowLocalRead, localViewerAuthorization, LOOPBACK } from '../server/local-http.js';
+import { assertViewerTree, VIEWER_ID } from '../server/viewer-files.js';
+import { realpathSync } from 'node:fs';
 import type { RunFilterOptions } from '../types.js';
 
 export interface TelemetryServerOptions {
   runtimeDir: string;
   memoryOnly?: boolean;
-}
-
-/**
- * Lee el cuerpo (JSON) de una solicitud entrante.
- */
-async function parseJsonBody<T = unknown>(req: IncomingMessage): Promise<T | null> {
-  return new Promise((resolve) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => {
-      if (!body.trim()) {
-        resolve(null);
-        return;
-      }
-      try {
-        resolve(JSON.parse(body) as T);
-      } catch {
-        resolve(null);
-      }
-    });
-    req.on('error', () => resolve(null));
-  });
+  accessToken?: string;
 }
 
 function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
@@ -45,19 +24,19 @@ function sendJson(res: ServerResponse, statusCode: number, data: unknown): void 
 export class TelemetryServer {
   private server: http.Server;
   private db: QapDatabase;
-  private pruningEngine: PruningEngine;
   private runtimeDir: string;
+  private authorize: ReturnType<typeof localViewerAuthorization>;
 
   constructor(options: TelemetryServerOptions) {
+    this.authorize = localViewerAuthorization(options.accessToken);
     this.runtimeDir = options.runtimeDir;
     this.db = new QapDatabase(options.runtimeDir, options.memoryOnly ?? false);
-    this.pruningEngine = new PruningEngine(this.db, options.runtimeDir);
 
     this.server = http.createServer((req, res) => {
-      this.handleRequest(req, res).catch((err) => {
+      this.handleRequest(req, res).catch(() => {
         sendJson(res, 500, {
           success: false,
-          error: err instanceof Error ? err.message : 'Internal Server Error',
+          error: 'Telemetry unavailable',
         });
       });
     });
@@ -72,6 +51,7 @@ export class TelemetryServer {
   }
 
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!allowLocalRead(req, res, req.socket.localPort ?? 0) || !this.authorize(req, res)) return;
     const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
     const method = req.method?.toUpperCase();
@@ -98,20 +78,14 @@ export class TelemetryServer {
       return;
     }
 
-    // 2. POST /api/runs/prune (ejecución de recolección de basura)
-    if (pathname === '/api/runs/prune' && method === 'POST') {
-      const body = (await parseJsonBody<Record<string, unknown>>(req)) || {};
-      const result = this.pruningEngine.prune(body);
-      sendJson(res, 200, { success: true, result });
-      return;
-    }
-
     // 3. Rutas paramétricas sobre /api/runs/:runId
     const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
     if (runMatch) {
-      const runId = decodeURIComponent(runMatch[1]);
+      const runId = runMatch[1];
+      if (!VIEWER_ID.test(runId)) { res.writeHead(400).end(); return; }
 
       if (method === 'GET') {
+        assertViewerTree(realpathSync(this.runtimeDir), ['runs', runId]);
         const run = this.db.getRun(runId);
         if (!run) {
           sendJson(res, 404, { success: false, error: `Run no encontrado: ${runId}` });
@@ -121,31 +95,6 @@ export class TelemetryServer {
         return;
       }
 
-      if (method === 'DELETE') {
-        const deleted = this.db.deleteRun(runId);
-        if (!deleted) {
-          sendJson(res, 404, { success: false, error: `Run no encontrado: ${runId}` });
-          return;
-        }
-        sendJson(res, 200, { success: true, deleted: true, runId });
-        return;
-      }
-    }
-
-    // 4. PATCH /api/runs/:runId/pin
-    const pinMatch = pathname.match(/^\/api\/runs\/([^/]+)\/pin$/);
-    if (pinMatch && method === 'PATCH') {
-      const runId = decodeURIComponent(pinMatch[1]);
-      const body = await parseJsonBody<{ pinned?: boolean }>(req);
-      const pinned = body?.pinned ?? true;
-
-      const updated = this.db.pinRun(runId, pinned);
-      if (!updated) {
-        sendJson(res, 404, { success: false, error: `Run no encontrado: ${runId}` });
-        return;
-      }
-      sendJson(res, 200, { success: true, runId, pinned });
-      return;
     }
 
     // Ruta no encontrada
@@ -154,7 +103,7 @@ export class TelemetryServer {
 
   async listen(port = 0): Promise<number> {
     return new Promise((resolve) => {
-      this.server.listen(port, () => {
+      this.server.listen(port, LOOPBACK, () => {
         const address = this.server.address();
         const actualPort = typeof address === 'object' && address ? address.port : port;
         resolve(actualPort);

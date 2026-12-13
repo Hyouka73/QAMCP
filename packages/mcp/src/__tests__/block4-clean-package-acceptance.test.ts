@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -503,11 +504,12 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         stages.push({ stage: 'onboarding_and_doc', project_id: projAId, sha256: sha256Json(docIngest.data) });
 
         // 2. Protected login + expired session check (never downgrade to anonymous) + revalidation
+        await provisionSpa(env.service, wsA, 'operador-acme', 'qa.operator', 'StagingPass#2026');
         const authRes = await callJson(mcp.client, 'qap_auth_add', {
           targetPath: wsA,
           profile: 'operador-acme',
           username: 'qa.operator',
-          password: 'StagingPass#2026',
+          method: 'auto',
           role: 'operador',
           login_route: '/login',
         });

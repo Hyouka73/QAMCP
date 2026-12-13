@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -176,10 +177,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     });
     expect(ctxRes.isError, ctxRes.rawText).toBe(false);
 
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026', 'tenant-a');
     const authRes = await session1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-a',
       login_route: '/login',
@@ -519,10 +521,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
 
+    await provisionSpa(s1.appService, workspaceRoot, 'operador-a', 'qa.tenant_a', 'TenantAPass#2026', 'tenant-a');
     const authA = await s1.call('qap_auth_add', {
       profile: 'operador-a',
       username: 'qa.tenant_a',
-      password: 'TenantAPass#2026',
+      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-a',
       login_route: '/login',
@@ -541,10 +544,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     expect(autoDetectMismatch.data.status).toBe('blocked');
     expect(autoDetectMismatch.data.code).toBe('tenant_mismatch');
 
+    await provisionSpa(s1.appService, workspaceRoot, 'auditor-b', 'qa.tenant_b', 'TenantBPass#2026', 'tenant-b');
     const authB = await s1.call('qap_auth_add', {
       profile: 'auditor-b',
       username: 'qa.tenant_b',
-      password: 'TenantBPass#2026',
+      method: 'auto',
       role: 'auditor',
       tenant_id: 'tenant-b',
       login_route: '/login',
@@ -835,10 +839,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
 
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const authStaging = await s1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -1063,10 +1068,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
 
+    await provisionSpa(s1.appService, workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const authRes = await s1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });

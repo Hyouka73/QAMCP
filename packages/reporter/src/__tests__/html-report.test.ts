@@ -1,26 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import type { IStorage } from '@qap/engine';
 import type { ExecutionResult } from '@qap/shared';
 
 import { generateHtmlReport } from '../generators/html-report.js';
 
-class MockStorage implements Partial<IStorage> {
-  private files = new Map<string, Buffer>();
-
-  setBinaryFile(path: string, content: Buffer): void {
-    this.files.set(path, content);
-  }
-
-  async exists(path: string): Promise<boolean> {
-    return this.files.has(path);
-  }
-
-  async readBuffer(path: string): Promise<Buffer> {
-    const content = this.files.get(path);
-    if (!content) throw new Error(`Not found: ${path}`);
-    return content;
-  }
-}
+const storage = {} as IStorage;
 
 function buildResult(overrides: Partial<ExecutionResult> = {}): ExecutionResult {
   return {
@@ -50,8 +37,7 @@ function buildResult(overrides: Partial<ExecutionResult> = {}): ExecutionResult 
 
 describe('generateHtmlReport (S5-003)', () => {
   it('debe generar un HTML autocontenido con CSS y JS embebidos', async () => {
-    const storage = new MockStorage();
-    const html = await generateHtmlReport(buildResult(), { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(buildResult(), { storage });
 
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('<style>');
@@ -60,9 +46,13 @@ describe('generateHtmlReport (S5-003)', () => {
   });
 
   it('debe embeber una screenshot como data URI base64', async () => {
-    const storage = new MockStorage();
-    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-    storage.setBinaryFile('shot.png', pngBytes);
+    const root = mkdtempSync(join(tmpdir(), 'qap-op01-report-'));
+    const storage = { getProjectRoot: () => root };
+    const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+    const screenshot = '.qa/reports/screenshots/shot.png';
+    mkdirSync(join(root, '.qa/reports/screenshots'), { recursive: true });
+    writeFileSync(join(root, screenshot), pngBytes);
+    writeFileSync(join(root, 'private.png'), pngBytes);
 
     const result = buildResult({
       cases: [
@@ -70,19 +60,23 @@ describe('generateHtmlReport (S5-003)', () => {
           id: 'TC-001',
           title: 'Con screenshot',
           result: 'passed',
-          steps: [{ action: 'click', status: 'passed', screenshot: 'shot.png' }],
+          steps: [{ action: 'click', status: 'passed', screenshot }],
         },
       ],
     });
 
-    const html = await generateHtmlReport(result, { storage: storage as unknown as IStorage });
-    const expectedBase64 = pngBytes.toString('base64');
-
-    expect(html).toContain(`data:image/png;base64,${expectedBase64}`);
+    try {
+      const options = { storage: storage as IStorage };
+      const html = await generateHtmlReport(result, options);
+      expect(html).toContain('data:image/png;base64,' + pngBytes.toString('base64'));
+      result.cases[0].steps![0].screenshot = join(root, 'private.png');
+      expect(await generateHtmlReport(result, options)).not.toContain('data:image/png;base64,');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('no debe romper el reporte si una screenshot referenciada no existe', async () => {
-    const storage = new MockStorage();
     const result = buildResult({
       cases: [
         {
@@ -94,14 +88,13 @@ describe('generateHtmlReport (S5-003)', () => {
       ],
     });
 
-    const html = await generateHtmlReport(result, { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(result, { storage });
     expect(html).toContain('Sin screenshot real');
     expect(html).not.toContain('data:image/png;base64,undefined');
   });
 
   it('debe incluir botones de filtro por estado', async () => {
-    const storage = new MockStorage();
-    const html = await generateHtmlReport(buildResult(), { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(buildResult(), { storage });
 
     expect(html).toContain('data-filter="all"');
     expect(html).toContain('data-filter="passed"');
@@ -109,15 +102,13 @@ describe('generateHtmlReport (S5-003)', () => {
   });
 
   it('debe mostrar el resumen de totales', async () => {
-    const storage = new MockStorage();
-    const html = await generateHtmlReport(buildResult(), { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(buildResult(), { storage });
 
     expect(html).toContain('Total: <strong>1</strong>');
     expect(html).toContain('Pasaron: <strong>1</strong>');
   });
 
   it('debe renderizar el desglose explícito paso a paso', async () => {
-    const storage = new MockStorage();
     const result = buildResult({
       cases: [
         {
@@ -132,7 +123,7 @@ describe('generateHtmlReport (S5-003)', () => {
       ],
     });
 
-    const html = await generateHtmlReport(result, { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(result, { storage });
 
     expect(html).toContain('navigate');
     expect(html).toContain('https://app.com/login');
@@ -142,7 +133,6 @@ describe('generateHtmlReport (S5-003)', () => {
   });
 
   it('debe sanitizar correctamente las cadenas para evitar vulnerabilidades XSS', async () => {
-    const storage = new MockStorage();
     const result = buildResult({
       module: '<script>alert("xss-module")</script>',
       cases: [
@@ -162,7 +152,7 @@ describe('generateHtmlReport (S5-003)', () => {
       ],
     });
 
-    const html = await generateHtmlReport(result, { storage: storage as unknown as IStorage });
+    const html = await generateHtmlReport(result, { storage });
 
     // Confirmamos que el HTML escapa las etiquetas peligrosas
     expect(html).not.toContain('<script>alert("xss-module")</script>');

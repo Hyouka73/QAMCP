@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { AuthManager, isValidUsernameIdentifier, readProfiles, type StorageState } from '@qap/auth';
+import { AuthManager, TieredCredentialVault, isValidUsernameIdentifier, readProfiles, type StorageState } from '@qap/auth';
 import { isAuthPath, type AuthProfile, type EnvironmentRecord } from '@qap/shared';
 
 import type { QapApplicationService } from './application/application-service.js';
@@ -39,52 +39,44 @@ export async function authenticateScopedPassword(
   const scope = { origin, profile_id: id, ...(tenant.tenant_id ? { tenant_id: tenant.tenant_id } : {}) };
   const access = service.authority.check(projectId, 'access', { root_path: root });
   const login = service.authority.check(projectId, 'login', scope);
-  if (!access.allowed || (!login.allowed && ['revoked', 'expired'].includes(login.reason))) return blocked('login_permission_unavailable');
+  if (!access.allowed || !login.allowed) return blocked('login_permission_unavailable');
   const accessGrantId = access.grant?.grant_id;
   const authorized = () => {
     const current = service.authority.check(projectId, 'access', { root_path: root });
     const currentLogin = service.authority.check(projectId, 'login', scope);
     return authority() && current.allowed && !!accessGrantId && current.grant?.grant_id === accessGrantId &&
-      (login.allowed ? currentLogin.allowed && currentLogin.grant?.grant_id === login.grant?.grant_id :
-        !currentLogin.allowed && currentLogin.reason === login.reason);
+      currentLogin.allowed && currentLogin.grant?.grant_id === login.grant?.grant_id;
   };
 
-  const suppliedPassword = typeof args.password === 'string' ? args.password : undefined;
-  if (!suppliedPassword && previous?.login_mode === 'handoff') return blocked('handoff_required');
-  if (!suppliedPassword && (!previous || (previous.login_origin && previous.login_origin !== origin))) {
-    return blocked('credentials_not_saved');
-  }
-  const username = args.username ?? previous?.username;
-  if (!isValidUsernameIdentifier(username) || (!suppliedPassword && username !== previous?.username)) return blocked('invalid_auth_arguments');
-  const loginPath = scopedRoute(args.login_route ?? previous?.login_route ?? '/login', origin);
-  const requestedVerification = args.verification_route ?? previous?.verification_route;
+  if (previous?.login_mode === 'handoff') return blocked('handoff_required');
+  if (!previous || previous.login_origin !== origin) return blocked('credentials_not_saved');
+  const username = previous.username;
+  if (!isValidUsernameIdentifier(username) || (args.username !== undefined && args.username !== username)) return blocked('invalid_auth_arguments');
+  const loginPath = scopedRoute(previous.login_route ?? '/login', origin);
+  const requestedVerification = previous.verification_route;
   const verificationPath = scopedRoute(requestedVerification, origin);
   if (!loginPath || (requestedVerification !== undefined && (!verificationPath || verificationPath === loginPath ||
       isAuthPath(verificationPath)))) return blocked('login_outside_configured_qa_environment');
 
-  const condition = (args.post_login_condition ?? previous?.post_login_condition) as AuthProfile['post_login_condition'];
-  if (args.post_login_condition !== undefined && (condition?.type !== 'selector_present' ||
-      typeof condition.value !== 'string' || !condition.value.trim() || condition.value.length > 500)) return blocked('invalid_post_login_condition');
-  const selectors = (args.form_selectors ?? previous?.form_selectors) as AuthProfile['form_selectors'];
-  if (args.form_selectors !== undefined && (!selectors || Object.keys(selectors).length !== 3 ||
-      ![selectors.username, selectors.password, selectors.submit].every(value =>
-        typeof value === 'string' && value.trim() && value.length <= 500))) return blocked('invalid_auth_arguments');
-
-  // Include the origin and account in the reference even if the active environment's URL changes in place.
+  const condition = previous.post_login_condition;
+  const selectors = previous.form_selectors;
+  // The host provisions the password. Tool arguments select an existing profile.
   const account = createHash('sha256').update(JSON.stringify([origin, username])).digest('hex');
-  let password = suppliedPassword;
-  if (!password) {
-    try {
-      if (existing?.credential_ref_key === account || existing?.credential_ref_key?.startsWith(account + ':')) password = (await service.readProfileSecret(projectId, existing.profile_id))?.password;
-      if (!password && previous?.credential_source === 'keychain' && login.allowed &&
-          (!previous.login_origin || previous.login_origin === origin)) {
-        const manager = new AuthManager(root);
-        try { password = (await manager.getProfileCredentials(previous, true))?.password; }
-        finally { manager.close(); }
-      }
-    } catch { return blocked('keychain_unavailable'); }
-    if (!password) return blocked('credentials_not_saved');
-  }
+  let password: string | undefined;
+  try {
+    if (previous.credential_source === 'keychain') {
+      // The host owns the provider and its lifecycle, including isolated fixture vaults.
+      const vault = new TieredCredentialVault({ keychain: service.credentialProvider });
+      password = (await new AuthManager(root, { vault }).getProfileCredentials(previous, true))?.password;
+    }
+    // An explicitly provisioned host secret supersedes the last verified version.
+    // Never retry an unsuccessful login with an older password.
+    if (!password && previous.verified && (existing?.credential_ref_key === account ||
+        existing?.credential_ref_key?.startsWith(account + ':'))) {
+      password = (await service.readProfileSecret(projectId, existing.profile_id))?.password;
+    }
+  } catch { return blocked('keychain_unavailable'); }
+  if (!password) return blocked('credentials_not_saved');
 
   const profile: AuthProfile = {
     ...previous, id, env: environment.name, username, login_mode: 'auto', login_origin: origin,
@@ -169,8 +161,6 @@ export async function authenticateScopedPassword(
       perfil: id, secretSaved: false, downgraded_to_anonymous: false,
       });
     }
-    if (!login.allowed) service.authority.grant({ project_id: projectId, env_id: environment.env_id,
-      capability: 'login', scope, granted_by: 'host_bound_scope' });
     profile.verified = true;
   profile.verified_at = new Date().toISOString();
   profile.verified_route = captured.verificationPath;

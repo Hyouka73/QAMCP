@@ -2,8 +2,10 @@ import { it, expect, vi } from 'vitest';
 import { createServer } from 'node:http';
 import type { QapApplicationService } from '../application/application-service.js';
 import type { EnvironmentRecord } from '@qap/shared';
-vi.mock('@qap/auth', async original => ({ ...(await original<typeof import('@qap/auth')>()), readProfiles: () => [] }));
+vi.mock('@qap/auth', async original => ({ ...(await original<typeof import('@qap/auth')>()), readProfiles: () => [{ id: 'alice', username: 'alice', login_origin: fixtureOrigin,
+  env: 'qa', credential_source: 'keychain', login_route: '/login', verification_route: '/home' }] }));
 vi.mock('../application/safe-storage.js', () => ({ resolveContainedPath: () => 'profiles.json', atomicWritePrivateFile: vi.fn() }));
+let fixtureOrigin = '';
 import { authenticateScopedPassword } from '../scoped-password.js';
 
 it('authenticates a real local form with Chromium and stores the verified session', async () => {
@@ -25,6 +27,8 @@ it('authenticates a real local form with Chromium and stores the verified sessio
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+    fixtureOrigin = url;
+    const dir = process.cwd();
     let row: any;
     const secrets = new Map<string, unknown>();
     const save = vi.fn();
@@ -33,12 +37,12 @@ it('authenticates a real local form with Chromium and stores the verified sessio
       validateTenantScope: () => ({ ok: true }), authority: { check: () => ({ allowed: true, grant: { grant_id: 'grant-1' } }) },
       upsertProfile: (input: { credentialAccount: string, status: string }) => row = { profile_id: 'profile-1', credential_ref_key: input.credentialAccount, status: input.status },
       resumeProject: () => ({ project: { application_id: 'app-1' } }),
-      credentialProvider: { set: async (ref: { account: string }, value: unknown) => { secrets.set(ref.account, value); }, delete: async (ref: { account: string }) => secrets.delete(ref.account) },
+      credentialProvider: { get: async () => ({ password: 'test-password' }), set: async (ref: { account: string }, value: unknown) => { secrets.set(ref.account, value); }, delete: async (ref: { account: string }) => secrets.delete(ref.account) },
       stageReplacedCredential: vi.fn(), reconcileReplacedCredentials: vi.fn(),
       saveProfileSession: save,
     } as unknown as QapApplicationService;
     const result = await authenticateScopedPassword(service, 'project-1', { name: 'qa', base_url: url, env_id: 'env-1', is_production: false } as EnvironmentRecord,
-      'root', { profile: 'alice', username: 'alice', password: 'test-password' }, new AbortController().signal, () => true);
+      dir, { profile: 'alice', method: 'auto' }, new AbortController().signal, () => true);
     expect(result.login_result).toBeUndefined();
     expect(result.code).toBe('authentication_verified');
     expect(save).toHaveBeenCalledTimes(1);

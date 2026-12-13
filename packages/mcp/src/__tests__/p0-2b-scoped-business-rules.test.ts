@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -159,7 +160,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
   }
 
   async function setupMultiTenantProject(
-    client: Client,
+    appService: QapApplicationService, client: Client,
     workspaceRoot: string,
     origin: string,
   ) {
@@ -188,26 +189,28 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     });
     expect(ctxRes.isError, JSON.stringify(ctxRes.data)).toBe(false);
 
+    await provisionSpa(appService, workspaceRoot, 'op-a', 'qa.tenant_a', 'TenantAPass#2026', 'tenant-a');
     const authA = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
-      environment: 'staging',
+      env: 'staging',
       tenant_id: 'tenant-a',
       profile: 'op-a',
       role: 'operador',
       username: 'qa.tenant_a',
-      password: 'TenantAPass#2026',
+      method: 'auto',
       login_route: '/login',
     });
     expect(authA.isError, JSON.stringify(authA.data)).toBe(false);
 
+    await provisionSpa(appService, workspaceRoot, 'aud-b', 'qa.tenant_b', 'TenantBPass#2026', 'tenant-b');
     const authB = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
-      environment: 'staging',
+      env: 'staging',
       tenant_id: 'tenant-b',
       profile: 'aud-b',
       role: 'auditor',
       username: 'qa.tenant_b',
-      password: 'TenantBPass#2026',
+      method: 'auto',
       login_route: '/login',
     });
     expect(authB.isError, JSON.stringify(authB.data)).toBe(false);
@@ -229,7 +232,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const stack = await openStack();
     disposables.push(() => stack.close());
 
-    await setupMultiTenantProject(stack.client, workspaceRoot, staging.origin);
+    await setupMultiTenantProject(stack.appService, stack.client, workspaceRoot, staging.origin);
 
     // 1. Versioned scoped doc for tenant-a / operador
     const docTenantA = [
@@ -399,7 +402,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const stack = await openStack();
     disposables.push(() => stack.close());
 
-    await setupMultiTenantProject(stack.client, workspaceRoot, staging.origin);
+    await setupMultiTenantProject(stack.appService, stack.client, workspaceRoot, staging.origin);
     const project = stack.appService.findActiveProjectByRoot(workspaceRoot)!;
 
     // Contradiction of equal authority: two accredited ingested docs on same scope & rule_key
@@ -576,7 +579,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
 
     // Session 1: ingest v1 and run Discovery rev1
     const stack1 = await openStack();
-    await setupMultiTenantProject(stack1.client, workspaceRoot, staging.origin);
+    await setupMultiTenantProject(stack1.appService, stack1.client, workspaceRoot, staging.origin);
     expect((await ingestWorkspaceDoc(
       stack1.client,
       workspaceRoot,

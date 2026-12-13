@@ -114,6 +114,7 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   allowedOrigins?: string[];
   /** Trusted MCP host options for a single-origin, read-only execution. */
   interactiveReadOnly?: boolean;
+  structuralNavigationUrls?: readonly string[];
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
@@ -303,6 +304,10 @@ export class PlaywrightRunner implements IRunner {
         const testCase = await loadCase(moduleName, caseId);
         if (testCase) loadedCasesMap.set(caseId, testCase);
       }
+      if (options.interactiveReadOnly && [...loadedCasesMap.values()].some(testCase =>
+        testCase.steps.some(step => step.type !== 'navigate' && step.type !== 'assert'))) {
+        throw new Error('El modo de observacion estructural solo admite navegacion y aserciones.');
+      }
       if (initialCaseIds.every((id) => {
         const testCase = loadedCasesMap.get(id);
         return testCase && caseExecutionBlockReason(testCase);
@@ -366,7 +371,7 @@ export class PlaywrightRunner implements IRunner {
       } catch (launchErr: unknown) {
         isInfrastructureError = true;
         infrastructureErrorMessage = launchErr instanceof Error ? launchErr.message : String(launchErr);
-        console.error('[PlaywrightRunner] Error de infraestructura al iniciar el navegador Chromium:', launchErr);
+        if (!options.interactiveReadOnly) console.error('[PlaywrightRunner] Error de infraestructura al iniciar el navegador Chromium:', launchErr);
       }
 
       checkCancellation();
@@ -435,7 +440,9 @@ export class PlaywrightRunner implements IRunner {
       let timelineRelativePath: string | null = null;
 
       let rawVideoDirAbs: string | null = null;
-      if (shouldRecordPhysicalArtifacts && options.recordVideo !== false) {
+      const fixtureVideo = Boolean(provisional && options.interactiveReadOnly &&
+        options.structuralNavigationUrls && options.recordVideo === true);
+      if ((shouldRecordPhysicalArtifacts || fixtureVideo) && options.recordVideo !== false) {
         if (options.artifactFaultInjection?.failVideo) {
           artifactErrors.push({
             artifact: 'video',
@@ -456,6 +463,7 @@ export class PlaywrightRunner implements IRunner {
 
       const newContextOpts: BrowserContextOptions = {
         ...(storageState ? { storageState } : {}),
+        ...(options.structuralNavigationUrls ? { javaScriptEnabled: false } : {}),
         ...(options.extraHTTPHeaders ? { extraHTTPHeaders: options.extraHTTPHeaders } : {}),
         ...((options.interactiveReadOnly || options.readOnlyOrigin) ? { serviceWorkers: 'block', acceptDownloads: false } : {}),
         ...(rawVideoDirAbs ? { recordVideo: { dir: rawVideoDirAbs, size: { width: 1280, height: 720 } } } : {}),
@@ -548,7 +556,8 @@ export class PlaywrightRunner implements IRunner {
       if (options.interactiveReadOnly) {
         const [origin] = options.allowedOrigins ?? [];
         if (!origin || options.allowedOrigins?.length !== 1) throw new Error('Falta el origen autorizado.');
-        await restrictChromiumPage(page, origin, true);
+        await restrictChromiumPage(page, origin, true,
+          options.structuralNavigationUrls ? new Set(options.structuralNavigationUrls) : undefined);
         if (options.verifiedSession) {
           const { verificationUrl, selector } = options.verifiedSession;
           if (new URL(verificationUrl).origin !== origin) throw new Error('Origen de sesión incompatible.');
@@ -692,6 +701,9 @@ export class PlaywrightRunner implements IRunner {
             activeStepStartedAt = new Date().toISOString();
             activeStepStartMs = Date.now();
 
+            if (options.interactiveReadOnly && step.type !== 'navigate' && step.type !== 'assert') {
+              throw new Error('Paso fuera de la politica de observacion.');
+            }
             const stepRes = await this.executeStep(page, step, screenshotsDir, contextVariables, {
               caseId,
               stepIndex: sIdx,
@@ -702,6 +714,7 @@ export class PlaywrightRunner implements IRunner {
               failScreenshot: Boolean(options.artifactFaultInjection?.failScreenshot),
               collectedSecrets,
               context_data: options.context_data,
+              requireSuccessfulNavigation: Boolean(options.structuralNavigationUrls),
             });
 
             if (shouldRecordPhysicalArtifacts && (step.type === 'navigate' || step.type === 'fill')) {
@@ -801,7 +814,10 @@ export class PlaywrightRunner implements IRunner {
           const failedObserved =
             errWithObs?.observed !== undefined && errWithObs?.observed !== null
               ? sanitizeEvidenceText(errWithObs.observed, collectedSecrets)
-              : errorMessage;
+              : options.interactiveReadOnly ? null : errorMessage;
+          if (options.interactiveReadOnly && (activeStepType === 'navigate' || failedObserved === null)) {
+            unexpectedlyInterrupted = true;
+          }
 
           let failureFocusedScreenshot = false;
           let failureArtifactError: string | null = null;
@@ -936,11 +952,11 @@ export class PlaywrightRunner implements IRunner {
       }
 
       // 4. Finalizar artefactos físicos de evidencia (trace.zip, WebM, timeline.json) ANTES de retornar/publicar
-      if (shouldRecordPhysicalArtifacts) {
-        await maskSensitiveDomBeforeCapture(page);
+      if (shouldRecordPhysicalArtifacts || (provisional && options.interactiveReadOnly)) {
+        if (shouldRecordPhysicalArtifacts) await maskSensitiveDomBeforeCapture(page);
 
         const pageVideo =
-          !options.interactiveReadOnly &&
+          (!options.interactiveReadOnly || fixtureVideo) &&
           typeof (page as unknown as { video?: () => { path?: () => Promise<string>; saveAs?: (p: string) => Promise<void> } | null }).video === 'function'
             ? (page as unknown as { video: () => { path?: () => Promise<string>; saveAs?: (p: string) => Promise<void> } | null }).video()
             : null;
@@ -1260,6 +1276,7 @@ export class PlaywrightRunner implements IRunner {
       confinedScreenshots?: boolean;
       shouldRecordPhysicalArtifacts?: boolean;
       captureFocusedOnAssert?: boolean;
+      requireSuccessfulNavigation?: boolean;
       failScreenshot?: boolean;
       collectedSecrets?: readonly string[];
       context_data?: Record<string, unknown>;
@@ -1285,7 +1302,7 @@ export class PlaywrightRunner implements IRunner {
 
     switch (step.type) {
       case 'navigate':
-        await executeNavigate(page, step);
+        await executeNavigate(page, step, captureContext?.requireSuccessfulNavigation);
         break;
       case 'click':
         await executeClick(page, step);

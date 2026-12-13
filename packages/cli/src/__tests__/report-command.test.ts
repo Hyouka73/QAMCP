@@ -47,8 +47,8 @@ describe('CLI report & serve commands (S5-006)', () => {
     const mockStartServer = vi.spyOn(reporterModule, 'startViewerServer').mockResolvedValue({
       server: {} as never,
       port: 9280,
-      host: 'localhost',
-      url: 'http://localhost:9280',
+      host: '127.0.0.1',
+      url: 'http://127.0.0.1:9280',
       close: mockClose,
     });
 
@@ -60,7 +60,7 @@ describe('CLI report & serve commands (S5-006)', () => {
     expect(mockStartServer).toHaveBeenCalledWith(
       expect.objectContaining({
         port: 9280,
-        host: 'localhost',
+        host: '127.0.0.1',
       })
     );
 

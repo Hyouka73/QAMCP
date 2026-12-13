@@ -6,7 +6,7 @@ export default defineConfig({
   entry: ['src/entrypoint.ts'],
   format: ['esm'],
   platform: 'node',
-  target: 'node18',
+  target: 'node22',
   clean: false,
   minify: false,
   external: ['playwright-core', 'chromium-bidi', 'keytar'],

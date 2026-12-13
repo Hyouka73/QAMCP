@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, parse, resolve } from 'node:path';
+import { join, parse, resolve, sep } from 'node:path';
 
 export interface TechnicalDiagnosticEntry {
   event: string;
@@ -37,8 +37,8 @@ export function logTechnicalDiagnostic(details: TechnicalDiagnosticEntry, projec
     }) + '\n';
 
     // 1. ~/.qap/diagnostics/technical_errors.log
-    if (!techLogPath) {
-      const base = join(homedir(), '.qap', 'diagnostics');
+    const base = resolve(process.env.QAP_MCP_HOST_DATA_DIR ?? join(homedir(), '.qap'), 'diagnostics');
+    if (!techLogPath?.startsWith(base + sep)) {
       let part = parse(base).root;
       for (const segment of base.slice(part.length).split(/[\\/]/).filter(Boolean)) {
         part = join(part, segment);

@@ -14,7 +14,7 @@ import { handleFlowCommand } from '../commands/flow.js';
 import { createProgram } from '../program.js';
 
 describe('S82-004: CLI Flow Subcommands y Reanudación desde Checkpoint', () => {
-  const testDir = path.join(process.cwd(), '.qa_test_cli_flow');
+  const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-flow-'));
   const statesDir = path.join(testDir, '.qa', 'cache', 'flow_states');
   const definitionsDir = path.join(testDir, '.qa', 'definitions', 'flows');
 
@@ -127,6 +127,8 @@ describe('S82-004: CLI Flow Subcommands y Reanudación desde Checkpoint', () => 
     await handleFlowCommand('debug', 'checkout-e2e', { projectRoot: testDir });
     const debugOut = logs.join('\n');
     expect(debugOut).toContain('TOKEN');
+    expect(debugOut).toContain('auth');
+    expect(debugOut).not.toContain('tok_123');
     expect(debugOut).toContain('Respaldo de sesiones: existe');
 
     // Verificar detección de flujo corrupto
@@ -136,7 +138,16 @@ describe('S82-004: CLI Flow Subcommands y Reanudación desde Checkpoint', () => 
     expect(process.exitCode).toBe(1);
   });
 
-  it('enruta qap flow <nombre> como alias compatible de run y conserva subcomandos y opciones', async () => {
+  it('OP-01.B rechaza run y resume antes del orquestador', async () => {
+    const execute = vi.spyOn(FlowOrchestrator.prototype, 'executeFlow');
+    for (const action of ['run', 'resume'] as const) {
+      await expect(handleFlowCommand(action, 'fixture')).rejects.toThrow('operation_disabled');
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  // OP-01.B pending until flow dispatch is server-authorized.
+  it.skip('enruta qap flow <nombre> como alias compatible de run y conserva subcomandos y opciones', async () => {
     const routeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-cli-flow-route-'));
     const flowsDir = path.join(routeDir, '.qa', 'flows');
     fs.mkdirSync(flowsDir, { recursive: true });
@@ -239,7 +250,8 @@ describe('S82-004: CLI Flow Subcommands y Reanudación desde Checkpoint', () => 
     ).rejects.toBeInstanceOf(CommanderError);
   });
 
-  it('aceptación end-to-end: coherencia CLI/HTML/JSON/SQLite/run.json en resume doble, blocked_missing_oracle, passed, mixto, 0 casos y reindex()', async () => {
+  // OP-01.B pending, including consistency across renderers.
+  it.skip('aceptación end-to-end: coherencia CLI/HTML/JSON/SQLite/run.json en resume doble, blocked_missing_oracle, passed, mixto, 0 casos y reindex()', async () => {
     const e2eDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-flow-e2e-coherence-'));
     const runtimeDir = path.join(e2eDir, '.qa', 'runtime');
     const storage = new FileSystemStorage({ rootDir: e2eDir });

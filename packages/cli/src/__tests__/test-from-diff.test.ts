@@ -1,12 +1,18 @@
 import { execSync } from 'node:child_process';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
 
-import { handleTest } from '../commands/test.js';
+import { executionExitCode, handleTest } from '../commands/test.js';
+
+const mcp = vi.hoisted(() => ({ call: vi.fn(), connect: vi.fn() }));
+vi.mock('@qap/mcp', () => ({
+  callLocalQapTool: mcp.call,
+  withLocalQapClient: mcp.connect,
+}));
 
 /**
  * Crea un repo Git real y aislado con dos módulos QAP registrados
@@ -63,10 +69,14 @@ describe('qap test --from-diff (S75-002)', () => {
     rootDir = setupRepoWithTwoModules();
     originalCwd = process.cwd();
     process.chdir(rootDir);
+    process.exitCode = undefined;
+    mcp.call.mockReset().mockResolvedValue({ payload: { status: 'completed', code: 'structural_observation', structural_result: 'passed', functional_verdict: 'indeterminate' } });
+    mcp.connect.mockReset().mockImplementation((run: (client: string) => Promise<void>) => run('local-mcp'));
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
   afterEach(() => {
+    process.exitCode = undefined;
     process.chdir(originalCwd);
     rmSync(rootDir, { recursive: true, force: true });
     logSpy.mockRestore();
@@ -76,20 +86,22 @@ describe('qap test --from-diff (S75-002)', () => {
   it('acota la ejecución solo al módulo afectado por el cambio de Git', async () => {
     await handleTest(undefined, { fromDiff: true });
 
-        const logs: string[] = logSpy.mock.calls.map((call: unknown[]) => String(call[0]));
-    const scopingLog = logs.find((line: string) => line.includes('--from-diff'));
-
-    expect(scopingLog).toContain('checkout');
-    expect(scopingLog).not.toContain('auth');
+    expect(mcp.call).toHaveBeenCalledTimes(1);
+    expect(mcp.call).toHaveBeenCalledWith('local-mcp', 'qap_test', {
+      targetPath: realpathSync(rootDir), module: 'checkout',
+    });
+    expect(process.exitCode).toBe(16);
   });
 
-  it('termina limpio con exit code 0 si ningún módulo fue afectado', async () => {
+  it('informa que no hubo ejecución si ningún módulo fue afectado', async () => {
     // Revertimos el cambio sin commitear: ya no hay nada afectado.
     execSync('git checkout -- .', { cwd: rootDir });
 
     await handleTest(undefined, { fromDiff: true });
 
-    expect(process.exitCode).toBe(0);
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('empty_selection'));
+    expect(process.exitCode).toBe(17);
+    expect(mcp.connect).not.toHaveBeenCalled();
   });
 
   it('con un módulo explícito, solo corre si está entre los afectados (intersección)', async () => {
@@ -103,5 +115,20 @@ describe('qap test --from-diff (S75-002)', () => {
     );
 
     expect(noAffectedLog).toBeDefined();
+    expect(process.exitCode).toBe(17);
   });
+  it('propaga un fallo real de Git sin invocar MCP', async () => {
+    writeFileSync(join(rootDir, '.git', 'index'), 'synthetic invalid index');
+    await expect(handleTest(undefined, { fromDiff: true })).rejects.toThrow('Git no pudo completar diff');
+    expect(mcp.connect).not.toHaveBeenCalled();
+  });
+});
+it('AR-52 conserva vetos, errores y selección vacía', () => {
+  expect(executionExitCode([10, 14])).toBe(11);
+  expect(executionExitCode([10, 12])).toBe(11);
+  expect(executionExitCode([18, 10])).toBe(18);
+  expect(executionExitCode([12, 14])).toBe(12);
+  expect(executionExitCode([0, 16])).toBe(15);
+  expect(executionExitCode([0, 0])).toBe(0);
+  expect(executionExitCode([])).toBe(17);
 });

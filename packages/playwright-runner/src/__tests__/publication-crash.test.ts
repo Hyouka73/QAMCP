@@ -12,7 +12,9 @@ it('survives a physically killed publisher and recovers without exposing or dele
   const runnerUrl = pathToFileURL(path.resolve('dist/index.js')).href;
   const reporterUrl = pathToFileURL(path.resolve('../reporter/dist/index.js')).href;
   const { QapDatabase, startViewerServer } = await import(reporterUrl);
-  const viewer = await startViewerServer({ storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
+  const accessToken = crypto.randomUUID();
+  const viewerAuth = { headers: { authorization: 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64') } };
+  const viewer = await startViewerServer({ accessToken, storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
   const runner = new PlaywrightRunner({ projectRoot: root });
   const plan = { modules: ['demo'], cases: ['TC-1'], environment: 'local' };
   const tc = { _version: '1', id: 'TC-1', name: 'Evidence', steps: [
@@ -57,11 +59,16 @@ it('survives a physically killed publisher and recovers without exposing or dele
     expect(fs.existsSync(path.join(runDir, '.qap-publication-pending'))).toBe(true);
     expect(() => publishProvisionalExecution(pending!)).toThrow();
     expect(fs.existsSync(path.join(runDir, 'run.json'))).toBe(true);
-    const runUrl = `${viewer.url}/artifacts/runtime/runs/interrupted/run.json`;
+    const runUrl = `${viewer.url}/api/runs/interrupted`;
+    const shot = pending.result.artifacts!.screenshots![0];
+    const originalShot = fs.readFileSync(path.join(pending.provisionalRoot, shot));
     const screenshotUrl = `${viewer.url}/artifacts/${pending.result.artifacts!.screenshots![0].replace(/^\.qa\//, '')}`;
-    expect((await fetch(runUrl)).status).toBe(404);
-    expect((await fetch(screenshotUrl)).status).toBe(404);
-    expect((await fetch(`${viewer.url}/artifacts/runtime/runs/already-committed/run.json`)).status).toBe(200);
+    expect((await fetch(runUrl, viewerAuth)).status).toBe(404);
+    expect((await fetch(screenshotUrl, viewerAuth)).status).toBe(404);
+    expect((await fetch(`${viewer.url}/api/runs/already-committed`)).status).toBe(401);
+    const committed = await fetch(`${viewer.url}/api/runs/already-committed`, viewerAuth);
+    expect(committed.status).toBe(200);
+    expect(await committed.json()).toMatchObject({ success: true, run: { runId: 'already-committed' } });
     const dbPath = path.join(root, '.qa/runtime/qap.sqlite');
     const db = new DatabaseSync(dbPath, { readOnly: true });
     expect(db.prepare('SELECT run_id FROM runs ORDER BY run_id').all()).toEqual([{ run_id: 'already-committed' }]); db.close();
@@ -98,8 +105,12 @@ it('survives a physically killed publisher and recovers without exposing or dele
     after.close();
     // Retrying the same prepared operation after cleanup publishes exactly one run.
     expect(publishProvisionalExecution(pending).result).toBe('passed');
-    expect((await fetch(runUrl)).status).toBe(200);
-    expect((await fetch(screenshotUrl)).status).toBe(200);
+    const retried = await fetch(runUrl, viewerAuth);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toMatchObject({ success: true, run: { runId: 'interrupted' } });
+    // The legacy .qa/reports path is private. Verify exact recovery independently of HTTP.
+    expect(fs.readFileSync(path.join(root, shot))).toEqual(originalShot);
+    expect((await fetch(screenshotUrl, viewerAuth)).status).toBe(404);
     const finalDb = new QapDatabase(path.join(root, '.qa/runtime'));
     expect(finalDb.listRuns().map((r: any) => r.run_id).sort()).toEqual(['already-committed', 'interrupted']);
     finalDb.close();

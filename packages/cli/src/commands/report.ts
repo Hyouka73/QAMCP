@@ -67,7 +67,7 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
     const serverInstance = await startViewerServer({
       storage,
       port: targetPort,
-      host: 'localhost',
+      host: '127.0.0.1',
     });
 
     // Mantener el proceso vivo hasta recibir señal de interrupción (Ctrl+C)

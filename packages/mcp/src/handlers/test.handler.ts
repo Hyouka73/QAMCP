@@ -35,13 +35,21 @@ import {
   definition,
   isObject,
   projectRoot,
-  result,
+  result as toolResult,
   validateBase,
   type StateDependencies,
 } from './state-services.js';
 import { verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
-import { hasPhysicalVerdictEvidence, isInternallyConsistentExecution } from './execution-evidence.js';
+import { evaluateFixtureEffect, hasPhysicalVerdictEvidence, isInternallyConsistentExecution } from './execution-evidence.js';
 
+function result(value: unknown, isError = false): CallToolResult {
+  if (isObject(value) && !value.functional_verdict && (value.status === 'blocked' || value.status === 'error')) {
+    return toolResult({ ...value, functional_verdict: value.status }, isError);
+  }
+  return toolResult(value, isError);
+}
+
+const STRUCTURAL_ASSERTIONS = new Set(['visible', 'not_visible', 'exists', 'not_exists']);
 const READ_ONLY_STEPS = new Set(['navigate', 'waitFor', 'assert', 'screenshot', 'capture']);
 const EXECUTE_RECOVERY = {
   tipo: 'decision',
@@ -62,8 +70,18 @@ export interface TestNavigationAuthorization {
   readonly authorizedProfiles?: readonly string[];
 }
 
+// Only the trusted host can pin a previously approved, non-persistent fixture assertion.
+export interface SyntheticFixture {
+  projectId: string;
+  confirmationDigest: string;
+  url: string;
+}
+
 export interface TestHandlerOptions {
+  readonly syntheticFixture?: SyntheticFixture;
+  readonly fixtureVideo?: boolean;
   readonly requireCanonicalExecution?: boolean;
+  readonly restrictPublicExecution?: boolean;
   readonly testAuthorizations?: readonly TestNavigationAuthorization[];
   readonly testAuthorizer?: ITestAuthorizer;
   readonly hostTestRegistryPath?: string;
@@ -373,7 +391,7 @@ export class TestHandler implements IMcpToolHandler {
       const requested = new Set(args.case_ids.map(canonicalizeCaseId));
       if (appService.listServiceCases(appProject.project_id, moduleName).some(tc =>
         requested.has(canonicalizeCaseId(tc.case_id)) && tc.oracle_status === 'missing_oracle')) {
-        return result({ status: 'blocked', code: 'executable_oracle_required', module: moduleName,
+        return result({ status: 'blocked', code: 'executable_oracle_required', functional_verdict: 'indeterminate', module: moduleName,
           desbloquear_con: 'qap_plan', siguiente_accion: { ...ORACLE_RECOVERY, module: moduleName } }, true);
       }
     }
@@ -480,9 +498,10 @@ export class TestHandler implements IMcpToolHandler {
     }
 
     let approval;
-    try { approval = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies); }
+    try { approval = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies,
+      { structuralOnly: this.options.restrictPublicExecution }); }
     catch { return result({ status: 'blocked', code: 'case_approval_unavailable', desbloquear_con: 'qap_plan' }, true); }
-    if (!approval.allowed) return result({ status: 'blocked', ...approval, desbloquear_con: 'qap_plan',
+    if (!approval.allowed) return result({ status: 'blocked', ...approval, ...(approval.code === 'executable_oracle_required' ? { functional_verdict: 'indeterminate' } : {}), desbloquear_con: 'qap_plan',
       siguiente_accion: { ...ORACLE_RECOVERY, module: moduleName } }, true);
 
     if (appProject && [...snapshotMap.values()].some(tc => tc.steps.some(step => !READ_ONLY_STEPS.has(step.type)))) {
@@ -843,6 +862,80 @@ export class TestHandler implements IMcpToolHandler {
         return Promise.resolve(structuredClone(tc));
       });
 
+    let fixture: { url: string; selector: string; expected: string; caseId: string } | undefined;
+    if (this.options.restrictPublicExecution) {
+      if (!envOrigin || !appProject || !appService || !bound || !admitted) {
+        return result({ status: 'blocked', code: 'execution_authorization_required' }, true);
+      }
+      if (args.headed || args.profile || lifecycle.session?.auth?.required ||
+          appSnapshot?.profiles.some(profile => profile.env_id === activeEnvironment?.env_id)) {
+        return result({ status: 'blocked', code: 'structural_session_unavailable',
+          downgraded_to_anonymous: false }, true);
+      }
+      const pin = this.options.syntheticFixture;
+      const [tc] = snapshotMap.values();
+      if (pin && pin.projectId === appProject.project_id && environment === 'local' &&
+          new URL(envOrigin).hostname === '127.0.0.1' && snapshotMap.size === 1 && tc?.steps.length === 2) {
+        const [nav, assertion] = tc.steps;
+        const reviewed = appService.listServiceCases(appProject.project_id, moduleName).find(c => c.case_id === tc.id);
+        const expected = reviewed?.expectation.expected_outcome;
+        if (reviewed?.confirmation_digest && reviewed.confirmation_digest === pin.confirmationDigest &&
+            reviewed.oracle_status === 'accredited' && reviewed.expectation.source === 'user' &&
+            expected?.trim() && nav?.type === 'navigate' && nav.url && nav.url === pin.url &&
+            assertion?.type === 'assert' && assertion.assertion_type === 'contains' &&
+            assertion.selector?.trim() && assertion.expected === expected) {
+          fixture = { url: nav.url, selector: assertion.selector, expected, caseId: tc.id };
+        }
+      }
+      const navigationUrls = new Set<string>();
+      if ([...snapshotMap.values()].some(testCase => {
+        if (testCase.steps[0]?.type !== 'navigate' || !testCase.steps.some(step => step.type === 'assert')) return true;
+        return testCase.steps.some(step => {
+          if (step.type === 'screenshot') return false;
+          if (step.type === 'assert') return !step.selector?.trim() ||
+            (!fixture && !STRUCTURAL_ASSERTIONS.has(step.assertion_type ?? 'visible'));
+          if (step.type !== 'navigate' || !step.url) return true;
+          try {
+            const url = new URL(step.url);
+            if (url.origin !== envOrigin || url.username || url.password || url.search || url.hash || /[{}]/.test(step.url)) return true;
+            navigationUrls.add(url.href);
+            return false;
+          } catch { return true; }
+        });
+      })) {
+        return result({ status: 'blocked', code: 'structural_case_required',
+          functional_verdict: 'blocked', capture: 'suppressed' }, true);
+      }
+      if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
+        return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+      }
+      if (!fixture) {
+        const observation = await new PlaywrightRunner().execute(
+          { modules: [moduleName], cases: selectedPlanCaseIds, environment },
+          { projectRoot: rootDir, environment, headless: true, interactiveReadOnly: true,
+            allowImplicitAuth: false, allowedOrigins: [envOrigin], signal: context.signal,
+            storageResolver: async (mod, id) => {
+              const testCase = await storageResolver(mod, id);
+              return { ...testCase, steps: testCase.steps.filter(step => step.type !== 'screenshot') };
+            },
+            structuralNavigationUrls: [...navigationUrls] },
+        );
+        if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
+          return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+        }
+        const failedToExecute = observation.result === 'error' || observation.summary.total === 0 ||
+          observation.summary.not_run === observation.summary.total;
+        return result({
+          status: failedToExecute ? 'error' : 'completed',
+          code: failedToExecute ? 'structural_execution_unavailable' : 'structural_observation',
+          structural_result: failedToExecute ? 'indeterminate' : observation.result,
+          functional_verdict: failedToExecute ? 'error' : 'indeterminate',
+          capture: 'suppressed',
+          cases: observation.cases.map(({ id, result }) => ({ id, structural_result: result })),
+        }, failedToExecute);
+      }
+    }
+
     const serviceCasesById = new Map(
       appProject && appService
         ? appService
@@ -868,8 +961,11 @@ export class TestHandler implements IMcpToolHandler {
       storageState: runnerStorageState,
       extraHTTPHeaders: runnerExtraHeaders,
       storageResolver,
-      allowedOrigins,
-      ...(appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
+      allowedOrigins: fixture && envOrigin ? [envOrigin] : allowedOrigins,
+      ...(fixture && envOrigin ? {
+        interactiveReadOnly: true, structuralNavigationUrls: [fixture.url],
+        recordVideo: this.options.fixtureVideo === true, recordTrace: false, captureFocusedOnAssert: false,
+      } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
     };
 
@@ -1025,6 +1121,14 @@ export class TestHandler implements IMcpToolHandler {
       );
     }
 
+    if (fixture && attemptId) {
+      const verdict = evaluateFixtureEffect(fixture, attemptId, executionResult);
+      if (verdict !== 'passed' && verdict !== 'failed') {
+        return result({ status: verdict === 'error' ? 'error' : 'blocked',
+          code: verdict === 'error' ? 'fixture_execution_error' : 'execution_evidence_missing',
+          functional_verdict: verdict }, true);
+      }
+    }
     if (attemptId && executionResult.summary.passed + executionResult.summary.failed === 0) {
       return result({ status: 'blocked', code: 'no_cases_executed', module: moduleName, environment,
         cases: executionResult.cases, desbloquear_con: 'qap_plan',
@@ -1033,7 +1137,7 @@ export class TestHandler implements IMcpToolHandler {
     }
     if (attemptId && (
       !provisional ||
-      !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
+      !fixture && !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
     )) {
       return result({
         status: 'blocked', code: 'execution_evidence_missing', module: moduleName, environment,
@@ -1395,6 +1499,8 @@ export class TestHandler implements IMcpToolHandler {
     // 11. Final Structured MCP Response (Distinguishing PASS, FAIL, PARTIAL)
     return result({
       status: executionResult.result === 'passed' ? 'success' : 'completed',
+      ...(fixture ? { functional_verdict: executionResult.result === 'passed' ? 'pass' : 'fail',
+        scope: 'functional_effect', evidence: 'assertion_timeline' } : {}),
       result: executionResult.result,
       browser_mode: browserMode,
       module: moduleName,

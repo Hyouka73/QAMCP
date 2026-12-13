@@ -1,10 +1,12 @@
 import type { Page } from 'playwright-core';
 
 /** Restrict an isolated Chromium context to a single page and exact HTTP origin. */
-export async function restrictChromiumPage(page: Page, origin: string, readOnly = false): Promise<void> {
+export async function restrictChromiumPage(page: Page, origin: string, readOnly = false,
+  allowedUrls?: ReadonlySet<string>): Promise<void> {
   const context = page.context();
   const allowed = (value: string, method: string): boolean => {
     if (readOnly && method !== 'GET' && method !== 'HEAD') return false;
+    if (allowedUrls && !allowedUrls.has(value)) return false;
     try {
       const url = new URL(value);
       return url.origin === origin && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;

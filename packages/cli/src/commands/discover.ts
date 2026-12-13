@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { callLocalQapTool, withLocalQapClient } from '@qap/mcp';
+import { lstatSync, realpathSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { input } from '@inquirer/prompts';
-import { PlaywrightAdapter } from '@qap/playwright-adapter';
 import type { ModuleSpec, Module, RepoMap } from '@qap/shared';
 import { normalizeToPosix } from '@qap/shared';
 
@@ -13,6 +13,17 @@ export interface DiscoverOptions {
 
 function getDiscoverCacheDir(): string {
   return join(process.cwd(), '.qa', 'cache', 'discover');
+}
+
+function checkCache(name: string): void {
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('Nombre de módulo inválido.');
+  for (const item of [join(process.cwd(), '.qa'), join(process.cwd(), '.qa/cache'), getDiscoverCacheDir(),
+    specPath(name), modulePath(name), repoMapPath(name)]) {
+    try {
+      const file = lstatSync(item);
+      if (file.isSymbolicLink() || (file.isFile() && file.nlink !== 1)) throw new Error('Caché no autorizada.');
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  }
 }
 
 function specPath(name: string): string {
@@ -39,29 +50,29 @@ function saveSpec(spec: ModuleSpec): void {
   writeFileSync(specPath(spec.name), JSON.stringify(spec, null, 2), 'utf-8');
 }
 
-function loadSpec(name: string): ModuleSpec {
-  const path = specPath(name);
-  if (!existsSync(path)) {
-    throw new Error(
-      `No existe una especificacion persistida para '${name}'. Ejecuta primero 'qap discover ${name} --phase interview'.`
-    );
-  }
-  return JSON.parse(readFileSync(path, 'utf-8')) as ModuleSpec;
-}
-
 function saveModule(discoveredModule: Module): void {
   ensureCacheDir();
   writeFileSync(modulePath(discoveredModule.name), JSON.stringify(discoveredModule, null, 2), 'utf-8');
 }
 
-function loadModule(name: string): Module {
-  const path = modulePath(name);
-if (!existsSync(path)) {
-  throw new Error(
-    `No existe un modulo documentado para '${name}'. Ejecuta primero 'qap discover ${name} --phase navigate'.`
-    ); 
+async function loadModule(name: string): Promise<Module> {
+  const { payload, isError } = await withLocalQapClient(client => callLocalQapTool(client, 'qap_project', {
+    action: 'discovery_dossier', targetPath: realpathSync(process.cwd()), module_key: name,
+  }));
+  if (isError || payload.status !== 'success' || !payload.read_only) {
+    throw new Error(payload.code ?? 'discovery_dossier_unavailable');
   }
-  return JSON.parse(readFileSync(path, 'utf-8')) as Module;
+  const current = payload.selected_revision;
+  if (current?.module_key !== name || !current.revision_id || !current.dossier?.target_pathname) {
+    throw new Error(`No existe un modulo documentado para '${name}'. Usa qap_discover con autorización del servidor.`);
+  }
+  // Local annotations cannot change the source revision, route, cases or authority.
+  const path = modulePath(name);
+  const previous = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+  const sameRevision = previous?.context?.revision_id === current.revision_id;
+  return { name, path: current.dossier.target_pathname, cases: [],
+    description: sameRevision ? previous.description : current.module_title,
+    tags: sameRevision ? previous.tags : [], context: { revision_id: current.revision_id } };
 }
 
 function saveRepoMap(repoMap: RepoMap): void {
@@ -111,26 +122,9 @@ async function runInterviewPhase(nameArg?: string): Promise<void> {
       .filter(Boolean),
   };
 
+  checkCache(name);
   saveSpec(spec);
   console.log(`Especificacion de '${name}' persistida en .qa/cache/discover/${name}.spec.json`);
-}
-
-/**
- * Fase 'navigate': recupera el ModuleSpec de la fase 'interview' y navega
- * la UI real con PlaywrightAdapter (S4-001) para extraer conocimiento del
- * modulo. Persiste el Module resultante como paso intermedio.
- */
-async function runNavigatePhase(nameArg?: string): Promise<void> {
-  if (!nameArg) {
-    throw new Error("La fase 'navigate' requiere el nombre del modulo: qap discover <name> --phase navigate");
-  }
-
-  const spec = loadSpec(nameArg);
-  const adapter = new PlaywrightAdapter();
-  const discoveredModule = await adapter.discover(spec);
-
-  saveModule(discoveredModule);
-  console.log(`Modulo '${nameArg}' navegado y persistido en .qa/cache/discover/${nameArg}.module.json`);
 }
 
 async function runAmendPhase(nameArg?: string): Promise<void> {
@@ -138,7 +132,7 @@ async function runAmendPhase(nameArg?: string): Promise<void> {
     throw new Error("La fase 'amend' requiere el nombre del modulo: qap discover <name> --amend");
   }
 
-  const currentModule = loadModule(nameArg);
+  const currentModule = await loadModule(nameArg);
 
   const newDescription = await input({
      message: `Descripcion actual: "${currentModule.description ?? ''}". Nueva descripcion (Enter para mantener):`,
@@ -174,7 +168,7 @@ async function runRepoMapPhase(nameArg?: string): Promise<void> {
   }
 
   // Asegura que el módulo fue descubierto previamente
-  loadModule(nameArg);
+  await loadModule(nameArg);
 
   let defaultFiles = '';
   if (existsSync(repoMapPath(nameArg))) {
@@ -208,6 +202,7 @@ async function runRepoMapPhase(nameArg?: string): Promise<void> {
 }
 
 export async function handleDiscover(nameArg: string | undefined, options: DiscoverOptions): Promise<void> {
+  if (nameArg) checkCache(nameArg);
   if (options.amend) {
     await runAmendPhase(nameArg);
     return;
@@ -219,12 +214,11 @@ export async function handleDiscover(nameArg: string | undefined, options: Disco
       await runInterviewPhase(nameArg);
       return;
     case 'navigate':
-      await runNavigatePhase(nameArg);
-      return;
+      throw new Error('operation_disabled: Usa qap_discover para navegar con autorizacion del servidor.');
     case 'repo-map':
       await runRepoMapPhase(nameArg);
       return;
     default:
-      throw new Error(`Fase de discover no reconocida: '${phase}'. Fases validas: interview, navigate, repo-map.`);
+      throw new Error(`Fase de discover no reconocida: '${phase}'. Fases disponibles: interview, repo-map. Para navegar usa qap_discover.`);
   }
 }

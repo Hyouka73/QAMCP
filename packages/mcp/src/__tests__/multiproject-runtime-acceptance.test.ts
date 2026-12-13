@@ -182,7 +182,7 @@ it('A/B/C/P: inicia globalmente sin proyectos ni QAP_MCP_WORKSPACE_ROOT, sobrevi
   expect(tools).toHaveLength(19);
   const startTool = tools.find((tool) => tool.name === 'qap_start');
   expect(startTool?.inputSchema?.properties).toHaveProperty('conversation_id');
-  expect(startTool?.inputSchema?.properties).toHaveProperty('credentials');
+  expect(startTool?.inputSchema?.properties).not.toHaveProperty('credentials');
 
   expect(await call(freshClient, 'qap_project', { action: 'list' })).toMatchObject({
     status: 'success',
@@ -584,11 +584,17 @@ it('J/K/M/N/Q: multi-root sin adivinar, expulsión por carpeta borrada, aislamie
   });
 
   // El servidor sigue sano y permite continuar en B sobre la misma conexión.
-  expect(await call(liveClient, 'qap_start', { targetPath: b })).toMatchObject({
-    status: 'success',
+  // B remains selectable. Its placeholder profile has no provisioned session (D20).
+  const resumedWithoutLogin = await call(liveClient, 'qap_start', { targetPath: b });
+  expect(resumedWithoutLogin, JSON.stringify(resumedWithoutLogin.autenticacion)).toMatchObject({
+    status: 'partial', autenticacion: { status: 'blocked', code: 'login_permission_unavailable' },
+    discovery_inicial: { status: 'blocked' },
     directorio_objetivo: b,
   });
 
+  expect(await call(liveClient, 'qap_status', { targetPath: b })).toMatchObject({
+    status: 'success', directorio_objetivo: b,
+  });
   // N: Ruta no autorizada, traversal o dentro del directorio interno del host -> BLOCKED sin escrituras.
   expect(await call(liveClient, 'qap_start', { targetPath: untrusted })).toMatchObject({
     status: 'blocked',

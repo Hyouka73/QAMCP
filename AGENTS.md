@@ -9,7 +9,7 @@
 
 ## 1. Prerrequisitos (verifica, no asumas)
 ```bash
-node -v    # >= 18 (recomendado 20 LTS)
+node -v    # >= 22.16.0, con node:sqlite y FTS5
 pnpm -v    # >= 8   (si falta: npm install -g pnpm)
 git --version
 ```

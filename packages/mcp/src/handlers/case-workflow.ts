@@ -38,7 +38,8 @@ export async function caseReviewRequest(root: string, module: string, cases: TCC
 }
 
 /** For a canonical project every executable case requires an exact host receipt, including manually edited files. */
-export async function verifyCaseApproval(root: string, module: string, cases: TCCase[], deps: StateDependencies) {
+export async function verifyCaseApproval(root: string, module: string, cases: TCCase[], deps: StateDependencies,
+  options: { structuralOnly?: boolean } = {}) {
   const bound = binding(root, deps);
   if (!bound?.moduleBindings?.length && !bound?.caseReviewGateway && deps.applicationService) {
     const project = deps.applicationService.findActiveProjectByRoot(root);
@@ -51,7 +52,7 @@ export async function verifyCaseApproval(root: string, module: string, cases: TC
       const match = serviceCases.find(sc => sc.case_id === tc.id);
       if (!match) return { allowed: false, code: 'case_approval_required' };
       if (match.oracle_status === 'missing_oracle' ||
-          (!hasBusinessAssertion(match.steps, match.expectation.expected_outcome) &&
+          (!options.structuralOnly && !hasBusinessAssertion(match.steps, match.expectation.expected_outcome) &&
             !hasReviewedInventoryVisibility(deps.applicationService, match))) {
         return { allowed: false, code: 'executable_oracle_required' };
       }

@@ -1,3 +1,4 @@
+import { stageProfile } from './fixtures/host-profile.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -153,7 +154,9 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
   cleanups.push(() => new Promise((done, reject) => site.close(err => (err ? reject(err) : done()))));
   const baseUrl = `http://127.0.0.1:${site.address().port}`;
 
+  let clientNumber = 0;
   async function spawnMcpClient(workspace, extraEnv = {}) {
+    const inbox = join(base, 'inbox-' + (++clientNumber));
     const client = new Client({ name: 'p1-03-multiprocess', version: '1.0.0' }, {});
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -169,7 +172,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
         QAP_ROT_PROVIDER_DIR: providerDir,
         QAP_ROT_WORKSPACE: workspace,
         QAP_ROT_FAIL_DELETE_FILE: failDeleteFile,
-        QAP_ROT_MODE: 'mcp',
+        QAP_ROT_MODE: 'mcp', QAP_ROT_INBOX: inbox,
         ...extraEnv,
       },
     });
@@ -188,7 +191,22 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
       await client.close().catch(() => {});
     };
     cleanups.push(close);
-    return { call, close };
+    const login = (profile, syntheticPassword) => {
+      if (!existsSync(join(workspace, '.qa/project/auth/profiles.json'))) {
+        stageProfile(workspace, profile, profile, baseUrl, '/home');
+      }
+      const service = new QapApplicationService({ hostRootDir: appDir, projectOperationDirectory: hostDir });
+      try {
+        const project = service.findActiveProjectByRoot(workspace);
+        const scope = { origin: baseUrl, profile_id: profile };
+        if (!service.authority.check(project.project_id, 'login', scope).allowed) {
+          service.authority.grant({ project_id: project.project_id, capability: 'login', scope, granted_by: 'test' });
+        }
+      } finally { service.close(); }
+      writeFileSync(inbox, syntheticPassword, { mode: 0o600, flag: 'wx' });
+      return call('qap_auth_add', { profile, method: 'auto' });
+    };
+    return { call, close, login };
   }
 
   async function runReconcileChild(extraEnv = {}) {
@@ -216,12 +234,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
   // Pre-configure Project B (isolation baseline) in its own independent process.
   const setupB = await spawnMcpClient(rootB);
   expect((await setupB.call('qap_context_set', { base_url: baseUrl, source: 'user' })).status).toBe('success');
-  const authB = await setupB.call('qap_auth_add', {
-    profile: 'bob',
-    username: 'bob',
-    password: 'project-b-secret',
-    verification_route: '/home',
-  });
+  const authB = await setupB.login('bob', 'project-b-secret');
   expect(authB).toMatchObject({ status: 'success', code: 'authentication_verified' });
   await setupB.close();
 
@@ -245,12 +258,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
 
   // 1. Two legitimate logins in independent processes -> only the latest secret reference remains active.
   const proc1 = await spawnMcpClient(rootA);
-  const res1 = await proc1.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'first-password',
-    verification_route: '/home',
-  });
+  const res1 = await proc1.login('alice', 'first-password');
   await proc1.close();
   expect(res1).toMatchObject({ status: 'success', code: 'authentication_verified' });
   expect(aliceInventory().map(i => i.password)).toEqual(['first-password']);
@@ -258,12 +266,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
   expect(cleanupRows()).toHaveLength(0);
 
   const proc2 = await spawnMcpClient(rootA);
-  const res2 = await proc2.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'second-password',
-    verification_route: '/home',
-  });
+  const res2 = await proc2.login('alice', 'second-password');
   await proc2.close();
   expect(res2).toMatchObject({ status: 'success', code: 'authentication_verified' });
   const invAfter2 = aliceInventory();
@@ -277,12 +280,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
   // 2. Delete failure of replaced secret -> pending cleanup staged in SQLite & reconciled automatically in a new process.
   writeFileSync(failDeleteFile, '1', 'utf8');
   const proc3 = await spawnMcpClient(rootA);
-  const res3 = await proc3.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'third-password',
-    verification_route: '/home',
-  });
+  const res3 = await proc3.login('alice', 'third-password');
   await proc3.close();
   expect(res3).toMatchObject({ status: 'success', code: 'authentication_verified' });
 
@@ -340,12 +338,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
     QAP_ROT_SET_ENTERED_FILE: enteredFile,
     QAP_ROT_SET_RELEASE_FILE: releaseFile,
   });
-  const pendingG1 = procG1.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'revoked-g1-password',
-    verification_route: '/home',
-  });
+  const pendingG1 = procG1.login('alice', 'revoked-g1-password');
 
   await waitForFile(enteredFile);
   // While paused after writing temporary secret to provider, revoke G1 and grant G2 from a separate process context.
@@ -382,12 +375,7 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
 
   // Subsequent authorized login under G2 succeeds.
   const procG2 = await spawnMcpClient(rootA);
-  const g2Outcome = await procG2.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'g2-authorized-password',
-    verification_route: '/home',
-  });
+  const g2Outcome = await procG2.login('alice', 'g2-authorized-password');
   await procG2.close();
   expect(g2Outcome).toMatchObject({ status: 'success', code: 'authentication_verified' });
   const g2RefKey = aliceRow().credential_ref_key;
@@ -398,21 +386,11 @@ it('certifies P1-03 credential rotation, revocation, concurrency and project iso
   concurrentBarrierCount = 2;
   const conc1EnteredFile = join(base, 'conc1-entered.flag');
   const procConc1 = await spawnMcpClient(rootA, { QAP_ROT_SET_ENTERED_FILE: conc1EnteredFile });
-  const concPromise1 = procConc1.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'concurrent-one',
-    verification_route: '/home',
-  });
+  const concPromise1 = procConc1.login('alice', 'concurrent-one');
   await waitForFile(conc1EnteredFile);
 
   const procConc2 = await spawnMcpClient(rootA);
-  const concPromise2 = procConc2.call('qap_auth_add', {
-    profile: 'alice',
-    username: 'alice',
-    password: 'concurrent-two',
-    verification_route: '/home',
-  });
+  const concPromise2 = procConc2.login('alice', 'concurrent-two');
 
   const [concRes1, concRes2] = await Promise.all([concPromise1, concPromise2]);
   await Promise.all([procConc1.close(), procConc2.close()]);

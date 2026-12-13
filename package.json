@@ -28,7 +28,10 @@
     "automation"
   ],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "dependencies": {
     "playwright-core": "^1.63.0"
   }

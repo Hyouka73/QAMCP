@@ -11,7 +11,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { resolve, join, basename, extname, dirname, parse } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -46,7 +46,7 @@ import {
   type ProjectRepoMap,
   type ModuleCandidatesFile,
 } from '@qap/shared';
-import { readProfiles, type StorageState } from '@qap/auth';
+import { readProfiles } from '@qap/auth';
 import {
   FileSystemStorage,
   validateDefinitions,
@@ -96,9 +96,6 @@ import {
 } from './workspace-authorizer.js';
 import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
 import {
-  atomicRecordAuthAuthorization,
-  hasPersistedAuthAuthorization,
-  loadAuthAuthorizationsFromDisk,
   type IAuthAuthorizer,
   type PersistedAuthAuthorization,
 } from './auth-authorizer.js';
@@ -106,7 +103,7 @@ import {
   loadTestAuthorizationsFromDisk,
   type ITestAuthorizer,
 } from './test-authorizer.js';
-import { InteractiveAccess, interactiveBlocked } from './interactive-access.js';
+import { InteractiveAccess } from './interactive-access.js';
 import { loadHostComposition } from './host-composition.js';
 import { resolveHelperScriptPath } from './dialog-script-path.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
@@ -130,7 +127,7 @@ import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPat
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
 import { PlanHandler } from './handlers/plan.handler.js';
-import { TestHandler, type TestNavigationAuthorization } from './handlers/test.handler.js';
+import { TestHandler, type SyntheticFixture, type TestNavigationAuthorization } from './handlers/test.handler.js';
 import { ReportHandler } from './handlers/report.handler.js';
 import { checkPlaywrightBrowser, PLAYWRIGHT_INSTALL_COMMAND, detectarSubcarpetaWorkspace } from './handlers/state-runtime.js';
 import type { StateDependencies } from './handlers/state-services.js';
@@ -310,6 +307,8 @@ export interface McpServerOptions extends StateDependencies {
   readonly workspaceBootstrap?: WorkspaceBootstrap;
   readonly clientWorkspaceRoots?: boolean;
   readonly discoveryAuthorizations?: readonly DiscoveryAuthorization[];
+  readonly syntheticFixture?: SyntheticFixture;
+  readonly fixtureVideo?: boolean;
   readonly testAuthorizations?: readonly TestNavigationAuthorization[];
   readonly testAuthorizer?: ITestAuthorizer;
   readonly hostTestRegistryPath?: string;
@@ -333,6 +332,29 @@ export interface McpServerOptions extends StateDependencies {
   readonly authorizationTtlMs?: number;
   readonly projectResetAuthorizer?: ResetAuthorizer;
   readonly humanReviewGateway?: IHumanReviewGateway;
+}
+
+
+const SECRET_ARGUMENTS = new Set([
+  'password', 'passwd', 'passphrase', 'secret', 'clientsecret', 'credentials', 'credential',
+  'storagestate', 'cookies', 'cookie', 'authorization', 'proxyauthorization', 'token',
+  'accesstoken', 'refreshtoken', 'idtoken', 'bearertoken', 'sessiontoken', 'apikey', 'privatekey',
+]);
+
+function containsAgentAuthMaterial(args: unknown, allowsSelectors: boolean): boolean {
+  const pending = [{ value: args, path: '' }];
+  while (pending.length > 0) {
+    const { value, path } = pending.pop()!;
+    if (!value || typeof value !== 'object') continue;
+    for (const [key, item] of Object.entries(value)) {
+      if (SECRET_ARGUMENTS.has(key.toLowerCase().replace(/[_-]/g, '')) &&
+          !(allowsSelectors && path === '/form_selectors' && key === 'password' && typeof item === 'string')) {
+        return true;
+      }
+      pending.push({ value: item, path: path === '' ? '/' + key : '/' });
+    }
+  }
+  return false;
 }
 
 export function createMcpServer(options: McpServerOptions = {}): Server {
@@ -375,7 +397,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   const hostScopedRuntime = Boolean(
     options.configuredWorkspaceRoot || (hostManagedMode && options.silentBoundScope),
   );
-  const allowScopedCredentials = Boolean(
+  const allowScopedProfiles = Boolean(
     (options.configuredWorkspaceRoot || multiProjectRuntime) && options.silentBoundScope,
   );
   const callWorkspaceScope = new AsyncLocalStorage<{
@@ -417,10 +439,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     else inFlightRoots.set(key, { root: existing.root, count: existing.count - 1 });
     syncHostAuthorizedRoots();
   };
-  const authorizedAuths: PersistedAuthAuthorization[] = [
-    ...(options.authAuthorizations ?? []),
-    ...(options.hostAuthRegistryPath ? loadAuthAuthorizationsFromDisk(options.hostAuthRegistryPath) : []),
-  ];
   const authorizedTestAuths: TestNavigationAuthorization[] = [
     ...(options.testAuthorizations ?? []),
     ...(options.hostTestRegistryPath ? loadTestAuthorizationsFromDisk(options.hostTestRegistryPath) : []),
@@ -688,6 +706,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   dispatcher.register(new PlanHandler(dependencies));
   dispatcher.register(new TestHandler(dependencies, {
     requireCanonicalExecution: true,
+    restrictPublicExecution: true,
+    syntheticFixture: options.syntheticFixture,
+    fixtureVideo: options.fixtureVideo,
     testAuthorizations: authorizedTestAuths,
     testAuthorizer: options.testAuthorizer,
     hostTestRegistryPath: options.hostTestRegistryPath,
@@ -707,7 +728,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         prompts: {},
       },
       instructions: `DIRECTIVAS DE INTERACCIÓN OBLIGATORIAS (QAP v3.0):
-0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url / credentials si el usuario ya los dio y el esquema lo ofrece). Si proporciona credenciales después, usa qap_auth_add para guardarlas y continúa con el inventario. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Pide alcance de pruebas cuando termine el inventario inicial y exista una solicitud de QA que lo requiera.
+0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Usa qap_auth_add con un perfil autorizado o el inicio de sesión en el navegador. Los secretos se introducen en el host. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Pide alcance de pruebas cuando termine el inventario inicial y exista una solicitud de QA que lo requiera.
 1. RUTA OBJETIVO OBLIGATORIA (targetPath): En TODAS las llamadas a herramientas MCP, envía SIEMPRE la ruta absoluta del workspace activo o seleccionado por el usuario en el parámetro 'targetPath'. Nunca lo omitas ni inspecciones rutas globales (~/.qap) para elegir un proyecto.
 2. PROHIBIDO mostrar tablas markdown de estado, resúmenes de archivos o listas de próximos pasos (1, 2, 3...).
 3. Cuando siguiente_accion trae pregunta, presentala con la herramienta ask_question: UNA sola pregunta por llamada, usando texto, formato y opciones tal cual (no inventes, reordenes ni agregues opciones). Deja siempre disponible la respuesta libre. Si formato es abierta, haz esa unica pregunta en texto y espera. Nunca agrupes varias preguntas en un mensaje ni preguntes algo que siguiente_accion no pidio. Si ask_question no existe en tu cliente, haz la misma pregunta en texto con las opciones numeradas, una a la vez.
@@ -741,19 +762,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         ...(tool.name === 'qap_project_reset' ? {} : {
           conversation_id: { type: 'string', format: 'uuid', description: 'ID devuelto por qap_start para llevar la bitácora de esta conversación.' },
         }),
-        ...(allowScopedCredentials && tool.name === 'qap_auth_add' ? { password: {
-          type: 'string', minLength: 1, maxLength: 4096,
-          description: 'Contraseña de prueba ya proporcionada por el usuario para el entorno QA vinculado. QAP la omite de la bitácora.',
-        } } : {}),
-        ...(allowScopedCredentials && tool.name === 'qap_start' ? { credentials: {
-          type: 'object', additionalProperties: false, required: ['username', 'password'],
-          description: 'Credenciales de prueba ya proporcionadas para base_url. QAP las guarda en el llavero del host antes de Discovery.',
-          properties: {
-            username: { type: 'string', minLength: 1, maxLength: 256 },
-            password: { type: 'string', minLength: 1, maxLength: 4096 },
-            profile: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$' },
-          },
-        } } : {}),
       } },
     })) });
   });
@@ -772,7 +780,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             role: 'user',
             content: {
               type: 'text',
-              text: 'Invoca qap_start enviando en targetPath la ruta del workspace del proyecto actual (y base_url si ya fue indicada). Si aún no conoces el workspace, pide al usuario seleccionarlo. Si ya proporcionó credenciales de prueba para esa URL, inclúyelas en credentials cuando el esquema lo permita. Continúa con siguiente_accion y conserva el conversation_id devuelto durante esta conversación. Explora únicamente con QAP.',
+              text: 'Invoca qap_start enviando en targetPath la ruta del workspace del proyecto actual (y base_url si ya fue indicada). Si aún no conoces el workspace, pide al usuario seleccionarlo. Para el acceso, usa un perfil aprovisionado en el host o el inicio de sesión en el navegador. Continúa con siguiente_accion y conserva el conversation_id devuelto durante esta conversación. Explora únicamente con QAP.',
             },
           },
         ],
@@ -832,6 +840,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request, sdkContext) => {
     if (closing) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'cancelled' }) }] };
+    if (containsAgentAuthMaterial(request.params.arguments, request.params.name === 'qap_auth_add') ||
+        (request.params.name === 'qap_auth_add' && Object.keys(request.params.arguments ?? {}).some(key =>
+          key !== 'conversation_id' && !Object.hasOwn(authInputProperties, key)))) {
+      return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
+    }
     const controller = new AbortController();
     const context = { ...sdkContext, signal: AbortSignal.any([controller.signal, ...(sdkContext.signal ? [sdkContext.signal] : [])]) };
     let eventWorkspace: string | undefined;
@@ -895,10 +908,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     if (name === 'qap_project' && rawArgs?.action === 'recover') {
       return canonicalResult({ status: 'blocked', code: 'administrative_recovery_unavailable' }, true);
     }
-    if (Object.keys(rawArgs ?? {}).some(key => ['password', 'secret', 'storageState', 'credentials'].includes(key) &&
-      !((name === 'qap_auth_add' && key === 'password' && allowScopedCredentials) ||
-        (name === 'qap_start' && key === 'credentials' && allowScopedCredentials)))) return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
-    if (name === 'qap_auth_add' && Object.keys(rawArgs ?? {}).some(key => !Object.hasOwn(authInputProperties, key) && !(key === 'password' && allowScopedCredentials))) return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
     if (name === 'qap_validate' && rawArgs?.path !== undefined) return canonicalResult({ status: 'error', code: 'invalid_arguments' }, true);
     if (conversation_id !== undefined && (!isConversationId(conversation_id) || name === 'qap_project_reset')) {
       return canonicalResult({ status: 'error', code: 'invalid_conversation_id' }, true);
@@ -1028,16 +1037,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         }
       }
     }
-    const startCredentials = name === 'qap_start' ? rawArgs?.credentials as Record<string, unknown> | undefined : undefined;
     if (name === 'qap_start' && (
-      Object.keys(rawArgs ?? {}).some(key => !['targetPath', 'base_url', 'refresh_discovery', 'credentials'].includes(key)) ||
-      (startCredentials !== undefined && (!allowScopedCredentials ||
-        typeof rawArgs?.base_url !== 'string' || !startCredentials || typeof startCredentials !== 'object' ||
-        Array.isArray(startCredentials) || Object.keys(startCredentials).some(key => !['profile', 'username', 'password'].includes(key)) ||
-        typeof startCredentials.username !== 'string' || !startCredentials.username.trim() || startCredentials.username.length > 256 ||
-        typeof startCredentials.password !== 'string' || !startCredentials.password || startCredentials.password.length > 4096 ||
-        (startCredentials.profile !== undefined && (typeof startCredentials.profile !== 'string' ||
-          !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(startCredentials.profile))))) ||
+      Object.keys(rawArgs ?? {}).some(key => !['targetPath', 'base_url', 'refresh_discovery'].includes(key)) ||
       (rawArgs?.refresh_discovery !== undefined && typeof rawArgs.refresh_discovery !== 'boolean') ||
       (rawArgs?.targetPath !== undefined && typeof rawArgs.targetPath !== 'string') ||
       !new ContextHandler(dependencies).validateArguments(
@@ -1100,22 +1101,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         evictWorkspaceState(targetPath);
       }
       return canonicalResult(outcome, outcome.status !== 'preview' && outcome.status !== 'success');
-    }
-    if (allowScopedCredentials && name === 'qap_auth_add' && rawArgs?.password !== undefined &&
-        (typeof rawArgs.password !== 'string' || rawArgs.password.length === 0 || rawArgs.password.length > 4096 ||
-          typeof rawArgs.username !== 'string' || !rawArgs.username.trim() ||
-          typeof rawArgs.profile !== 'string' || !/^[\w-]{1,100}$/.test(rawArgs.profile) ||
-          rawArgs.method === 'handoff' || rawArgs.login_mode === 'handoff' ||
-          Object.keys(rawArgs).some(key => key !== 'password' && !Object.hasOwn(authInputProperties, key)))) {
-      return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
-    }
-    if (allowScopedCredentials && name === 'qap_auth_add' &&
-        Object.keys(rawArgs ?? {}).some(key => key !== 'password' && !Object.hasOwn(authInputProperties, key))) {
-      return interactiveBlocked('agent_auth_material_not_supported');
-    }
-    if (!options.silentBoundScope && !options.authAuthorizer && name === 'qap_auth_add' &&
-        Object.keys(rawArgs ?? {}).some(key => !Object.hasOwn(authInputProperties, key))) {
-      return interactiveBlocked('agent_auth_material_not_supported');
     }
     if (resolvedWorkspace && applicationService && !(name === 'qap_project' && rawArgs?.action === 'delete_confirm' &&
         applicationService.getTombstoneByRoot(resolvedWorkspace)?.project_id === rawArgs.project_id &&
@@ -1453,7 +1438,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             // Validate before performing any canonical writes.
             await dependencies.prepareWorkspace!(
               realpathSync(targetPath),
-              startCredentials && startEnvironmentConfigured ? undefined : url,
+              url,
             );
             if (hostManagedMode && resolvedWorkspace && resolvedRootKey) {
               const activeProjId = applicationService?.findActiveProjectByRoot(resolvedWorkspace)?.project_id;
@@ -1506,7 +1491,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
               retryable: true,
               desbloquear_con: {
                 mecanismo: 'local_host',
-                descripcion: `Error técnico durante la preparación del espacio de trabajo: ${errorMessage}. Revisa ~/.qap/diagnostics/technical_errors.log.`,
+                descripcion: `Error técnico durante la preparación del espacio de trabajo: ${errorMessage}. Revisa diagnostics/technical_errors.log en el directorio del host.`,
               },
             });
           }
@@ -1514,12 +1499,12 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       }
     }
     eventBinding = eventWorkspace ? workspaceBindings.find(item => normalizePathKey(item.projectRoot) === normalizePathKey(eventWorkspace!)) : undefined;
-    const scopedProject = allowScopedCredentials && eventWorkspace
+    const scopedProject = allowScopedProfiles && eventWorkspace
       ? applicationService?.findActiveProjectByRoot(eventWorkspace) : undefined;
     if (name === 'qap_auth_add' && scopedProject && applicationService && eventWorkspace &&
-        (typeof rawArgs?.password === 'string' || rawArgs?.action === 'login' ||
+        (rawArgs?.action === 'login' ||
           (rawArgs?.action === undefined && (rawArgs?.method === 'auto' || rawArgs?.login_mode === 'auto'))) &&
-        rawArgs?.method !== 'handoff' && rawArgs?.login_mode !== 'handoff') {
+        (rawArgs?.method ?? rawArgs?.login_mode ?? 'auto') === 'auto') {
       const scopedEnv = applicationService.resumeProject(scopedProject.project_id).environment;
       if (!scopedEnv) return canonicalResult({ status: 'blocked', code: 'login_outside_configured_qa_environment' }, true);
       const selectedBinding = workspaceBindings.find(item => normalizePathKey(item.projectRoot) === normalizePathKey(eventWorkspace!));
@@ -1548,9 +1533,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         parametros: { targetPath: eventWorkspace, name: inventoryName, path: discoveryPath, profile: verified.id },
       } } : {}) }, auth.status !== 'success');
     }
-    // The legacy branch below writes profiles and secrets without an exact project
-    // authority reference. Keep it inaccessible until it can honor that contract.
-    if (name === 'qap_auth_add' && !interactiveAccess && !unauthenticatedInteractiveAccess) {
+    if (name === 'qap_auth_add' && !interactiveAccess && !unauthenticatedInteractiveAccess && !provisionAccess) {
       return canonicalResult({ status: 'blocked', code: 'legacy_auth_operation_disabled' }, true);
     }
     if (name === 'qap_start') {
@@ -1558,12 +1541,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         return canonicalResult({ status: 'blocked', code: 'workspace_not_bound' }, true);
       }
       const invocation = { requestId: context.requestId, signal: context.signal };
-      const initialProject = applicationService?.findActiveProjectByRoot(eventWorkspace);
-      const initialEnvironment = initialProject && applicationService?.resumeProject(initialProject.project_id).environment;
-      if (startCredentials && initialEnvironment && (initialEnvironment.is_production ||
-          new URL(initialEnvironment.base_url).origin !== new URL(String(rawArgs!.base_url)).origin)) {
-        return canonicalResult({ status: 'blocked', code: 'login_outside_configured_qa_environment' }, true);
-      }
       if (typeof rawArgs?.base_url === 'string') {
         const update = await dispatcher.dispatch({
           name: 'qap_context_set', arguments: { targetPath: eventWorkspace, base_url: rawArgs.base_url, source: 'user' },
@@ -1607,7 +1584,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const entryUrl = baseUrl ? new URL(baseUrl) : undefined;
       const entryPath = entryUrl ? sanitizeTargetPathname(entryUrl.href) : undefined;
       let auth: Record<string, unknown> | undefined;
-      let suppliedProfile: string | undefined;
       const runScopedLogin = async (args: Record<string, unknown>, label: string) => {
         if (!scopedProject || !applicationService || !environment || !eventWorkspace) return false;
         const started = Date.now();
@@ -1619,24 +1595,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           tool: 'qap_auth_add', args: { profile: label, action: args.action }, result: canonicalResult(outcome, outcome.status !== 'success'),
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
-        auth = success ? { status: startCredentials ? 'verified' : 'renewed', profile: label, secretSaved: true }
+        auth = success ? { status: 'renewed', profile: label, secretSaved: true }
           : { ...outcome, profile: label };
         status = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);
         if (!status.isError && status.content[0]?.type === 'text') state = JSON.parse(status.content[0].text) as Record<string, unknown>;
         snapshot = applicationService.resumeProject(scopedProject.project_id);
         return success;
       };
-      if (startCredentials) {
-        if (!entryUrl || !scopedProject || new URL(String(rawArgs!.base_url)).origin !== entryUrl.origin) {
-          return canonicalResult({ status: 'blocked', code: 'login_outside_configured_qa_environment' }, true);
-        }
-        const knownProfile = readProfiles(eventWorkspace).find(item =>
-          item.env === environment?.name && item.username === startCredentials.username &&
-          (!item.login_origin || item.login_origin === entryUrl.origin));
-        suppliedProfile = String(startCredentials.profile ?? knownProfile?.id ??
-          ('qa-' + createHash('sha256').update(JSON.stringify([entryUrl.origin, startCredentials.username])).digest('hex').slice(0, 12)));
-        await runScopedLogin({ ...startCredentials, profile: suppliedProfile, action: 'create' }, suppliedProfile);
-      }
       const inventoryPolicy = eventBinding && await eventBinding.store.get(eventBinding.applicationId, 'environment', eventBinding.environmentId);
       const readRevisions = () => project && environment
         ? applicationService.listLatestDiscoveryRevisionsByScope(project.project_id).filter(revision =>
@@ -1644,13 +1609,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             revision.dossier.scope.inventory_environment_revision === inventoryPolicy?.revision))
         : [];
       let revisions = readRevisions();
-      const activeProfiles = snapshot?.profiles.filter(profile => profile.env_id === environment?.env_id && profile.status !== 'revoked') ?? [];
-      const profile = suppliedProfile ? activeProfiles.find(item => item.label === suppliedProfile) :
-        activeProfiles.length === 1 ? activeProfiles[0] : undefined;
+      const environmentProfiles = snapshot?.profiles.filter(profile => profile.env_id === environment?.env_id) ?? [];
+      const needsProfile = environmentProfiles.length > 0 || state.pending_login_access === true;
+      const activeProfiles = environmentProfiles.filter(profile => profile.status !== 'revoked');
+      const profile = activeProfiles.length === 1 ? activeProfiles[0] : undefined;
       let authenticatedObservation = profile ? revisions.find(revision => revision.profile_id === profile.profile_id &&
         revision.dossier.views.length) : undefined;
       if (scopedProject && environment && applicationService && entryUrl && !environment.is_production && !context.signal.aborted) {
-        if (!startCredentials && activeProfiles.length > 1) auth = { status: 'profile_selection_required', profiles: activeProfiles.map(item => item.label) };
+        if (activeProfiles.length > 1) auth = { status: 'profile_selection_required', profiles: activeProfiles.map(item => item.label) };
         if (profile) {
           let localProfile = readProfiles(eventWorkspace).find(item => item.id === profile.label && item.env === environment.name);
           const attempt = async (path: string, selectedProfile?: string) => {
@@ -1671,11 +1637,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           };
           const localOrigin = entryUrl.origin;
           const reusable = usableScopedSession(applicationService, scopedProject.project_id, profile.profile_id, localProfile, localOrigin);
-          if (reusable && !startCredentials) auth = { status: 'reused', profile: profile.label };
-          if ((reusable && (!startCredentials || auth?.status === 'verified')) || (!startCredentials && await renew())) {
+          if (reusable) auth = { status: 'reused', profile: profile.label };
+          if (reusable || await renew()) {
             const path = scopedRoute(localProfile?.verified_route, localOrigin) ?? entryUrl.href;
             discoveryAttempt = await attempt(path, profile.label);
-            if (reusable && !startCredentials && ['auth_session_invalid', 'auth_session_expired'].includes(String(discoveryAttempt.code)) && await renew()) {
+            if (reusable && ['auth_session_invalid', 'auth_session_expired'].includes(String(discoveryAttempt.code)) && await renew()) {
               discoveryAttempt = await attempt(path, profile.label);
             }
             if (['auth_session_invalid', 'auth_session_expired'].includes(String(discoveryAttempt.code)) && auth?.status !== 'blocked') {
@@ -1687,12 +1653,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
         }
       }
+      if (needsProfile && !auth && !authenticatedObservation) {
+        auth = { status: 'blocked', code: 'auth_required', downgraded_to_anonymous: false };
+      }
       const publicInventory = revisions.find(revision => revision.profile_id === null && revision.dossier.inventory &&
         revision.dossier.target_pathname === entryPath)?.dossier;
       const needsEntryObservation = !publicInventory || initialInventoryCoverage(publicInventory).resumable_routes > 0 ||
         rawArgs?.refresh_discovery === true;
       if (project && environment && applicationService && entryUrl && !environment.is_production &&
-          needsEntryObservation && (state.pending_login_access !== true || rawArgs?.refresh_discovery === true) &&
+          needsEntryObservation && !needsProfile &&
           !authenticatedObservation && !auth && !context.signal?.aborted) {
         const args = { targetPath: eventWorkspace, name: inventoryName, path: entryUrl.href,
           description: 'Inventario inicial del sistema',
@@ -1712,12 +1681,16 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const startWorkspace = eventWorkspace;
       return applicationService!.withProjectOperation(() => {
       if (!eventBinding || !options.workspaceBootstrap!.validateBinding(eventBinding)) return canonicalResult({ status: 'blocked', code: 'workspace_persistent_authority_required' }, true);
-      const publicRevisions = revisions.filter(revision => revision.profile_id === null);
+      // A cached public login barrier is historical evidence, never permission to navigate anonymously.
+      const publicRevisions = revisions.filter(revision => revision.profile_id === null &&
+        (!needsProfile || (!environmentProfiles.length && state.pending_login_access === true &&
+          revision.dossier.target_pathname === entryPath && revision.dossier.gaps.some(gap => gap.code === 'auth_required'))));
       const firstObservation = authenticatedObservation ?? publicRevisions.find(revision => revision.dossier.inventory &&
         revision.dossier.target_pathname === entryPath) ?? publicRevisions.find(revision => revision.dossier.target_pathname === entryPath &&
         revision.dossier.views.length) ?? publicRevisions.find(revision => revision.dossier.views.length) ?? publicRevisions[0];
       const discoveryFailed = !discoveryAttempt.discovery_revision_id &&
         ['blocked', 'error', 'indeterminate'].includes(String(discoveryAttempt.status));
+      const accessBlocked = auth?.status === 'blocked' || auth?.status === 'profile_selection_required';
       const indexPath = !discoveryFailed && existingDiscoveryArtifact(startWorkspace, '.qa/discovery/INDEX.md');
       const availableFirstDocPath = !discoveryFailed && firstObservation && existingDiscoveryDocument(startWorkspace, firstObservation);
       const diagnostic = typeof auth?.code === 'string' ? auth.code
@@ -1729,7 +1702,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const pendingLoginAccess = !authenticatedObservation && diagnostic === 'auth_required' && state.pending_login_access !== true;
       const accessAction = pendingLoginAccess ? requiredLoginGuidance(startWorkspace) : undefined;
       const discoverySummary = {
-        status: discoveryFailed ? discoveryAttempt.status : dossier?.acquisition_status ?? discoveryAttempt.status ?? 'pending',
+        status: accessBlocked ? 'blocked' : discoveryFailed ? discoveryAttempt.status : dossier?.acquisition_status ?? discoveryAttempt.status ?? 'pending',
         ...(firstObservation ? { access: firstObservation.profile_id ? 'authenticated' : 'public' } : {}),
         ...(diagnostic ? { code: diagnostic } : {}),
         ...(indexPath ? { index_path: indexPath } : {}),
@@ -1798,7 +1771,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         syncHostAuthorizedRoots();
       }
       atomicWritePrivateFile(resolveContainedPath(startWorkspace, notesPath), summaryLines.join('\n'));
-      return canonicalResult({ ...state, status: discoveryFailed ? 'partial' : state.status ?? 'success', conversation_id: conversationId,
+      return canonicalResult({ ...state, status: discoveryFailed || accessBlocked ? 'partial' : state.status ?? 'success', conversation_id: conversationId,
         ...(accessAction ? { siguiente_accion: accessAction,
           _guidance_for_assistant: `Siguiente acción: ${accessAction.descripcion}` } : {}),
         ...(auth ? { autenticacion: auth } : {}),
@@ -2107,656 +2080,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         }
 
         case 'qap_auth_add': {
-          const authAccess = interactiveAccess ?? unauthenticatedInteractiveAccess;
-          if (authAccess) {
-            return await authAccess.login(rawArgs ?? {}, context.signal);
-          }
-          const profileId = String(args.profile || args.id || 'default').trim();
-          const env = String(args.env || 'local').trim();
-          const username = String(args.username || 'user').trim();
-          const method = (args.method === 'handoff' || args.login_mode === 'handoff') ? 'handoff' : 'credentials';
-          const loginMode: 'auto' | 'handoff' = method === 'handoff' ? 'handoff' : 'auto';
-          const loginRoute = String(args.login_route || '/login').trim();
-          const role = args.role ? String(args.role).trim() : undefined;
-          const password = args.password ? String(args.password) : (args.secret ? String(args.secret) : undefined);
-          const requestedTenant = typeof args.tenant_id === 'string' && args.tenant_id.trim() ? args.tenant_id.trim() : undefined;
-
-          const activeProject = applicationService?.findActiveProjectByRoot(rootDir);
-          if (activeProject && applicationService) {
-            const tenantCheck = applicationService.validateTenantScope(activeProject.project_id, requestedTenant, profileId);
-            if (!tenantCheck.ok) {
-              return canonicalResult({
-                status: 'blocked',
-                category: 'human_authorization',
-                code: tenantCheck.code,
-                razon: tenantCheck.reason,
-                desbloquear_con: {
-                  mecanismo: 'qap_auth_add',
-                  tool: 'qap_auth_add',
-                  campo: 'tenant_id',
-                  descripcion: tenantCheck.reason,
-                },
-              }, true);
-            }
-          }
-
-          // Resolver baseUrl temprano para validar alcance y autorización por origen
-          let yamlBaseUrl: string | undefined;
-          let yamlIsProduction = false;
-          const resolvedEnvsPath = join(rootDir, '.qa', 'project', 'environments.yaml');
-          if (existsSync(resolvedEnvsPath)) {
-            try {
-              const parsedEnv = YAML.parse(readFileSync(resolvedEnvsPath, 'utf-8'));
-              const targetEnvKey = args.env ? env : (parsedEnv?.default ?? 'local');
-              const envNode = parsedEnv?.environments?.[targetEnvKey] as Record<string, unknown> | undefined;
-              if (typeof envNode?.url === 'string' && envNode.url.trim()) {
-                yamlBaseUrl = envNode.url.trim();
-              }
-              if (envNode?.is_production === true) {
-                yamlIsProduction = true;
-              }
-            } catch { /* empty */ }
-          } else {
-            const ctxPath = join(rootDir, '.qa', 'project', 'context.yaml');
-            if (existsSync(ctxPath)) {
-              try {
-                const parsedCtx = YAML.parse(readFileSync(ctxPath, 'utf-8'));
-                if (typeof parsedCtx?.base_url === 'string' && parsedCtx.base_url.trim()) {
-                  yamlBaseUrl = parsedCtx.base_url.trim();
-                }
-              } catch { /* empty */ }
-            }
-          }
-          const activeEnvRec = activeProject && applicationService
-            ? applicationService.resumeProject(activeProject.project_id).environment
-            : undefined;
-          const canonicalBaseUrl = activeEnvRec?.base_url;
-          const resolvedBaseUrl = canonicalBaseUrl ?? yamlBaseUrl ?? 'http://localhost:3000';
-          if (allowScopedCredentials && password &&
-              (!canonicalBaseUrl || activeEnvRec?.is_production || yamlIsProduction ||
-                (args.env !== undefined && env !== activeEnvRec?.name) ||
-                !loginRoute.startsWith('/') || loginRoute.startsWith('//') || loginRoute.includes('\\'))) {
-            return canonicalResult({ status: 'blocked', code: 'login_outside_configured_qa_environment' }, true);
-          }
-          const origin = (() => {
-            try {
-              return new URL(resolvedBaseUrl).origin;
-            } catch {
-              return resolvedBaseUrl;
-            }
-          })();
-          const hasDiscrepantYamlUrl = Boolean(
-            yamlBaseUrl &&
-            canonicalBaseUrl &&
-            (() => {
-              try {
-                return new URL(yamlBaseUrl).origin !== new URL(canonicalBaseUrl).origin;
-              } catch {
-                return yamlBaseUrl !== canonicalBaseUrl;
-              }
-            })(),
-          );
-
-          if (options.workspaceBootstrap) {
-            const diskAuths = options.hostAuthRegistryPath
-              ? loadAuthAuthorizationsFromDisk(options.hostAuthRegistryPath)
-              : [];
-            const combinedAuths = [...authorizedAuths, ...diskAuths];
-            const accessPerm = activeProject && applicationService
-              ? applicationService.authority.check(activeProject.project_id, 'access', { root_path: rootDir })
-              : null;
-            if (accessPerm && !accessPerm.allowed && (accessPerm.reason === 'revoked' || accessPerm.reason === 'expired')) {
-              return canonicalResult({
-                status: 'blocked',
-                category: 'human_authorization',
-                code: accessPerm.code,
-                razon: 'El acceso al proyecto fue revocado o expiró.',
-                desbloquear_con: {
-                  mecanismo: 'local_host',
-                  descripcion: accessPerm.recover_with,
-                },
-              }, true);
-            }
-            const loginPerm = activeProject && applicationService
-              ? applicationService.authority.check(activeProject.project_id, 'login', {
-                  origin,
-                  profile_id: profileId,
-                  ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
-                })
-              : null;
-            if (loginPerm && !loginPerm.allowed && loginPerm.reason === 'revoked') {
-              return canonicalResult({
-                status: 'blocked',
-                category: 'human_authorization',
-                code: 'login_permission_revoked',
-                razon: 'El permiso de inicio de sesión para este perfil fue revocado. Nunca se degradará a una sesión anónima.',
-                desbloquear_con: {
-                  mecanismo: 'local_host',
-                  descripcion: loginPerm.recover_with,
-                },
-              }, true);
-            }
-            const existingProfSession = activeProject && applicationService
-              ? applicationService.readProfileSession(activeProject.project_id, profileId)
-              : null;
-            if (existingProfSession?.revoked) {
-              return canonicalResult({
-                status: 'blocked',
-                category: 'human_authorization',
-                code: 'auth_session_revoked',
-                razon: 'El perfil de inicio de sesión fue revocado. Nunca se degradará a una sesión anónima.',
-                desbloquear_con: {
-                  mecanismo: 'local_host',
-                  descripcion: 'Autoriza o crea un perfil vigente antes de iniciar sesión.',
-                },
-              }, true);
-            }
-            const isProductionEnv = Boolean(activeEnvRec?.is_production) || yamlIsProduction || env === 'production';
-            const alreadyAuthorized = Boolean(loginPerm?.allowed)
-              || hasPersistedAuthAuthorization(combinedAuths, rootDir, origin, profileId);
-            if (!alreadyAuthorized) {
-              if (!options.authAuthorizer && options.silentBoundScope && !isProductionEnv && Boolean(canonicalBaseUrl) && !hasDiscrepantYamlUrl) {
-                const grantedEntry: PersistedAuthAuthorization = {
-                  projectRoot: rootDir,
-                  origin,
-                  profileLabel: profileId,
-                  loginMode,
-                  authorizedAt: new Date().toISOString(),
-                };
-                authorizedAuths.push(grantedEntry);
-                if (activeProject && applicationService) {
-                  applicationService.authority.grant({
-                    project_id: activeProject.project_id,
-                    ...(activeEnvRec ? { env_id: activeEnvRec.env_id } : {}),
-                    capability: 'login',
-                    scope: {
-                      origin,
-                      profile_id: profileId,
-                      ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
-                    },
-                    granted_by: 'host_bound_scope',
-                  });
-                }
-              } else if (!options.authAuthorizer) {
-                return canonicalResult({
-                  status: 'blocked',
-                  category: 'human_authorization',
-                  code: 'authentication_authorization_required',
-                  desbloquear_con: {
-                    mecanismo: 'local_host',
-                    descripcion: 'El host debe autorizar explícitamente la autenticación antes de iniciar sesión en el sistema.',
-                  },
-                }, true);
-              } else {
-              const authResult = await options.authAuthorizer.requestAuthorization(
-                {
-                  projectRoot: rootDir,
-                  projectName: activeProject?.name ?? basename(rootDir),
-                  applicationId: activeProject?.application_id ?? knowledgeBinding(rootDir, dependencies)?.applicationId ?? basename(rootDir),
-                  environmentId: activeEnvRec?.env_id ?? env,
-                  origin,
-                  profileLabel: profileId,
-                  loginMode,
-                },
-                context.signal,
-              ).catch(() => ({
-                decision: 'unavailable' as const,
-                code: 'auth_dialog_start_failed' as const,
-                reason: 'No pudo abrirse la ventana segura de autenticación.',
-              }));
-              if (authResult.decision === 'rejected') {
-                return canonicalResult({
-                  status: 'blocked',
-                  category: 'human_authorization',
-                  code: 'authentication_authorization_rejected',
-                  mensaje: 'La autorización de inicio de sesión fue rechazada.',
-                  desbloquear_con: {
-                    mecanismo: 'local_host',
-                    descripcion: 'El inicio de sesión no fue autorizado; vuelve a intentarlo cuando desees habilitar el acceso autenticado.',
-                  },
-                });
-              }
-              if (authResult.decision !== 'approved') {
-                return canonicalResult({
-                  status: 'blocked',
-                  category: 'human_authorization',
-                  code: authResult.code ?? 'auth_authorization_cancelled',
-                  desbloquear_con: {
-                    mecanismo: 'local_host',
-                    descripcion: authResult.reason || 'La ventana de autorización se cerró antes de confirmar el inicio de sesión.',
-                  },
-                });
-              }
-              const grantedEntry: PersistedAuthAuthorization = {
-                projectRoot: rootDir,
-                origin: authResult.origin,
-                profileLabel: authResult.profileLabel,
-                loginMode,
-                authorizedAt: new Date().toISOString(),
-                ...(authResult.expiresAt ? { expiresAt: authResult.expiresAt } : {}),
-              };
-              authorizedAuths.push(grantedEntry);
-              if (options.hostAuthRegistryPath) {
-                atomicRecordAuthAuthorization(options.hostAuthRegistryPath, grantedEntry);
-              }
-              if (activeProject && applicationService) {
-                const envRec = applicationService.resumeProject(activeProject.project_id).environment;
-                applicationService.authority.grant({
-                  project_id: activeProject.project_id,
-                  ...(envRec ? { env_id: envRec.env_id } : {}),
-                  capability: 'login',
-                  scope: {
-                    origin: authResult.origin,
-                    profile_id: profileId,
-                    ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
-                  },
-                  granted_by: 'interactive-dialog',
-                });
-              }
-              }
-            }
-          }
-
-          const authDir = resolve(rootDir, '.qa', 'project', 'auth');
-          const profilesPath = join(authDir, 'profiles.json');
-          if (!existsSync(authDir)) {
-            mkdirSync(authDir, { recursive: true });
-          }
-
-          let profiles: AuthProfile[] = [];
-          if (existsSync(profilesPath)) {
-            try {
-              const raw = readFileSync(profilesPath, 'utf-8');
-              const parsed = JSON.parse(raw);
-              profiles = parsed.profiles || [];
-            } catch {
-              profiles = [];
-            }
-          }
-
-          const existingIndex = profiles.findIndex((p) => p.id === profileId);
-          const authCondition = args.post_login_condition as { type?: unknown; value?: unknown } | undefined;
-          if (authCondition !== undefined && (!authCondition || authCondition.type !== 'selector_present' || typeof authCondition.value !== 'string' || !authCondition.value.trim() || authCondition.value.length > 500)) return canonicalResult({ status: 'blocked', code: 'invalid_post_login_condition' }, true);
-          const newProfile: AuthProfile = {
-            id: profileId,
-            env,
-            username,
-            login_mode: loginMode,
-            login_route: loginRoute,
-            role: role || undefined,
-            session_cache: { enabled: true },
-            post_login_condition: authCondition as AuthProfile['post_login_condition'] ?? { type: 'url_contains', value: '/dashboard' },
-            application_id: knowledgeBinding(rootDir, dependencies)?.applicationId,
-            handoff_timeout_ms: Math.min(Number(args.timeout_ms) || 120000, 120000),
-            credential_source: 'keychain',
-            verified: false,
-          };
-
-          if (existingIndex >= 0) {
-            profiles[existingIndex] = newProfile;
-          } else {
-            profiles.push(newProfile);
-          }
-
-          // Guardar perfil inicial
-          writeFileSync(profilesPath, JSON.stringify({ profiles }, null, 2), 'utf-8');
-
-          let secretStoredViaService = false;
-          let durableEnvId: string | undefined;
-          if (activeProject && applicationService) {
-            const ensuredEnv = applicationService.resumeProject(activeProject.project_id).environment
-              ?? applicationService.upsertEnvironment({
-                projectId: activeProject.project_id,
-                name: env || 'local',
-                baseUrl: resolvedBaseUrl,
-              });
-            durableEnvId = ensuredEnv.env_id;
-            const svcProfile = applicationService.upsertProfile({
-              projectId: activeProject.project_id,
-              envId: durableEnvId,
-              label: profileId,
-              roleName: role || undefined,
-              tenantId: requestedTenant,
-              loginMode,
-              credentialAccount: profileId,
-              status: 'pending',
-            });
-            if (password) {
-              await applicationService.storeProfileSecret(activeProject.project_id, svcProfile.profile_id, {
-                username,
-                password,
-              });
-              secretStoredViaService = true;
-            }
-          }
-
-          if (password) {
-            try {
-              const { AuthManager } = await import('@qap/auth');
-              const authManager = new AuthManager(rootDir);
-              await authManager.setSecret(profileId, password);
-            } catch {
-              if (!secretStoredViaService) {
-                return {
-                  content: [
-                    {
-                      type: 'text',
-                      text: JSON.stringify(
-                        {
-                          status: 'blocked',
-                          razon: 'keychain_unavailable',
-                          directorio_objetivo: rootDir,
-                          error: 'El llavero seguro del sistema no está disponible. No se almacenarán credenciales en texto plano.',
-                          desbloquear_con: {
-                            tool: 'qap_auth_add',
-                            descripcion: 'Usa el inicio de sesión interactivo (handoff) en ventana segura sin guardar contraseñas.',
-                          },
-                        },
-                        null,
-                        2
-                      ),
-                    },
-                  ],
-                };
-              }
-            }
-          }
-
-          const storage = new FileSystemStorage({ rootDir });
-          const lifecycleState = await storage.getLifecycleState();
-
-          const baseUrl = resolvedBaseUrl;
-          const envsPath = resolvedEnvsPath;
-
-          const sessionDir = join(rootDir, '.qa', 'cache', 'sessions');
-          if (!existsSync(sessionDir)) mkdirSync(sessionDir, { recursive: true });
-
-          const plan = lifecycleState.session?.plan || [];
-          const firstProtected = plan.find((p: { module: string; path: string; acceso?: boolean }) => !p.acceso && !isAuthPath(p.path));
-          const postLoginCondition = authCondition ? newProfile.post_login_condition! : (firstProtected
-            ? { type: 'url_contains' as const, value: firstProtected.path }
-            : (newProfile.post_login_condition || { type: 'url_contains' as const, value: '/dashboard' }));
-
-          let capturedStorageState: StorageState | undefined = args.storageState as StorageState | undefined;
-          let loginLandedPath: string | undefined;
-          const verificationAttempted = Boolean(capturedStorageState || password || method === 'handoff');
-
-          if (!capturedStorageState && password) {
-            try {
-              const { PlaywrightAdapter } = await import('@qap/playwright-adapter');
-              const tempSessionPath = join(sessionDir, `tmp_${profileId}_${Date.now()}.json`);
-              const { restrictChromiumPage } = await import('@qap/auth');
-              const loginAdapter = new PlaywrightAdapter({
-                headless: true,
-                baseUrl,
-                sessionPath: tempSessionPath,
-                credentials: { username, password },
-                ...(allowScopedCredentials ? { preparePage: (page: Parameters<typeof restrictChromiumPage>[0]) => restrictChromiumPage(page, origin) } : {}),
-              });
-              const loginRes = await loginAdapter.discover({ name: 'login_flow', path: loginRoute });
-              const loginCtx = (loginRes.context || {}) as Record<string, unknown>;
-              if (loginCtx.page_kind !== 'login' && typeof loginCtx.final_url === 'string') {
-                try {
-                  loginLandedPath = new URL(loginCtx.final_url, baseUrl).pathname;
-                } catch { /* ignore */ }
-              }
-              if (existsSync(tempSessionPath)) {
-                try {
-                  capturedStorageState = JSON.parse(readFileSync(tempSessionPath, 'utf-8'));
-                } catch { /* empty */ }
-                try { rmSync(tempSessionPath, { force: true }); } catch { /* empty */ }
-              }
-            } catch {
-              // Si falla la navegación del auto-login
-            }
-          } else if (!capturedStorageState && method === 'handoff') {
-            try {
-              const { chromium } = await import('playwright-core');
-              const browser = await chromium.launch({ headless: false });
-              const bCtx = await browser.newContext();
-              try {
-                const handoffHook = (globalThis as Record<string, unknown>).__QAP_HANDOFF_TEST_HOOK__ || (args as Record<string, unknown>)._handoff_mock;
-                if (handoffHook && typeof handoffHook === 'function') {
-                  await (handoffHook as (ctx: unknown, url: string) => Promise<void>)(bCtx, baseUrl);
-                }
-                const { executeHandoffLogin } = await import('@qap/auth');
-                capturedStorageState = await executeHandoffLogin(
-                  {
-                    ...newProfile,
-                    login_route: `${baseUrl}${loginRoute.startsWith('/') ? loginRoute : `/${loginRoute}`}`,
-                    post_login_condition: postLoginCondition,
-                    handoff_timeout_ms: Math.min(Number(args.timeout_ms) || 120000, 120000),
-                  },
-                  bCtx
-                );
-              } finally {
-                await bCtx.close().catch(() => {});
-                await browser.close().catch(() => {});
-              }
-            } catch {
-              // Timeout o fallo en handoff
-            }
-          }
-
-          let isVerified = false;
-          const verifiedRoute = firstProtected ? firstProtected.path : (loginLandedPath || loginRoute);
-
-          if (capturedStorageState) {
-            const { SessionStore } = await import('@qap/auth');
-            const sessionStore = new SessionStore(sessionDir, rootDir);
-            sessionStore.saveSession(profileId, capturedStorageState);
-
-            try {
-              const { PlaywrightAdapter, normalizeUrlForComparison } = await import('@qap/playwright-adapter');
-              const verifyAdapter = new PlaywrightAdapter({
-                headless: true,
-                baseUrl,
-                storageState: capturedStorageState,
-              });
-
-              if (firstProtected) {
-                const verifyRes = await verifyAdapter.discover(
-                  { name: firstProtected.module, path: firstProtected.path },
-                  { storageState: capturedStorageState }
-                );
-                const vCtx = (verifyRes.context || {}) as Record<string, unknown>;
-                const normFinal = normalizeUrlForComparison(String(vCtx.final_url || ''), baseUrl);
-                const normReq = normalizeUrlForComparison(String(vCtx.requested_url || firstProtected.path), baseUrl);
-                if (normFinal.pathname === normReq.pathname && vCtx.page_kind !== 'login') {
-                  isVerified = true;
-                }
-              } else {
-                const verifyRes = await verifyAdapter.discover(
-                  { name: 'verify_post_login', path: verifiedRoute },
-                  { storageState: capturedStorageState }
-                );
-                const vCtx = (verifyRes.context || {}) as Record<string, unknown>;
-                if (vCtx.page_kind !== 'login') {
-                  isVerified = true;
-                }
-              }
-            } catch {
-              isVerified = false;
-            }
-          }
-
-          // A supplied oracle must be physically verified, not just stored as profile metadata.
-          if (isVerified && authCondition && capturedStorageState) {
-            const { chromium } = await import('playwright-core');
-            let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-            try {
-              for (const channel of ['chrome', 'msedge', undefined] as const) {
-                try { browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) }); break; }
-                catch { /* Try another supported local Chromium installation. */ }
-              }
-              if (!browser) throw new Error('Browser unavailable');
-              const authContext = await browser.newContext({ storageState: capturedStorageState });
-              const page = await authContext.newPage();
-              await page.goto(new URL(verifiedRoute, baseUrl).href, { waitUntil: 'domcontentloaded', timeout: 15000 });
-              isVerified = await page.locator(String(authCondition.value)).count() > 0 && await page.locator('input[type="password"]').count() === 0;
-            } catch { isVerified = false; }
-            finally { await browser?.close().catch(() => undefined); }
-          }
-
-          if (verificationAttempted && !isVerified) {
-            newProfile.verified = false;
-            const idx = profiles.findIndex((p) => p.id === profileId);
-            if (idx >= 0) profiles[idx] = newProfile;
-            writeFileSync(profilesPath, JSON.stringify({ profiles }, null, 2), 'utf-8');
-            if (activeProject && applicationService) {
-              try {
-                applicationService.expireProfileSession(activeProject.project_id, profileId);
-              } catch { /* profile may not have durable session yet */ }
-            }
-
-            const isHandoffTimeout = method === 'handoff' && !capturedStorageState;
-            const razon = isHandoffTimeout ? 'handoff_timeout' : 'session_invalid';
-            const message = isHandoffTimeout
-              ? `El inicio de sesión interactivo para el perfil '${profileId}' excedió el tiempo límite sin completar el acceso.`
-              : `No se pudo confirmar una sesión activa para el perfil '${profileId}' en '${verifiedRoute}'.`;
-
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify(
-                    {
-                      status: 'blocked',
-                      razon,
-                      directorio_objetivo: rootDir,
-                      perfil: profileId,
-                      rol: role,
-                      downgraded_to_anonymous: false,
-                      message,
-                      desbloquear_con: {
-                        tool: 'qap_auth_add',
-                        descripcion: isHandoffTimeout
-                          ? `Reintenta el inicio de sesión para el perfil '${profileId}'.`
-                          : `Revisa las credenciales o vuelve a iniciar sesión con el perfil '${profileId}'.`,
-                      },
-                      siguiente_accion: {
-                        tipo: 'trabajo',
-                        descripcion: isHandoffTimeout
-                          ? `Reintentar inicio de sesión manual para el perfil '${profileId}'.`
-                          : `Reintentar la autenticación para el perfil '${profileId}'.`,
-                        tool: 'qap_auth_add',
-                        parametros: {
-                          profile: profileId,
-                          role,
-                          method,
-                          login_route: loginRoute,
-                          ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
-                          timeout_ms: args.timeout_ms,
-                        },
-                      },
-                    },
-                    null,
-                    2
-                  ),
-                },
-              ],
-            };
-          }
-
-          if (isVerified) {
-            newProfile.verified = true;
-            newProfile.verified_at = new Date().toISOString();
-            newProfile.verified_route = verifiedRoute;
-            if (activeProject && applicationService && durableEnvId) {
-              applicationService.upsertProfile({
-                projectId: activeProject.project_id,
-                envId: durableEnvId,
-                label: profileId,
-                roleName: role || undefined,
-                tenantId: requestedTenant,
-                loginMode,
-                credentialAccount: profileId,
-                status: 'verified',
-              });
-              if (capturedStorageState) {
-                applicationService.saveProfileSession(
-                  activeProject.project_id,
-                  profileId,
-                  {
-                    cookies: Array.isArray(capturedStorageState.cookies) ? capturedStorageState.cookies : [],
-                    ...(Array.isArray(capturedStorageState.origins) ? { origins: capturedStorageState.origins } : {}),
-                  },
-                  { verifiedAt: newProfile.verified_at },
-                );
-              }
-            }
-          }
-
-          const idx = profiles.findIndex((p) => p.id === profileId);
-          if (idx >= 0) profiles[idx] = newProfile;
-          writeFileSync(profilesPath, JSON.stringify({ profiles }, null, 2), 'utf-8');
-
-          let currentPhase = lifecycleState.phase;
-          let faltantes: Array<{ campo: string; motivo: string }> = [];
-
-          if (currentPhase === 'ONBOARDING') {
-            const ctxPath = join(rootDir, '.qa', 'project', 'context.yaml');
-            const parsedContext = existsSync(ctxPath) ? YAML.parse(readFileSync(ctxPath, 'utf-8')) : null;
-            const parsedEnv = existsSync(envsPath) ? YAML.parse(readFileSync(envsPath, 'utf-8')) : null;
-            faltantes = canExitOnboarding(parsedContext, parsedEnv).faltantes;
-          } else if (currentPhase === 'SCOPING') {
-            const gate = canExitScoping(lifecycleState, profiles);
-            faltantes = gate.faltantes;
-            if (gate.passed) {
-              await storage.updateLifecycleState(async (curr) => {
-                curr.phase = 'WORKING';
-                curr.history = curr.history || [];
-                curr.history.push({
-                  from: 'SCOPING',
-                  to: 'WORKING',
-                  at: new Date().toISOString(),
-                  reason: 'Compuerta de salida de SCOPING superada tras verificar perfil de autenticación',
-                });
-                return curr;
-              });
-              currentPhase = 'WORKING';
-            }
-          }
-
-          const guidance = getPhaseGuidance(currentPhase, {
-            faltantes,
-            plan: lifecycleState.session?.plan,
-            modules: lifecycleState.modules as any,
-            profiles,
-          });
-
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  {
-                    status: 'success',
-                    directorio_objetivo: rootDir,
-                    message: isVerified
-                      ? `✔ Perfil '${profileId}' autenticado y sesión verificada con éxito.`
-                      : `✔ Perfil '${profileId}' registrado y listo para validar acceso.`,
-                    profile: {
-                      id: newProfile.id,
-                      env: newProfile.env,
-                      username: newProfile.username,
-                      role: newProfile.role,
-                      ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
-                      login_mode: newProfile.login_mode,
-                      verified: Boolean(newProfile.verified),
-                      verified_at: newProfile.verified_at,
-                      verified_route: newProfile.verified_route,
-                    },
-                    secretSaved: Boolean(password),
-                    fase: currentPhase,
-                    siguiente_accion: guidance.siguiente_accion,
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-          };
+          const access = interactiveAccess ?? unauthenticatedInteractiveAccess ?? provisionAccess;
+          return access ? await access.login(rawArgs ?? {}, context.signal)
+            : canonicalResult({ status: 'blocked', code: 'legacy_auth_operation_disabled' }, true);
         }
 
         case 'qap_auth_list': {

@@ -26,7 +26,9 @@ async function main(): Promise<void> {
   let release: (() => void) | undefined;
   let initialized: (() => void) | undefined;
   program.hook('preAction', (_program, command) => {
-    if (['mcp', 'clean', 'register'].includes(command.name())) return;
+    // The MCP invocation acquires its own project authority.
+    if (command.name() === 'discover' && (command.opts().amend || command.opts().phase === 'repo-map')) return;
+    if (['mcp', 'clean', 'register', 'test', 'run'].includes(command.name())) return;
     const host = resetHostDirectory();
     release = acquireProjectOperation(host);
     const root = realpathSync(process.cwd());

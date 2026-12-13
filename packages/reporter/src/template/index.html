@@ -9,41 +9,6 @@
   <!-- Favicon SVG -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236366f1'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
 
-  <!-- Google Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-
-  <!-- Tailwind CSS via CDN -->
-  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
-  <script>
-    tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          colors: {
-            "qap-bg": "#080a11",
-            "qap-surface": "#0f172a",
-            "qap-card": "rgba(17, 24, 39, 0.85)",
-            "qap-border": "rgba(255, 255, 255, 0.08)",
-            "qap-border-hover": "rgba(255, 255, 255, 0.18)",
-            "qap-indigo": "#6366f1",
-            "qap-violet": "#8b5cf6",
-            "qap-cyan": "#06b6d4",
-            "qap-emerald": "#10b981",
-            "qap-amber": "#f59e0b",
-            "qap-rose": "#f43f5e"
-          },
-          fontFamily: {
-            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-            mono: ["JetBrains Mono", "monospace"]
-          }
-        }
-      }
-    };
-  </script>
-
   <style>
     :root {
       --bg-base: #080a11;
@@ -55,7 +20,7 @@
     body {
       background-color: var(--bg-base);
       color: #f8fafc;
-      font-family: 'Inter', sans-serif;
+      font-family: system-ui, sans-serif;
       margin: 0;
       padding: 0;
       overflow-x: hidden;
@@ -106,6 +71,46 @@
       opacity: 0.25 !important;
       filter: grayscale(0.5);
     }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [class~="hidden"] { display: none !important; }
+    [class~="flex"] { display: flex; }
+    [class~="flex-col"] { flex-direction: column; }
+    [class~="items-center"] { align-items: center; }
+    [class~="justify-between"] { justify-content: space-between; }
+    [class~="justify-center"] { justify-content: center; }
+    [class~="grid"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+    [class~="w-full"] { width: 100%; }
+    [class~="overflow-x-auto"] { overflow-x: auto; }
+    [class~="overflow-y-auto"] { overflow-y: auto; }
+    [class~="text-slate-400"] { color: #94a3b8; }
+    [class~="text-white"] { color: #f8fafc; }
+    [class~="text-xs"] { font-size: .8rem; }
+    [class~="font-mono"], code { font-family: ui-monospace, Consolas, monospace; }
+    [class*="space-x-"] { gap: .5rem; }
+    [class*="space-y-"] > * + * { margin-top: .75rem; }
+    [class*="rounded"] { border-radius: .4rem; }
+    [class~="translate-x-full"] { transform: translateX(110%); }
+    [class~="fixed"] { position: fixed; }
+    [class~="inset-0"] { inset: 0; }
+    [class~="right-0"] { right: 0; }
+    [class~="top-0"] { top: 0; }
+    [class~="h-full"] { height: 100%; }
+    header, main, aside { padding: 1rem; }
+    header { flex-wrap: wrap; gap: .75rem; }
+    header nav { flex-wrap: wrap; }
+    .glass-panel, .glass-card { padding: .8rem; }
+    .material-symbols-outlined { display: none; }
+    button, select, input { font: inherit; color: inherit; background: #17233b; border: 1px solid #36415a; padding: .3rem .55rem; }
+    button, [data-action] { cursor: pointer; }
+    button:focus-visible, select:focus-visible, [data-action]:focus-visible { outline: 2px solid #818cf8; }
+    #nav-tabs .text-white { background: #343773; }
+    #backdrop { background: #030712aa; z-index: 30; }
+    aside, [id^="modal-"] { z-index: 40; background: var(--bg-surface); }
+    aside { width: min(100%, 38rem); overflow: auto; }
+    table { border-collapse: collapse; }
+    th, td { text-align: left; padding: .55rem; border-bottom: 1px solid var(--border-subtle); }
+    video { max-width: 100%; }
   </style>
 </head>
 <body class="h-screen flex flex-col antialiased selection:bg-indigo-500/30">
@@ -128,28 +133,28 @@
 
       <!-- NAVIGATION TABS (Desencadenan NAVIGATE_TO_VIEW atómico) -->
       <nav class="flex items-center space-x-1" id="nav-tabs">
-        <button onclick="dispatch({ type: 'NAVIGATE_TO_VIEW', view: 'architecture' })"
+        <button data-action="view" data-value="architecture"
           id="tab-architecture"
           class="flex items-center space-x-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all text-white bg-white/10">
           <span class="material-symbols-outlined text-[16px]">account_tree</span>
           <span>Arquitectura DAG</span>
         </button>
 
-        <button onclick="dispatch({ type: 'NAVIGATE_TO_VIEW', view: 'flow' })"
+        <button data-action="view" data-value="flow"
           id="tab-flow"
           class="flex items-center space-x-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all text-slate-400 hover:text-white hover:bg-white/5">
           <span class="material-symbols-outlined text-[16px]">timeline</span>
           <span>Tubería de Flujo E2E</span>
         </button>
 
-        <button onclick="dispatch({ type: 'NAVIGATE_TO_VIEW', view: 'telemetry' })"
+        <button data-action="view" data-value="telemetry"
           id="tab-telemetry"
           class="flex items-center space-x-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all text-slate-400 hover:text-white hover:bg-white/5">
           <span class="material-symbols-outlined text-[16px]">history</span>
           <span>Historial de Corridas</span>
         </button>
 
-        <button onclick="dispatch({ type: 'NAVIGATE_TO_VIEW', view: 'guardrails' })"
+        <button data-action="view" data-value="guardrails"
           id="tab-guardrails"
           class="flex items-center space-x-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all text-slate-400 hover:text-white hover:bg-white/5">
           <span class="material-symbols-outlined text-[16px]">verified_user</span>
@@ -166,11 +171,11 @@
         <span class="font-mono text-[11px]" id="engine-status">Persistencia WAL Activa</span>
       </div>
 
-      <button onclick="loadAllData()" class="p-1.5 text-slate-400 hover:text-white hover:bg-white/5 rounded-md transition" title="Refrescar">
+      <button data-action="refresh" class="p-1.5 text-slate-400 hover:text-white hover:bg-white/5 rounded-md transition" title="Refrescar">
         <span class="material-symbols-outlined text-[18px]">refresh</span>
       </button>
 
-      <button onclick="dispatch({ type: 'OPEN_MODAL', modal: 'settings' })" class="p-1.5 text-slate-400 hover:text-white hover:bg-white/5 rounded-md transition" title="Configuración">
+      <button data-action="settings" class="p-1.5 text-slate-400 hover:text-white hover:bg-white/5 rounded-md transition" title="Configuración">
         <span class="material-symbols-outlined text-[18px]">settings</span>
       </button>
     </div>
@@ -195,7 +200,7 @@
 
           <div class="flex items-center space-x-2">
             <span class="text-[11px] text-slate-500 font-mono">Filtrar Squad:</span>
-            <select id="squad-filter" onchange="filterArchitecture()" class="bg-slate-900 border border-white/10 text-xs rounded px-2.5 py-1 text-slate-300">
+            <select id="squad-filter" class="bg-slate-900 border border-white/10 text-xs rounded px-2.5 py-1 text-slate-300">
               <option value="all">Todos los Squads</option>
             </select>
           </div>
@@ -224,7 +229,7 @@
 
           <div class="flex items-center space-x-3">
             <label class="text-xs text-slate-400">Flujo Activo:</label>
-            <select id="flow-select" onchange="renderActiveFlow()" class="bg-slate-900 border border-white/10 text-xs rounded px-3 py-1.5 text-white">
+            <select id="flow-select" class="bg-slate-900 border border-white/10 text-xs rounded px-3 py-1.5 text-white">
               <!-- Opciones de flujos cargadas dinámicamente -->
             </select>
           </div>
@@ -248,10 +253,6 @@
           </div>
 
           <div class="flex items-center space-x-2">
-            <button onclick="triggerPruneDryRun()" class="px-3 py-1.5 rounded text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 flex items-center space-x-1.5 transition">
-              <span class="material-symbols-outlined text-[16px]">cleaning_services</span>
-              <span>Auditar Poda (Dry Run)</span>
-            </button>
           </div>
         </div>
 
@@ -305,7 +306,7 @@
           <span class="material-symbols-outlined text-indigo-400 text-[18px]">info</span>
           <span class="font-semibold text-sm text-white truncate" id="drawer-title">Inspector</span>
         </div>
-        <button onclick="dispatch({ type: 'CLOSE_DRAWER' })" class="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition">
+        <button data-action="close-drawer" class="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition">
           <span class="material-symbols-outlined text-[18px]">close</span>
         </button>
       </div>
@@ -317,7 +318,7 @@
     </aside>
 
     <!-- BACKDROP PARA DRAWER/MODAL -->
-    <div id="backdrop" onclick="dispatch({ type: 'CLOSE_DRAWER' }); dispatch({ type: 'CLOSE_MODAL' });"
+    <div id="backdrop" data-action="close-overlay"
       class="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 hidden transition-opacity"></div>
 
     <!-- MODAL DE CONFIGURACIÓN -->
@@ -328,7 +329,7 @@
             <span class="material-symbols-outlined text-indigo-400 text-[18px]">tune</span>
             <span>Configuración de QAP v3.0</span>
           </h2>
-          <button onclick="dispatch({ type: 'CLOSE_MODAL' })" class="text-slate-400 hover:text-white">
+          <button data-action="close-modal" class="text-slate-400 hover:text-white">
             <span class="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
@@ -349,8 +350,8 @@
         </div>
 
         <div class="flex justify-end space-x-2 pt-2 border-t border-white/10">
-          <button onclick="dispatch({ type: 'CLOSE_MODAL' })" class="px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-white/5">Cancelar</button>
-          <button onclick="saveSettings()" class="px-4 py-1.5 rounded text-xs bg-indigo-600 hover:bg-indigo-500 font-semibold text-white shadow-lg shadow-indigo-600/20">Guardar</button>
+          <button data-action="close-modal" class="px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-white/5">Cancelar</button>
+          <button data-action="save-settings" class="px-4 py-1.5 rounded text-xs bg-indigo-600 hover:bg-indigo-500 font-semibold text-white shadow-lg shadow-indigo-600/20">Guardar</button>
         </div>
       </div>
     </div>
@@ -359,6 +360,33 @@
 
   <!-- JAVASCRIPT: MÁQUINA DE ESTADOS UNIFICADA Y RENDERIZADOR DETERMINISTA -->
   <script>
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[ch]);
+    }
+
+    document.addEventListener('click', event => {
+      const control = event.target.closest('[data-action]');
+      if (!control) return;
+      const { action, value } = control.dataset;
+      switch (action) {
+        case 'view': dispatch({ type: 'NAVIGATE_TO_VIEW', view: value }); break;
+        case 'refresh': void loadAllData(); break;
+        case 'settings': dispatch({ type: 'OPEN_MODAL', modal: 'settings' }); break;
+        case 'close-overlay': dispatch({ type: 'CLOSE_DRAWER' }); dispatch({ type: 'CLOSE_MODAL' }); break;
+        case 'close-drawer': dispatch({ type: 'CLOSE_DRAWER' }); break;
+        case 'close-modal': dispatch({ type: 'CLOSE_MODAL' }); break;
+        case 'save-settings': saveSettings(); break;
+        case 'capability': selectCapabilityById(value); break;
+        case 'guardrail': selectGuardrail(value); break;
+        case 'inspect': void inspectRun(value); break;
+        case 'seek': seekVideoToStep(Number(value)); break;
+      }
+    });
+    document.getElementById('squad-filter').addEventListener('change', renderArchitectureDag);
+    document.getElementById('flow-select').addEventListener('change', renderActiveFlow);
+
     /**
      * ESTADO GLOBAL DE UI (QAP v3.0 Reglas 6 y 7)
      * Prohibido useState local en subcomponentes.
@@ -572,7 +600,8 @@
       const container = document.getElementById('swimlanes-container');
       if (!container) return;
 
-      const modules = state.definitions.modules || [];
+      const squad = document.getElementById('squad-filter').value;
+      const modules = (state.definitions.modules || []).filter(mod => !squad || squad === 'all' || (mod.ownerSquad || 'core') === squad);
       if (modules.length === 0) {
         container.innerHTML = `
           <div class="glass-panel p-8 rounded-xl text-center">
@@ -588,16 +617,16 @@
       container.innerHTML = modules.map((mod) => {
         const squad = mod.ownerSquad || 'core';
         return `
-          <div class="glass-panel rounded-xl p-5 border border-white/10 space-y-4" data-squad="${squad}">
+          <div class="glass-panel rounded-xl p-5 border border-white/10 space-y-4" data-squad="${escapeHtml(squad)}">
             <div class="flex items-center justify-between border-b border-white/5 pb-2.5">
               <div class="flex items-center space-x-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>
-                <span class="font-semibold text-sm text-white">${mod.name}</span>
-                <span class="text-[11px] font-mono text-slate-400">(${mod.id})</span>
+                <span class="font-semibold text-sm text-white">${escapeHtml(mod.name)}</span>
+                <span class="text-[11px] font-mono text-slate-400">(${escapeHtml(mod.id)})</span>
               </div>
               <div class="flex items-center space-x-2 text-[11px] font-mono text-slate-400">
-                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">Squad: ${squad}</span>
-                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">${mod.category}</span>
+                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">Squad: ${escapeHtml(squad)}</span>
+                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">${escapeHtml(mod.category)}</span>
               </div>
             </div>
 
@@ -629,22 +658,22 @@
       );
 
       return `
-        <div onclick="dispatch({ type: 'SELECT_ENTITY', entity: { type: 'capability', id: '${cap.id}', data: ${JSON.stringify(cap).replace(/"/g, '&quot;')} }, openInspector: true })"
+        <div data-action="capability" data-value="${escapeHtml(cap.id)}"
           class="glass-card rounded-lg p-3.5 cursor-pointer relative group ${isSelected ? 'ring-2 ring-indigo-500 border-transparent' : ''}">
           <div class="flex items-start justify-between">
             <div class="flex items-center space-x-2">
               <span class="material-symbols-outlined text-[16px] ${style.text}">${style.icon}</span>
-              <span class="font-medium text-xs text-white group-hover:text-indigo-300 transition-colors">${cap.name}</span>
+              <span class="font-medium text-xs text-white group-hover:text-indigo-300 transition-colors">${escapeHtml(cap.name)}</span>
             </div>
             <span class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${style.bg} ${style.text} ${style.border}">
-              ${cap.type}
+              ${escapeHtml(cap.type)}
             </span>
           </div>
 
-          <p class="text-[11px] text-slate-400 mt-2 line-clamp-2">${cap.description || 'Sin descripción'}</p>
+          <p class="text-[11px] text-slate-400 mt-2 line-clamp-2">${escapeHtml(cap.description || 'Sin descripción')}</p>
 
           <div class="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] font-mono text-slate-500">
-            <span>${cap.id}</span>
+            <span>${escapeHtml(cap.id)}</span>
             <div class="flex items-center space-x-1.5">
               ${capGuardrails.length > 0 ? `
                 <span class="flex items-center text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 text-[9px]" title="Protegido por ${capGuardrails.length} guardrail(s)">
@@ -673,7 +702,7 @@
         return;
       }
 
-      select.innerHTML = flows.map((f) => `<option value="${f.id}" ${f.id === state.activeFlowId ? 'selected' : ''}>${f.name} (${f.id})</option>`).join('');
+      select.innerHTML = flows.map((f) => `<option value="${escapeHtml(f.id)}" ${f.id === state.activeFlowId ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.id)})</option>`).join('');
 
       const activeFlow = flows.find((f) => f.id === state.activeFlowId) || flows[0];
       if (!activeFlow) return;
@@ -688,10 +717,10 @@
 
             return `
               <div class="flex items-center space-x-4">
-                <div onclick="selectCapabilityById('${step.capabilityId}')" class="glass-panel w-64 rounded-xl p-4 border border-white/10 hover:border-indigo-500/50 cursor-pointer transition">
+                <div data-action="capability" data-value="${escapeHtml(step.capabilityId)}" class="glass-panel w-64 rounded-xl p-4 border border-white/10 hover:border-indigo-500/50 cursor-pointer transition">
                   <div class="flex items-center justify-between mb-2">
                     <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
-                      PASO ${step.stepIndex}
+                      PASO ${escapeHtml(step.stepIndex)}
                     </span>
                     <div class="flex items-center space-x-1.5">
                       ${stepGuardrails.length > 0 ? `
@@ -699,11 +728,11 @@
                           <span class="material-symbols-outlined text-[10px] mr-0.5">shield</span>${stepGuardrails.length}
                         </span>
                       ` : ''}
-                      <span class="text-[10px] font-mono text-slate-400">${step.stepTimeoutMs || 5000}ms</span>
+                      <span class="text-[10px] font-mono text-slate-400">${escapeHtml(step.stepTimeoutMs || 5000)}ms</span>
                     </div>
                   </div>
-                  <h3 class="text-xs font-semibold text-white truncate">${step.customLabel || step.capabilityId}</h3>
-                  <p class="text-[10px] font-mono text-slate-400 mt-1 truncate">${step.capabilityId}</p>
+                  <h3 class="text-xs font-semibold text-white truncate">${escapeHtml(step.customLabel || step.capabilityId)}</h3>
+                  <p class="text-[10px] font-mono text-slate-400 mt-1 truncate">${escapeHtml(step.capabilityId)}</p>
                 </div>
                 ${!isLast ? `<span class="material-symbols-outlined text-slate-600 text-lg">arrow_forward</span>` : ''}
               </div>
@@ -732,28 +761,23 @@
           partial: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
         };
         const color = statusColors[r.overall_status] || 'bg-slate-500/10 text-slate-400';
-        const isPinned = r.pinned === 1;
 
         return `
           <tr class="hover:bg-white/[0.02] transition">
-            <td class="py-3 px-4 font-semibold text-white">${r.run_id}</td>
-            <td class="py-3 px-4 text-slate-400">${r.flow_id || 'Suite Global'}</td>
+            <td class="py-3 px-4 font-semibold text-white">${escapeHtml(r.run_id)}</td>
+            <td class="py-3 px-4 text-slate-400">${escapeHtml(r.flow_id || 'Suite Global')}</td>
             <td class="py-3 px-4">
               <span class="px-2 py-0.5 rounded text-[10px] border ${color} uppercase font-semibold">
-                ${r.overall_status}
+                ${escapeHtml(r.overall_status)}
               </span>
             </td>
             <td class="py-3 px-4 text-slate-300">${(r.total_duration_ms / 1000).toFixed(2)}s</td>
             <td class="py-3 px-4 text-slate-400">${new Date(r.started_at).toLocaleTimeString()}</td>
-            <td class="py-3 px-4 text-indigo-400">${r.git_commit?.slice(0, 7) || 'HEAD'}</td>
+            <td class="py-3 px-4 text-indigo-400">${escapeHtml(r.git_commit?.slice(0, 7) || 'HEAD')}</td>
             <td class="py-3 px-4 text-center">
-              <button onclick="togglePinRun('${r.run_id}', ${!isPinned})" class="p-1 rounded hover:bg-white/10 ${isPinned ? 'text-amber-400' : 'text-slate-600'}">
-                <span class="material-symbols-outlined text-[16px]">${isPinned ? 'push_pin' : 'push_pin'}</span>
-              </button>
             </td>
             <td class="py-3 px-4 text-right space-x-2">
-              <button onclick="inspectRun('${r.run_id}')" class="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 text-[11px]">Ver</button>
-              <button onclick="deleteRun('${r.run_id}')" class="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px]">Eliminar</button>
+              <button data-action="inspect" data-value="${escapeHtml(r.run_id)}" class="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 text-[11px]">Ver</button>
             </td>
           </tr>
         `;
@@ -827,41 +851,41 @@
         const capabilities = g.enforcedByCapabilities || [];
 
         return `
-          <div onclick="selectGuardrail('${g.id}')"
+          <div data-action="guardrail" data-value="${escapeHtml(g.id)}"
                class="glass-panel p-5 rounded-xl border border-white/10 hover:border-indigo-500/40 transition-all duration-200 space-y-3 cursor-pointer group">
             <div class="flex items-center justify-between">
               <div class="flex items-center space-x-2">
                 <span class="w-2 h-2 rounded-full ${g.severity === 'critical' ? 'bg-rose-400' : g.severity === 'high' ? 'bg-amber-400' : 'bg-sky-400'}"></span>
-                <span class="font-semibold text-xs text-white group-hover:text-indigo-300 transition-colors">${g.id}: ${g.name}</span>
+                <span class="font-semibold text-xs text-white group-hover:text-indigo-300 transition-colors">${escapeHtml(g.id)}: ${escapeHtml(g.name)}</span>
               </div>
               <div class="flex items-center space-x-1.5">
                 <span class="px-2 py-0.5 rounded ${sev.class} text-[10px] font-mono uppercase">${sev.label}</span>
               </div>
             </div>
 
-            <p class="text-xs text-slate-300 leading-relaxed">${g.description}</p>
+            <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(g.description)}</p>
 
             ${g.rationale ? `
-              <p class="text-[11px] text-slate-400 italic">Justificación: ${g.rationale}</p>
+              <p class="text-[11px] text-slate-400 italic">Justificación: ${escapeHtml(g.rationale)}</p>
             ` : ''}
 
             <div class="p-2.5 rounded bg-black/40 border border-white/5 text-[11px] font-mono text-slate-300">
               <span class="text-amber-400/90 font-semibold block text-[10px] uppercase mb-0.5">Remediación:</span>
-              ${g.remediation}
+              ${escapeHtml(g.remediation)}
             </div>
 
             <div class="flex items-center justify-between pt-2 border-t border-white/5 text-[10px] font-mono">
-              <span class="text-slate-400">Squad: <span class="text-slate-200">${squad}</span></span>
-              <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-slate-400">${g.category}</span>
+              <span class="text-slate-400">Squad: <span class="text-slate-200">${escapeHtml(squad)}</span></span>
+              <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-slate-400">${escapeHtml(g.category)}</span>
             </div>
 
             <div class="pt-1 text-[10px] font-mono text-indigo-400 flex flex-wrap gap-1.5 items-center">
               <span class="text-slate-500">Garantizado por:</span>
               ${capabilities.map((capId) => `
                 <button type="button"
-                        onclick="event.stopPropagation(); selectCapabilityById('${capId}')"
+                        data-action="capability" data-value="${escapeHtml(capId)}"
                         class="px-2 py-0.5 rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/20 transition-colors">
-                  ${capId}
+                  ${escapeHtml(capId)}
                 </button>
               `).join('')}
             </div>
@@ -888,17 +912,17 @@
           <div class="space-y-5 text-xs">
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Identificador Canónico</span>
-              <code class="px-2 py-1 rounded bg-black/40 text-indigo-300 font-mono text-[11px] block">${cap.id}</code>
+              <code class="px-2 py-1 rounded bg-black/40 text-indigo-300 font-mono text-[11px] block">${escapeHtml(cap.id)}</code>
             </div>
 
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Módulo y Squad</span>
-              <span class="text-white font-medium">${cap.moduleId}</span>
+              <span class="text-white font-medium">${escapeHtml(cap.moduleId)}</span>
             </div>
 
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Descripción de Dominio</span>
-              <p class="text-slate-300 leading-relaxed">${cap.description || 'Sin descripción'}</p>
+              <p class="text-slate-300 leading-relaxed">${escapeHtml(cap.description || 'Sin descripción')}</p>
             </div>
 
             <div>
@@ -907,9 +931,9 @@
                 <div class="space-y-2 mt-1">
                   ${cap.prerequisiteGroups.map((g, gi) => `
                     <div class="p-2.5 rounded bg-white/[0.02] border border-white/5">
-                      <span class="font-mono text-[10px] text-amber-400">Grupo ${gi + 1} (${g.mode})</span>
+                      <span class="font-mono text-[10px] text-amber-400">Grupo ${gi + 1} (${escapeHtml(g.mode)})</span>
                       <ul class="mt-1 space-y-1">
-                        ${g.requirements.map((r) => `<li class="font-mono text-[10px] text-slate-300">→ ${r.capabilityId} ${r.isOptional ? '(opcional)' : ''}</li>`).join('')}
+                        ${g.requirements.map((r) => `<li class="font-mono text-[10px] text-slate-300">→ ${escapeHtml(r.capabilityId)} ${r.isOptional ? '(opcional)' : ''}</li>`).join('')}
                       </ul>
                     </div>
                   `).join('')}
@@ -921,8 +945,8 @@
               <div>
                 <span class="text-slate-400 block text-[11px] mb-1">Test Binding Automático</span>
                 <div class="p-2.5 rounded bg-white/[0.02] border border-white/5 font-mono text-[10px] text-slate-300">
-                  <div>Archivo: ${cap.testBinding.file}</div>
-                  ${cap.testBinding.identifier ? `<div>Id: ${cap.testBinding.identifier}</div>` : ''}
+                  <div>Archivo: ${escapeHtml(cap.testBinding.file)}</div>
+                  ${cap.testBinding.identifier ? `<div>Id: ${escapeHtml(cap.testBinding.identifier)}</div>` : ''}
                 </div>
               </div>
             ` : ''}
@@ -942,13 +966,13 @@
                 return `
                   <div class="space-y-2 mt-1">
                     ${matched.map((g) => `
-                      <div onclick="selectGuardrail('${g.id}')"
+                      <div data-action="guardrail" data-value="${escapeHtml(g.id)}"
                            class="p-2.5 rounded bg-white/[0.02] border border-white/5 hover:border-amber-500/40 cursor-pointer flex items-center justify-between group transition">
                         <div class="space-y-0.5">
-                          <span class="font-mono text-[11px] text-amber-300 font-semibold group-hover:text-amber-200">🛡 ${g.id}: ${g.name}</span>
-                          <p class="text-[10px] text-slate-400 line-clamp-1">${g.description}</p>
+                          <span class="font-mono text-[11px] text-amber-300 font-semibold group-hover:text-amber-200">🛡 ${escapeHtml(g.id)}: ${escapeHtml(g.name)}</span>
+                          <p class="text-[10px] text-slate-400 line-clamp-1">${escapeHtml(g.description)}</p>
                         </div>
-                        <span class="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20">${g.severity}</span>
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20">${escapeHtml(g.severity)}</span>
                       </div>
                     `).join('')}
                   </div>
@@ -974,45 +998,45 @@
             <div class="flex items-center justify-between p-3 rounded bg-white/[0.03] border border-white/5">
               <div>
                 <span class="text-slate-400 block text-[10px] uppercase font-mono">Identificador</span>
-                <span class="text-sm font-semibold font-mono text-white">${g.id}</span>
+                <span class="text-sm font-semibold font-mono text-white">${escapeHtml(g.id)}</span>
               </div>
               <span class="px-2.5 py-1 rounded ${sevClass} text-[10px] font-mono uppercase font-bold">
-                ${g.severity}
+                ${escapeHtml(g.severity)}
               </span>
             </div>
 
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Nombre de la Invariante</span>
-              <span class="text-white font-medium text-sm">${g.name}</span>
+              <span class="text-white font-medium text-sm">${escapeHtml(g.name)}</span>
             </div>
 
             <div class="grid grid-cols-2 gap-2 text-[11px] font-mono">
               <div class="p-2 rounded bg-white/[0.02] border border-white/5">
                 <span class="text-slate-400 block text-[10px]">Categoría</span>
-                <span class="text-indigo-300">${g.category}</span>
+                <span class="text-indigo-300">${escapeHtml(g.category)}</span>
               </div>
               <div class="p-2 rounded bg-white/[0.02] border border-white/5">
                 <span class="text-slate-400 block text-[10px]">Squad Propietario</span>
-                <span class="text-indigo-300">${g.ownerSquad}</span>
+                <span class="text-indigo-300">${escapeHtml(g.ownerSquad)}</span>
               </div>
             </div>
 
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Descripción de la Regla de Negocio</span>
-              <p class="text-slate-300 leading-relaxed bg-black/20 p-3 rounded-lg border border-white/5">${g.description}</p>
+              <p class="text-slate-300 leading-relaxed bg-black/20 p-3 rounded-lg border border-white/5">${escapeHtml(g.description)}</p>
             </div>
 
             ${g.rationale ? `
               <div>
                 <span class="text-slate-400 block text-[11px] mb-1">Justificación Normativa / SLA</span>
-                <p class="text-slate-300 leading-relaxed text-[11px]">${g.rationale}</p>
+                <p class="text-slate-300 leading-relaxed text-[11px]">${escapeHtml(g.rationale)}</p>
               </div>
             ` : ''}
 
             <div>
               <span class="text-slate-400 block text-[11px] mb-1">Procedimiento de Remediación</span>
               <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-200/90 font-mono text-[11px] leading-relaxed">
-                ${g.remediation}
+                ${escapeHtml(g.remediation)}
               </div>
             </div>
 
@@ -1020,9 +1044,9 @@
               <span class="text-slate-400 block text-[11px] mb-1">Capacidades de Aseguramiento (Enforced By)</span>
               <div class="space-y-1.5 mt-1">
                 ${(g.enforcedByCapabilities || []).map((capId) => `
-                  <div onclick="selectCapabilityById('${capId}')"
+                  <div data-action="capability" data-value="${escapeHtml(capId)}"
                        class="p-2.5 rounded bg-white/[0.02] border border-white/5 hover:border-indigo-500/40 cursor-pointer flex items-center justify-between group transition">
-                    <span class="font-mono text-[11px] text-indigo-300 group-hover:text-indigo-200">🛡 ${capId}</span>
+                    <span class="font-mono text-[11px] text-indigo-300 group-hover:text-indigo-200">🛡 ${escapeHtml(capId)}</span>
                     <span class="material-symbols-outlined text-[14px] text-slate-500 group-hover:text-white transition">arrow_forward</span>
                   </div>
                 `).join('')}
@@ -1039,7 +1063,7 @@
             <div class="flex items-center justify-between p-3 rounded bg-white/[0.03] border border-white/5">
               <div>
                 <span class="text-slate-400 block text-[10px]">Estado Global</span>
-                <span class="text-sm font-semibold uppercase text-emerald-400">${run.overallStatus}</span>
+                <span class="text-sm font-semibold uppercase text-emerald-400">${escapeHtml(run.overallStatus)}</span>
               </div>
               <div class="text-right">
                 <span class="text-slate-400 block text-[10px]">Duración Total</span>
@@ -1056,7 +1080,7 @@
 
               <div class="rounded-lg overflow-hidden border border-white/10 bg-black aspect-video relative">
                 <video id="synced-video-player" controls class="w-full h-full object-contain"
-                  src="/artifacts/${run.runId}/artifacts/trace.mp4">
+                  src="/artifacts/${encodeURIComponent(run.runId)}/artifacts/${encodeURIComponent((run.artifacts?.video?.filename || "").split("/").pop())}">
                   Tu navegador no soporta el tag de video.
                 </video>
               </div>
@@ -1069,15 +1093,15 @@
                 ${(run.steps || []).map((s) => `
                   <div class="p-2.5 rounded bg-white/[0.02] border border-white/5 flex items-center justify-between">
                     <div>
-                      <span class="font-mono text-[11px] text-white block">${s.capabilityId}</span>
-                      <span class="text-[10px] text-slate-400">${s.durationMs}ms</span>
+                      <span class="font-mono text-[11px] text-white block">${escapeHtml(s.capabilityId)}</span>
+                      <span class="text-[10px] text-slate-400">${escapeHtml(s.durationMs)}ms</span>
                     </div>
                     <div class="flex items-center space-x-2">
                       <span class="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase ${s.status === 'passed' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}">
-                        ${s.status}
+                        ${escapeHtml(s.status)}
                       </span>
                       ${s.error ? `
-                        <button onclick="seekVideoToStep(${s.error.capturedAtStepMs || 0})" class="p-1 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 text-[10px]">
+                        <button data-action="seek" data-value="${Number(s.error.capturedAtStepMs) || 0}" class="p-1 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 text-[10px]">
                           Seek
                         </button>
                       ` : ''}
@@ -1096,7 +1120,7 @@
      */
     async function inspectRun(runId) {
       try {
-        const res = await fetch(`/api/runs/${runId}`);
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
         if (res.ok) {
           const data = await res.json();
           dispatch({
@@ -1110,53 +1134,8 @@
       }
     }
 
-    async function togglePinRun(runId, pinned) {
-      try {
-        const res = await fetch(`/api/runs/${runId}/pin`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pinned }),
-        });
-        if (res.ok) {
-          loadAllData();
-        }
-      } catch (e) {
-        console.error('Error al modificar pin:', e);
-      }
-    }
-
-    async function deleteRun(runId) {
-      if (!confirm(`¿Eliminar la corrida ${runId} y sus artefactos de telemetría?`)) return;
-      try {
-        const res = await fetch(`/api/runs/${runId}`, { method: 'DELETE' });
-        if (res.ok) {
-          loadAllData();
-        }
-      } catch (e) {
-        console.error('Error al eliminar corrida:', e);
-      }
-    }
-
-    async function triggerPruneDryRun() {
-      try {
-        const res = await fetch('/api/runs/prune', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ olderThanDays: 30 }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          alert(`Poda ejecutada: ${data.result.bytesFreed} bytes liberados (${data.result.deletedRunsCount} corridas eliminadas).`);
-          loadAllData();
-        }
-      } catch (e) {
-        console.error('Error al podar:', e);
-      }
-    }
-
     function saveSettings() {
       dispatch({ type: 'CLOSE_MODAL' });
-      alert('Configuración guardada.');
     }
 
     // Inicialización al cargar DOM

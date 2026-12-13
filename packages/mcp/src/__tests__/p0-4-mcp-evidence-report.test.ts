@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -189,11 +190,12 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
     });
     expect(ctxRes.data.status).toBe('success');
 
+    await provisionSpa(appService, workspaceRoot, 'qa-spa', 'qa.operator', 'StagingPass#2026');
     const authRes = await callJson(client1, 'qap_auth_add', {
       targetPath: workspaceRoot,
       profile: 'qa-spa',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });

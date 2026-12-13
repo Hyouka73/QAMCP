@@ -1,10 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { FlowOrchestrator } from '@qap/engine';
-import { FileSystemStorage, FlowContextStore, LockManager } from '@qap/knowledge';
-import { PlaywrightRunner } from '@qap/playwright-runner';
-import { createFlowTelemetry, normalizeFlowResult, writeFlowReports } from '@qap/reporter';
+import { FileSystemStorage } from '@qap/knowledge';
 import type { FlowDefinition } from '@qap/shared';
 
 export interface FlowCommandOptions {
@@ -36,11 +33,6 @@ function requireName(name: string | undefined, usage: string): string {
   return name;
 }
 
-function isPassed(result: unknown): boolean {
-  const status = (result as { status?: string }).status;
-  return status === 'passed' || status === 'success';
-}
-
 export async function handleFlowCommand(
   action: FlowAction,
   flowName?: string,
@@ -49,17 +41,6 @@ export async function handleFlowCommand(
   const rootDir = options.projectRoot ?? process.cwd();
   const flowStatesDir = path.join(rootDir, '.qa', 'cache', 'flow_states');
   const storage = new FileSystemStorage({ rootDir });
-
-  const buildOrchestrator = (name: string): FlowOrchestrator => {
-    const runner = new PlaywrightRunner({ projectRoot: rootDir });
-    const lockManager = new LockManager({ rootDir });
-    const flowStore = new FlowContextStore(rootDir);
-    const telemetry = createFlowTelemetry({
-      runtimeDir: path.join(rootDir, '.qa', 'runtime'),
-      flowName: name,
-    });
-    return new FlowOrchestrator(storage, runner, lockManager, flowStore, telemetry);
-  };
 
   switch (action) {
     case 'list': {
@@ -110,60 +91,29 @@ export async function handleFlowCommand(
       break;
     }
 
-    case 'run': {
-      const name = requireName(flowName, 'Debe especificar el nombre del flujo a ejecutar: qap flow run <flow>');
-      const flowDef = await loadFlowDefinition(storage, name, rootDir);
-      console.log(`Ejecutando flujo '${name}'...`);
-
-      // `run` empieza de cero: borra checkpoint y respaldo previos
-      for (const f of [`${name}.state.json`, `${name}.sessions.bak.json`]) {
-        fs.rmSync(path.join(flowStatesDir, f), { force: true });
-      }
-
-      const result = await buildOrchestrator(name).executeFlow(flowDef, {
-        environment: options.env,
-        headless: !options.headed,
-        tags: options.tags ? options.tags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
-      });
-      console.log('Resultado de ejecución:', JSON.stringify(result, null, 2));
-      const runPaths = writeFlowReports(normalizeFlowResult(result), rootDir);
-      console.log(`Reporte HTML: ${runPaths.html}`);
-      if (!isPassed(result)) process.exitCode = 1;
-      break;
-    }
-
-    case 'resume': {
-      const name = requireName(flowName, 'Debe especificar el nombre del flujo a reanudar: qap flow resume <flow>');
-      const flowDef = await loadFlowDefinition(storage, name, rootDir);
-
-      const checkpointPath = path.join(flowStatesDir, `${name}.state.json`);
-      if (!fs.existsSync(checkpointPath)) {
-        console.warn(`[Advertencia] No hay checkpoint previo en ${checkpointPath}. Se iniciará desde cero.`);
-      }
-      console.log(`Reanudando flujo '${name}' desde checkpoint...`);
-
-      // `resume` NO borra nada: el orquestador carga el checkpoint y omite los módulos completados
-      const result = await buildOrchestrator(name).executeFlow(flowDef, {
-        environment: options.env,
-        headless: !options.headed,
-        tags: options.tags ? options.tags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
-      });
-
-      console.log('Resultado de reanudación:', JSON.stringify(result, null, 2));
-      const resumePaths = writeFlowReports(normalizeFlowResult(result), rootDir);
-      console.log(`Reporte HTML: ${resumePaths.html}`);
-      if (!isPassed(result)) process.exitCode = 1;
-      break;
-    }
+    case 'run':
+    case 'resume':
+      throw new Error('operation_disabled: La ejecucion de flujos requiere autoridad canonica del servidor.');
 
     case 'debug': {
       const name = requireName(flowName, 'Debe especificar el nombre del flujo a depurar: qap flow debug <flow>');
       console.log(`Estado del flujo '${name}':`);
 
+      if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('Nombre de flujo inválido.');
       const checkpointPath = path.join(flowStatesDir, `${name}.state.json`);
       if (fs.existsSync(checkpointPath)) {
-        console.log('Checkpoint (.state.json):');
-        console.log(fs.readFileSync(checkpointPath, 'utf-8'));
+        const file = fs.lstatSync(checkpointPath);
+        if (!file.isFile() || file.nlink !== 1 || fs.realpathSync(checkpointPath) !== path.resolve(checkpointPath)) {
+          throw new Error('Checkpoint no autorizado.');
+        }
+        let state;
+        try { state = JSON.parse(fs.readFileSync(checkpointPath, 'utf8')); }
+        catch { throw new Error('Checkpoint ilegible.'); }
+        const names = (items: unknown[]) => items.filter(item => typeof item === 'string' && /^[a-zA-Z0-9_.-]+$/.test(item));
+        const completed = Array.isArray(state?.completed_modules) ? names(state.completed_modules) : [];
+        const variables = names(Object.keys(state?.shared_variables ?? {}));
+        console.log('Módulos completados', completed.join(', '));
+        for (const key of variables) console.log(`${key} = [REDACTED]`);
       } else {
         console.log(' Sin checkpoint guardado.');
       }

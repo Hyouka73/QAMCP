@@ -34,7 +34,7 @@ const buildFingerprint = fingerprintHash.digest('hex');
 export default defineConfig({
   entry: ['src/index.ts', 'src/server.ts'],
   format: ['esm'],
-  target: 'node18',
+  target: 'node22',
   platform: 'node',
   clean: true,
   define: {

@@ -451,10 +451,9 @@ export class DiscoveryHandler implements IMcpToolHandler {
         : projectProfiles;
       const effectiveProfilesPool = activeEnvId ? envScopedProfiles : projectProfiles;
       const protectedProjectHasProfiles = Boolean(
-        appService && appProject && effectiveProfilesPool.some((p) => p.status === 'verified' || p.status === 'expired' || p.status === 'revoked'),
+        appService && appProject && effectiveProfilesPool.length > 0,
       );
-      const authRequired = requestedProfileRaw !== undefined ||
-        (!entryInventory && (Boolean(lifecycle.session?.auth?.required) || protectedProjectHasProfiles));
+      const authRequired = requestedProfileRaw !== undefined || Boolean(lifecycle.session?.auth?.required) || protectedProjectHasProfiles;
 
       if (authRequired) {
         if (appService && appProject) {

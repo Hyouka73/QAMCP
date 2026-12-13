@@ -7,6 +7,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { handleDiscover } from '../commands/discover.js';
 
+const dossier = vi.hoisted(() => vi.fn());
+vi.mock('@qap/mcp', () => ({
+  callLocalQapTool: dossier,
+  withLocalQapClient: (run: (client: string) => Promise<void>) => run('local-mcp'),
+}));
+
 vi.mock('@inquirer/prompts', () => ({
   input: vi.fn(),
 }));
@@ -36,6 +42,11 @@ describe('qap discover (S4-003)', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'qap-discover-'));
     process.chdir(tempDir);
     vi.mocked(input).mockReset();
+    dossier.mockReset().mockImplementation((_client: unknown, _tool: string, args: { module_key: string }) => ({
+      payload: { status: 'success', read_only: true, selected_revision: args.module_key === 'checkout'
+        ? { revision_id: 'rev1', module_key: 'checkout', module_title: 'Checkout module',
+          dossier: { target_pathname: '/checkout' } } : undefined },
+    }));
   });
 
   afterEach(() => {
@@ -58,7 +69,19 @@ describe('qap discover (S4-003)', () => {
     expect(spec).toEqual({ name: 'checkout', path: '/checkout', tags: ['ecommerce', 'core'] });
   });
 
-  it('fase navigate debe leer el spec persistido y guardar el modulo descubierto', async () => {
+  it('OP-01.B bloquea navigate incluso con spec y no usa la caché sin autorización', async () => {
+    vi.mocked(input).mockResolvedValueOnce('/checkout').mockResolvedValueOnce('');
+    await handleDiscover('checkout', { phase: 'interview' });
+    await expect(handleDiscover('checkout', { phase: 'navigate' })).rejects.toThrow('operation_disabled');
+    expect(dossier).not.toHaveBeenCalled();
+    dossier.mockResolvedValue({ isError: true, payload: { status: 'blocked', code: 'workspace_not_bound' } });
+    await expect(handleDiscover('checkout', { amend: true })).rejects.toThrow('workspace_not_bound');
+    await expect(handleDiscover('checkout', { phase: 'repo-map' })).rejects.toThrow('workspace_not_bound');
+    await expect(handleDiscover('../checkout', { amend: true })).rejects.toThrow('inválido');
+  });
+
+  // OP-01.B pending: legacy navigation would run outside server policy.
+  it.skip('fase navigate debe leer el spec persistido y guardar el modulo descubierto', async () => {
     vi.mocked(input)
       .mockResolvedValueOnce('checkout')
       .mockResolvedValueOnce('/checkout')
@@ -75,7 +98,8 @@ describe('qap discover (S4-003)', () => {
     expect(discoveredModule.description).toBe('Checkout module');
   });
 
-  it('fase navigate debe fallar con un mensaje claro si no hay spec previo', async () => {
+  // OP-01.B pending: no local navigation preflight until delegation.
+  it.skip('fase navigate debe fallar con un mensaje claro si no hay spec previo', async () => {
     await expect(handleDiscover('inexistente', { phase: 'navigate' })).rejects.toThrow(
       /No existe una especificacion persistida/
     );
@@ -88,7 +112,6 @@ describe('qap discover (S4-003)', () => {
       .mockResolvedValueOnce('');
 
     await handleDiscover(undefined, { phase: 'interview' });
-    await handleDiscover('checkout', { phase: 'navigate' });
 
     vi.mocked(input).mockResolvedValueOnce('src\\components\\Cart.tsx, src\\hooks\\useCart.ts');
 
@@ -103,6 +126,9 @@ describe('qap discover (S4-003)', () => {
       files: string[];
     };
     expect(repoMap._version).toBe('1');
+    expect(dossier).toHaveBeenCalledWith('local-mcp', 'qap_project', expect.objectContaining({
+      action: 'discovery_dossier', module_key: 'checkout',
+    }));
     expect(repoMap.module).toBe('checkout');
     expect(repoMap.files).toEqual(['src/components/Cart.tsx', 'src/hooks/useCart.ts']);
   });
@@ -117,13 +143,12 @@ describe('qap discover (S4-003)', () => {
     await expect(handleDiscover('checkout', { phase: 'invalida' })).rejects.toThrow(/no reconocida/);
   });
 
-    it('amend debe corregir campos de un modulo ya documentado sin re-escanear', async () => {
+  it('amend debe corregir campos de un modulo ya documentado sin re-escanear', async () => {
     vi.mocked(input)
       .mockResolvedValueOnce('checkout')
       .mockResolvedValueOnce('/checkout')
       .mockResolvedValueOnce('');
     await handleDiscover(undefined, { phase: 'interview' });
-    await handleDiscover('checkout', { phase: 'navigate' });
 
     const { PlaywrightAdapter } = await import('@qap/playwright-adapter');
     vi.mocked(PlaywrightAdapter).mockClear();

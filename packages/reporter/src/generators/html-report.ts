@@ -1,5 +1,8 @@
+import { closeSync, fstatSync, readSync, realpathSync } from 'node:fs';
 import type { ExecutionResult, ExecutedCase, ExecutedStep } from '@qap/shared';
 import type { IStorage } from '@qap/engine';
+
+import { openViewerFile } from '../server/viewer-files.js';
 
 /**
  * Generador de reportes HTML autocontenido (S5-003).
@@ -24,38 +27,26 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/**
- * Interfaz local para extender IStorage y soportar lecturas binarias
- * de forma estrictamente tipada sin violar reglas de ESLint.
- */
-interface ExtendedStorage extends IStorage {
-  readBuffer?: (path: string) => Promise<Buffer>;
-}
+const SCREENSHOT_PATH = /^\.qa\/(?:reports\/screenshots\/|runtime\/runs\/[A-Za-z0-9_-]+\/artifacts\/|executions\/[A-Za-z0-9_-]+\/)(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9._-]+\.png$/i;
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
-/**
- * Lee una screenshot desde el storage y la convierte a data URI base64.
- */
-async function screenshotToDataUri(
-  storage: IStorage,
-  relativePath: string,
-): Promise<string | null> {
+function screenshotToDataUri(storage: IStorage, relativePath: string): string | null {
+  if (!SCREENSHOT_PATH.test(relativePath)) return null;
   try {
-    const exists = await storage.exists(relativePath);
-    if (!exists) return null;
-
-    const extStorage = storage as ExtendedStorage;
-   
-   if (typeof extStorage.readBuffer !== 'function') {
-      // Sin lectura binaria no podemos embeber la imagen sin corromperla
-      return null;
+    const root = realpathSync(storage.getProjectRoot());
+    const fd = openViewerFile(root, relativePath.split('/'));
+    if (fd === undefined) return null;
+    try {
+      const { size } = fstatSync(fd);
+      if (size <= PNG_SIGNATURE.length || size > 16 * 1024 * 1024) return null;
+      const image = Buffer.alloc(size);
+      if (readSync(fd, image, 0, size, 0) !== size ||
+          !image.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return null;
+      return 'data:image/png;base64,' + image.toString('base64');
+    } finally {
+      closeSync(fd);
     }
-    const buffer: Buffer = await extStorage.readBuffer(relativePath);
-
-    return `data:image/png;base64,${buffer.toString('base64')}`;
-  } catch {
-    // Si falla la lectura (archivo movido, corrupto, etc.) no rompemos el reporte completo
-    return null;
-  }
+  } catch { return null; }
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -82,16 +73,16 @@ function statusBadge(status: string): string {
 // Render de un paso individual
 // -----------------------------------------------------------------------------
 
-async function renderStep(
+function renderStep(
   step: ExecutedStep,
   index: number,
   caseId: string,
   storage: IStorage,
-): Promise<string> {
+): string {
   let screenshotHtml = '';
 
   if (step.screenshot) {
-    const dataUri = await screenshotToDataUri(storage, step.screenshot);
+    const dataUri = screenshotToDataUri(storage, step.screenshot);
     if (dataUri) {
       screenshotHtml = `
         <div class="step-screenshot">
@@ -136,11 +127,9 @@ async function renderStep(
 // Render de un caso completo (con sus pasos)
 // -----------------------------------------------------------------------------
 
-async function renderCase(caseItem: ExecutedCase, storage: IStorage): Promise<string> {
+function renderCase(caseItem: ExecutedCase, storage: IStorage): string {
   const steps = caseItem.steps ?? [];
-  const stepsHtml = (
-    await Promise.all(steps.map((step, i) => renderStep(step, i, caseItem.id, storage)))
-  ).join('\n');
+  const stepsHtml = steps.map((step, i) => renderStep(step, i, caseItem.id, storage)).join('\n');
 
   const failureInfo = caseItem.failure_type
     ? `<p class="case-failure-type">Tipo de fallo: <code>${escapeHtml(caseItem.failure_type)}</code></p>`

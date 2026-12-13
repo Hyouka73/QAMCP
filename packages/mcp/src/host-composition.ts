@@ -12,7 +12,7 @@ import { QapApplicationService } from './application/application-service.js';
 import { atomicWritePrivateFile, normalizePathKey } from './application/safe-storage.js';
 import { HostReviewQueue } from './host-review.js';
 import { SqliteInterviewDraftStore } from './handlers/interview-draft-store.js';
-import type { TestNavigationAuthorization } from './handlers/test.handler.js';
+import type { SyntheticFixture, TestNavigationAuthorization } from './handlers/test.handler.js';
 import type { DiscoveryAuthorization } from './handlers/discovery.handler.js';
 import { SqliteModuleClosureStore } from './handlers/module-closure-store.js';
 import type { ModuleBinding } from './handlers/module-observation-bridge.js';
@@ -213,6 +213,16 @@ function discoveryPolicy(
 }
 
 /** Exact origins only: an opt-in host policy must never derive consent from tool arguments. */
+function fixturePolicy(raw: string): SyntheticFixture | undefined {
+  try {
+    const { projectId, confirmationDigest, url } = JSON.parse(raw);
+    if ([projectId, confirmationDigest, url].every(value => typeof value === 'string' && value.length > 0)) {
+      return { projectId, confirmationDigest, url };
+    }
+  } catch { /* Invalid host policy never grants a functional run. */ }
+  return undefined;
+}
+
 function testPolicy(input: unknown, projectRoot: string): TestNavigationAuthorization | undefined {
   if (input === undefined) return;
   if (!object(input) || Object.keys(input).some(key => !['allowedOrigins', 'authorizedProfiles'].includes(key)) ||
@@ -401,6 +411,9 @@ export async function loadHostComposition(
         hostTestRegistryPath: testRegistry,
         testAuthorizer: isWindowsInteractive ? new WindowsInteractiveTestAuthorizer() : undefined,
         testAuthorizations: persistedTestAuthorizations,
+        // Host configuration only. No fixture grants from MCP or workspace files.
+        ...(workspaceRoot && env.QAP_MCP_SYNTHETIC_FIXTURE
+          ? { syntheticFixture: fixturePolicy(env.QAP_MCP_SYNTHETIC_FIXTURE) } : {}),
         sessionPersistenceKey,
         authorizationTtlMs,
       },

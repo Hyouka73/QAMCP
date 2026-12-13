@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -182,10 +183,11 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     expect(env.workspaceAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
 
     // 4. Protected authentication via interactive auth authorizer & safe credential provider
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const authRes = await session2.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -306,10 +308,11 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
 
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const authOk = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -342,10 +345,11 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
 
     // Re-authenticate cleanly and resume protected SPA discovery
     staging.setSessionExpired(false);
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const reAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -445,10 +449,11 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     expect(ambiguousPlan.isError).toBe(true);
     expect(ambiguousPlan.data.code).toBe('ambiguous_tenant_scope');
 
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const ambiguousAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -456,10 +461,11 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     expect(ambiguousAuth.data.code).toBe('ambiguous_tenant_scope');
 
     // Supplying explicit tenant_id resolves ambiguity cleanly
+    await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026', 'tenant-acme');
     const explicitAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-acme',
       login_route: '/login',

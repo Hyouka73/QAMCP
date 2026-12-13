@@ -1,3 +1,4 @@
+import { grantFixtureLogin, stageProfile, stageTestSecret } from './fixtures/host-profile.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -55,9 +56,9 @@ it.runIf(process.platform === 'win32')('persists the scoped login across Stdio r
     await client?.close();
     client = new Client({ name: 'qap-start-auth-test', version: '1' });
     await client.connect(new StdioClientTransport({
-      command: process.execPath, args: [serverPath], stderr: 'pipe',
-      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace,
-        ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) },
+      command: process.execPath, args: ['--import', new URL('./fixtures/test-keychain.mjs', import.meta.url).href, serverPath], stderr: 'pipe',
+      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace,
+        },
     }));
   }
   async function call(name: string, args = {}) {
@@ -66,8 +67,14 @@ it.runIf(process.platform === 'win32')('persists the scoped login across Stdio r
   }
   try {
     await connect();
-    const original = await call('qap_start', { base_url: url, credentials: { profile: 'fixture', username, password } });
-    expect(original).toMatchObject({ autenticacion: { status: 'verified', secretSaved: true, profile: 'fixture' },
+    await call('qap_context_set', { base_url: url, source: 'user' });
+    grantFixtureLogin(host, workspace, url, 'fixture');
+    stageProfile(workspace, 'fixture', username, url, '/workspace/home');
+    await stageTestSecret(host, workspace, 'fixture', password);
+    const login = await call('qap_auth_add', { profile: 'fixture', method: 'auto' });
+    expect(login).toMatchObject({ status: 'success', secretSaved: true, profile: { verified: true, id: 'fixture' } });
+    const original = await call('qap_start', { base_url: url });
+    expect(original).toMatchObject({ autenticacion: { status: 'reused', profile: 'fixture' },
       discovery_inicial: { access: 'authenticated', counts: { views: 1 } } });
     expect(posts).toBe(1);
     await connect();
@@ -89,8 +96,7 @@ it.runIf(process.platform === 'win32')('persists the scoped login across Stdio r
   } finally {
     await client?.close();
     const { QapApplicationService } = await import('../application/application-service.js');
-    const { KeychainCredentialProvider } = await import('@qap/auth');
-    const service = new QapApplicationService({ hostRootDir: join(host, 'application'), credentialProvider: new KeychainCredentialProvider() });
+    const service = new QapApplicationService({ hostRootDir: join(host, 'application') });
     try {
       const project = service.findActiveProjectByRoot(workspace);
       if (project) {
@@ -132,9 +138,8 @@ it('starts from a client without roots or elicitation and persists separate MCP 
     client = new Client({ name: 'qap-test-without-roots', version: '1.0.0' });
     await client.connect(new StdioClientTransport({
       command: process.execPath,
-      args: [serverPath],
-      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test',
-        ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}),
+      args: ['--import', new URL('./fixtures/test-keychain.mjs', import.meta.url).href, serverPath],
+      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}),
         QAP_MCP_HOST_DATA_DIR: join(base, 'host'), QAP_MCP_WORKSPACE_ROOT: workspace },
       stderr: 'pipe',
     }));
@@ -281,8 +286,8 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
   async function connect() {
     await client?.close();
     client = new Client({ name: 'qap-inventory-fixture', version: '1' });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe',
-      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace } }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--import', new URL('./fixtures/test-keychain.mjs', import.meta.url).href, serverPath], stderr: 'pipe',
+      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace } }));
   }
   async function call(name: string, args: Record<string, unknown> = {}) {
     const response = await client!.callTool({ name, arguments: { targetPath: workspace, ...args } });
@@ -298,8 +303,11 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
       source_of_truth: { type: 'none', declared: true }, source: 'user' });
     const plan = { plan: [{ module: 'billing', path: '/billing', priority: 'medium' }] };
     expect(await call('qap_session_plan', plan)).toMatchObject({ code: 'initial_inventory_required' });
+    grantFixtureLogin(host, workspace, origin, 'inventory-operator');
+    stageProfile(workspace, 'inventory-operator', 'operator', origin, '/portal');
+    await stageTestSecret(host, workspace, 'inventory-operator', fixturePassword);
     const access = await call('qap_auth_add', { profile: 'inventory-operator', username: 'operator',
-      password: fixturePassword, role: 'operator', verification_route: '/portal', login_route: '/login' });
+      method: 'auto', role: 'operator', verification_route: '/portal', login_route: '/login' });
     expect(access).toMatchObject({ status: 'success' });
     const db = new DatabaseSync(join(host, 'application', 'app-service.sqlite'));
     try {
@@ -367,8 +375,11 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     expect(final.scope).toEqual(firstDossier.scope);
     expect(final.source_refs.filter((ref: { kind: string }) => ref.kind === 'confirmed_requirement')).toEqual([]);
     expect(existsSync(join(workspace, project.module_doc_path))).toBe(true);
+    grantFixtureLogin(host, workspace, origin, 'inventory-reader');
+    stageProfile(workspace, 'inventory-reader', 'reader', origin, '/portal');
+    await stageTestSecret(host, workspace, 'inventory-reader', fixturePassword);
     const reader = await call('qap_auth_add', { profile: 'inventory-reader', username: 'reader',
-      password: fixturePassword, role: 'reader', verification_route: '/portal', login_route: '/login' });
+      method: 'auto', role: 'reader', verification_route: '/portal', login_route: '/login' });
     expect(reader).toMatchObject({ status: 'success' });
     const other = await call('qap_discover', { name: 'inventario-provisional', path: '/portal', profile: 'inventory-reader' });
     const alternate = (await call('qap_project', { action: 'discovery_dossier', revision_id: other.discovery_revision_id })).selected_revision.dossier;
@@ -386,8 +397,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
   } finally {
     await client?.close();
     const { QapApplicationService } = await import('../application/application-service.js');
-    const { KeychainCredentialProvider } = await import('@qap/auth');
-    const service = new QapApplicationService({ hostRootDir: join(host, 'application'), credentialProvider: new KeychainCredentialProvider() });
+    const service = new QapApplicationService({ hostRootDir: join(host, 'application') });
     try {
       const project = service.findActiveProjectByRoot(workspace);
       if (project) {
@@ -412,9 +422,9 @@ it('does not publish discovery after observe G1 is revoked and replaced during n
   await new Promise<void>(done => site.listen(0, '127.0.0.1', done));
   const client = new Client({ name: 'observe-fence', version: '1' });
   try {
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe',
-      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace,
-        ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) } }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--import', new URL('./fixtures/test-keychain.mjs', import.meta.url).href, serverPath], stderr: 'pipe',
+      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), QAP_MCP_HOST_DATA_DIR: host, QAP_MCP_WORKSPACE_ROOT: workspace,
+      } }));
     const url = 'http://127.0.0.1:' + (site.address() as { port: number }).port;
     const pending = client.callTool({ name: 'qap_start', arguments: { targetPath: workspace, base_url: url } });
     await arrived;

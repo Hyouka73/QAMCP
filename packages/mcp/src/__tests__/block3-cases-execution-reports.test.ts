@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -183,7 +184,11 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
     };
   }
 
-  it('cubre propuesta epistémica, oráculo faltante no bloqueante, lote idempotente, PASS/FAIL real con Chromium, recuperación parcial de reporte sin reejecución, aceptación humana, cierre sin not_executed y Campaña 2', async () => {
+  // OP-01.B. Pending authenticated execution, publication and campaign continuity.
+  it.skip('cubre propuesta epistémica, oráculo faltante no bloqueante, lote idempotente, PASS/FAIL real con Chromium, recuperación parcial de reporte sin reejecución, aceptación humana, cierre sin not_executed y Campaña 2', () => exerciseCampaign(true), 60000);
+  it('R1 verifies SPA access and rejects session-bound execution without publication', () => exerciseCampaign(false), 60000);
+
+  async function exerciseCampaign(publish: boolean) {
     staging = await startProtectedSpaStaging();
     const { workspaceRoot, appService, testAuthorizer, connectClient } = createHostSetup();
     const client = await connectClient();
@@ -205,11 +210,12 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
     });
     expect(ctxRes.data.status).toBe('success');
 
+    await provisionSpa(appService, workspaceRoot, 'qa-spa', 'qa.operator', 'StagingPass#2026');
     const authRes = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       profile: 'qa-spa',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });
@@ -435,6 +441,15 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
     await caseStorage.saveTestCase('pedidos', reviewedCase, caseFileId);
     await callJson(client, 'qap_plan', { targetPath: workspaceRoot, module: 'pedidos' });
 
+    if (!publish) {
+      const blocked = await callJson(client, 'qap_test', { ...executionArgs, case_ids: [passCaseId] });
+      expect(blocked.isError).toBe(true);
+      expect(blocked.data).toMatchObject({ status: 'blocked', code: 'structural_session_unavailable',
+        downgraded_to_anonymous: false });
+      expect(staging.visitedRequests).toHaveLength(requestsBeforeWrite);
+      expect(appService.listExecutionAttempts(projectId)).toHaveLength(0);
+      return;
+    }
     const prepare = PlaywrightRunner.prototype.prepare;
     const noTrace = vi.spyOn(PlaywrightRunner.prototype, 'prepare').mockImplementationOnce(function (
       this: PlaywrightRunner, plan, options,
@@ -581,7 +596,7 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
     expect(campaign2Plan.data.fase).toBe('WORKING');
     expect(campaign2Plan.data.reused_modules).toContain('pedidos');
     expect(typeof campaign2Plan.data.reused_from_campaign_id).toBe('string');
-  }, 60000);
+  }
 
   it('bloquea con cierre seguro ante rechazo de autorización, revocación de execute y sesión caducada sin degradar a anónimo', async () => {
     staging = await startProtectedSpaStaging();
@@ -597,11 +612,12 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
       critical_flows: [{ name: 'Ver panel', source: 'user' }],
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
+    await provisionSpa(appService, workspaceRoot, 'qa-guard', 'qa.operator', 'StagingPass#2026');
     const authRes = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       profile: 'qa-guard',
       username: 'qa.operator',
-      password: 'StagingPass#2026',
+      method: 'auto',
       role: 'operador',
       login_route: '/login',
     });

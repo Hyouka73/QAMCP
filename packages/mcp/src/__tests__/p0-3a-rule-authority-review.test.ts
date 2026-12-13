@@ -1,3 +1,4 @@
+import { provisionSpa } from './fixtures/host-profile.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -187,7 +188,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     return { workspaceRoot, openStack, testAuthorizer };
   }
 
-  async function setupStagingProject(client: Client, workspaceRoot: string, origin: string) {
+  async function setupStagingProject(appService: QapApplicationService, client: Client, workspaceRoot: string, origin: string) {
     const createRes = await callJson(client, 'qap_project', {
       action: 'create',
       name: 'Portal Pedidos P0.3a',
@@ -210,15 +211,16 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     });
     expect(ctxRes.isError, JSON.stringify(ctxRes.data)).toBe(false);
 
+    await provisionSpa(appService, workspaceRoot, 'op-a', 'qa.tenant_a', 'TenantAPass#2026', 'tenant-a');
     const authRes = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       profile: 'op-a',
-      environment: 'staging',
+      env: 'staging',
       tenant_id: 'tenant-a',
       role: 'operador',
       login_route: '/login',
       username: 'qa.tenant_a',
-      password: 'TenantAPass#2026',
+      method: 'auto',
     });
     expect(authRes.isError, JSON.stringify(authRes.data)).toBe(false);
 
@@ -347,7 +349,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     const creds = new TestMemoryCredentialProvider();
     const { workspaceRoot, openStack } = createHarness(creds);
     const stack = await openStack();
-    await setupStagingProject(stack.client, workspaceRoot, staging.origin);
+    await setupStagingProject(stack.appService, stack.client, workspaceRoot, staging.origin);
 
     // 1. Ingestar dos documentos que se contradicen en cutoff_hour y una regla no acreditada
     expect((await ingestWorkspaceDoc(
@@ -508,7 +510,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
 
     // A) Sin gateway ni elicitation -> bloqueado
     const stackNoGateway = await openStack();
-    await setupStagingProject(stackNoGateway.client, workspaceRoot, staging.origin);
+    await setupStagingProject(stackNoGateway.appService, stackNoGateway.client, workspaceRoot, staging.origin);
 
     expect((await ingestWorkspaceDoc(
       stackNoGateway.client,
@@ -855,7 +857,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
 
     // 1. Servidor SIN mecanismo humano (ni humanReviewGateway ni elicitation)
     const stackNoGateway = await openStack();
-    await setupStagingProject(stackNoGateway.client, workspaceRoot, staging.origin);
+    await setupStagingProject(stackNoGateway.appService, stackNoGateway.client, workspaceRoot, staging.origin);
 
     const project = stackNoGateway.appService.findActiveProjectByRoot(workspaceRoot)!;
     const modRecord = stackNoGateway.appService.upsertModule({
