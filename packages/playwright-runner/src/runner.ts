@@ -115,6 +115,7 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   /** Trusted MCP host options for a single-origin, read-only execution. */
   interactiveReadOnly?: boolean;
   structuralNavigationUrls?: readonly string[];
+  onUnevaluatedScript?: () => void;
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
@@ -717,6 +718,11 @@ export class PlaywrightRunner implements IRunner {
               requireSuccessfulNavigation: Boolean(options.structuralNavigationUrls),
             });
 
+            if (options.structuralNavigationUrls && options.onUnevaluatedScript && step.type === 'navigate') {
+              // Inspect the static DOM only. Never run application scripts or return page content.
+              const dynamic = await page.locator('script, noscript, [onload], [onerror]').count().catch(() => -1);
+              if (dynamic !== 0) options.onUnevaluatedScript();
+            }
             if (shouldRecordPhysicalArtifacts && (step.type === 'navigate' || step.type === 'fill')) {
               await installEvidenceDomSanitizer(context, page);
               await maskSensitiveDomBeforeCapture(page);

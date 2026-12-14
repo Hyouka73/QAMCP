@@ -22,7 +22,7 @@ El [inventario de procedencia y SHA-256](PROCEDENCIA.json) identifica los bytes 
 
 - La ratificación documental de [MCP-PRO-01 v1.2](../../cierre-av-01/acta-ratificacion-mcp-pro-01-v1.2.md) conserva sus reservas de calificación experimental. La [autorización acotada de G0-01.a](../../cierre-av-01/acta-autorizacion-g0-01-a.md) conserva su propia línea base. Su estado registrado sigue siendo **SIN ADJUDICACIÓN. ENTORNO NO ADMITIDO**.
 - El cierre de C3 mantiene los umbrales originales, los contadores agotados y los resultados procedentes de narrativa en `discovery_only`. El contrato C3-S exige autorización expresa separada para la ejecución definitiva. La evaluación definitiva y 0D siguen sin iniciar. El destino financiero y su referencia permanecen sellados.
-- Las preferencias del propietario sobre distribución, UTCP y mobile orientan el producto. El [acta CODEX-OP-01](decisiones/acta-codex-op-01.md) habilita un carril operativo acotado.
+- Las preferencias del propietario sobre distribución, UTCP y mobile orientan el producto. El [acta CODEX-OP-01](decisiones/acta-codex-op-01.md) habilita un carril operativo acotado. La [autorización CODEX-OP-02](decisiones/acta-codex-op-02.md) cubre continuidad local entre clientes MCP.
 
 ## Pendientes de custodia
 

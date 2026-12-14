@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export  default defineConfig({
     test: {
+    setupFiles: ['../../scripts/vitest-setup.mjs'],
        // Los tests de este paquete manipulan process.cwd() (discover.test.ts
     // usa process.chdir() para simular un proyecto en un directorio temporal).
     // process.cwd() es un estado global del proceso de Node, compartido

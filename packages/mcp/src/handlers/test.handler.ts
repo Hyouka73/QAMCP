@@ -949,6 +949,7 @@ export class TestHandler implements IMcpToolHandler {
     // 8. Safe Runner Execution (R2 / F7 / F8)
     const runner = this.options.runner ?? new PlaywrightRunner();
     const browserMode = args.headed === true ? 'headed' : 'headless';
+    let unevaluatedScript = false;
     const runnerOptions: PlaywrightRunnerOptions = {
       projectRoot: rootDir,
       environment,
@@ -964,6 +965,7 @@ export class TestHandler implements IMcpToolHandler {
       allowedOrigins: fixture && envOrigin ? [envOrigin] : allowedOrigins,
       ...(fixture && envOrigin ? {
         interactiveReadOnly: true, structuralNavigationUrls: [fixture.url],
+        onUnevaluatedScript: () => { unevaluatedScript = true; },
         recordVideo: this.options.fixtureVideo === true, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
@@ -1123,6 +1125,10 @@ export class TestHandler implements IMcpToolHandler {
 
     if (fixture && attemptId) {
       const verdict = evaluateFixtureEffect(fixture, attemptId, executionResult);
+      if (unevaluatedScript && verdict !== 'passed') {
+        return result({ status: 'blocked', code: 'javascript_not_evaluated',
+          functional_verdict: 'indeterminate' }, true);
+      }
       if (verdict !== 'passed' && verdict !== 'failed') {
         return result({ status: verdict === 'error' ? 'error' : 'blocked',
           code: verdict === 'error' ? 'fixture_execution_error' : 'execution_evidence_missing',

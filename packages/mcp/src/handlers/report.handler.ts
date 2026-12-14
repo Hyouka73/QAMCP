@@ -41,6 +41,23 @@ const SAFE_EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const FORMATS: readonly ReportFormat[] = ['all', 'html', 'markdown', 'junit', 'json'];
 
 /** Semantic evidence integrity; JSON schema validation runs separately. */
+export function verifyCommittedEvidence(root: string, candidate: ExecutionResult,
+  attempt: import('@qap/shared').ExecutionAttemptRecord | undefined) {
+  if (attempt?.module_key !== candidate.module || !candidate.attempt_id ||
+      attempt.attempt_id !== candidate.attempt_id || !attempt.finished_at ||
+      !attempt.raw_execution_path || !attempt.result_digest ||
+      !['completed', 'partial', 'technical_error'].includes(attempt.status)) return 'execution_not_canonical';
+  const digest = createHash('sha256').update(JSON.stringify(candidate)).digest('hex');
+  if (attempt.result_digest !== digest) return 'execution_digest_mismatch';
+  try {
+    if (!hasCommittedRun(root, attempt.attempt_id)) return 'execution_not_canonical';
+  } catch {
+    return 'execution_not_canonical';
+  }
+  if (!hasPhysicalVerdictEvidence(root, attempt.attempt_id, candidate)) return 'execution_evidence_missing';
+  return null;
+}
+
 export function validateReportEvidence(evidence: ExecutionResult): boolean {
   return isInternallyConsistentExecution(evidence);
 }
@@ -172,22 +189,8 @@ export class ReportHandler implements IMcpToolHandler {
 
     const attempts = appProject && appService ? appService.listExecutionAttempts(appProject.project_id, args.module) : [];
     const byExecutionId = new Map(attempts.map(attempt => [attempt.execution_id, attempt]));
-    const canonicalExecutionState = (candidate: ExecutionResult) => {
-      const attempt = byExecutionId.get(candidate.execution_id);
-      if (attempt?.module_key !== candidate.module || !candidate.attempt_id ||
-          attempt.attempt_id !== candidate.attempt_id || !attempt.finished_at ||
-          !attempt.raw_execution_path || !attempt.result_digest ||
-          !['completed', 'partial', 'technical_error'].includes(attempt.status)) return 'execution_not_canonical';
-      const digest = createHash('sha256').update(JSON.stringify(candidate)).digest('hex');
-      if (attempt.result_digest !== digest) return 'execution_digest_mismatch';
-      try {
-        if (!hasCommittedRun(root, attempt.attempt_id)) return 'execution_not_canonical';
-      } catch {
-        return 'execution_not_canonical';
-      }
-      if (!hasPhysicalVerdictEvidence(root, attempt.attempt_id, candidate)) return 'execution_evidence_missing';
-      return null;
-    };
+    const canonicalExecutionState = (candidate: ExecutionResult) =>
+      verifyCommittedEvidence(root, candidate, byExecutionId.get(candidate.execution_id));
 
     let executionId = args.executionId;
     if (!executionId && appProject && appService) {

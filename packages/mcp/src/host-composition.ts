@@ -215,8 +215,16 @@ function discoveryPolicy(
 /** Exact origins only: an opt-in host policy must never derive consent from tool arguments. */
 function fixturePolicy(raw: string): SyntheticFixture | undefined {
   try {
-    const { projectId, confirmationDigest, url } = JSON.parse(raw);
-    if ([projectId, confirmationDigest, url].every(value => typeof value === 'string' && value.length > 0)) {
+    if (raw.length > 2048) return;
+    const value: unknown = JSON.parse(raw);
+    if (!object(value) || Object.keys(value).length !== 3) return;
+    const { projectId, confirmationDigest, url } = value;
+    if (typeof projectId !== 'string' || !/^[\w-]{1,128}$/.test(projectId) ||
+        typeof confirmationDigest !== 'string' || !/^[a-f0-9]{64}$/.test(confirmationDigest) ||
+        typeof url !== 'string') return;
+    const target = new URL(url);
+    if (target.protocol === 'http:' && target.hostname === '127.0.0.1' && target.port &&
+        !target.username && !target.password && !/[?#]/.test(url) && target.href === url) {
       return { projectId, confirmationDigest, url };
     }
   } catch { /* Invalid host policy never grants a functional run. */ }
@@ -411,8 +419,10 @@ export async function loadHostComposition(
         hostTestRegistryPath: testRegistry,
         testAuthorizer: isWindowsInteractive ? new WindowsInteractiveTestAuthorizer() : undefined,
         testAuthorizations: persistedTestAuthorizations,
+        ...(workspaceRoot && env.QAP_MCP_CONTINUITY !== undefined
+          ? { continuityPolicy: env.QAP_MCP_CONTINUITY } : {}),
         // Host configuration only. No fixture grants from MCP or workspace files.
-        ...(workspaceRoot && env.QAP_MCP_SYNTHETIC_FIXTURE
+        ...(workspaceRoot && env.NODE_ENV === 'test' && env.QAP_MCP_SYNTHETIC_FIXTURE
           ? { syntheticFixture: fixturePolicy(env.QAP_MCP_SYNTHETIC_FIXTURE) } : {}),
         sessionPersistenceKey,
         authorizationTtlMs,

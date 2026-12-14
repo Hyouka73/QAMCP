@@ -10,7 +10,7 @@ const one = (...values: string[]) => ({ enum: values });
 const object = (properties: Record<string, unknown>, required = Object.keys(properties), extra = false) =>
   ({ type: 'object', properties, required, additionalProperties: extra });
 const array = (items: unknown) => ({ type: 'array', items });
-export const knowledgeKinds = ['application', 'environment', 'role', 'observation', 'inference',
+export const knowledgeKinds = ['application', 'environment', 'role', 'observation', 'inference', 'continuity',
   'requirement', 'assessment', 'module', 'view', 'action_target', 'flow', 'evidence', 'relation'] as const;
 const ref = object({ kind: one(...knowledgeKinds), id: text, revision: { type: 'integer', minimum: 1 } }, ['kind', 'id']);
 const evidence = object({ id: text, kind: one('screenshot', 'network_har', 'http_recon_metadata', 'dom_snippet', 'console_log'),
@@ -27,7 +27,19 @@ const verification = object({ mechanism: one('oracle', 'formal_test', 'developer
 const cleanup = object({ cleanup_mode: one('clear_cache_only', 'fresh_context', 'retain_session', 'isolated_storage'),
   clear_cookies: bool, clear_local_storage: bool, clear_session_storage: bool, clear_browser_cache: bool,
   isolate_network: bool, preserve_qap_knowledge: { const: true } });
+const identifier = { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,128}$' };
 const entities: Record<string, unknown> = {
+  continuity: object({
+    id: identifier, application_id: identifier, project_id: identifier, objective: one('verify_and_report'),
+    priority: one('normal', 'high'), format: one('markdown', 'json'), policy: one('local_anonymous_once'),
+    pin_digest: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+    module_key: identifier, case_id: identifier, case_version: integer,
+    phase: one('discover', 'test', 'running', 'report', 'done', 'blocked'),
+    discovery_id: identifier, execution_id: identifier, attempt_id: identifier, publication_id: identifier,
+    block: one('discovery_unavailable', 'execution_unavailable', 'javascript_not_evaluated', 'report_unavailable'),
+    proposal: one('review_scope', 'review_evidence'),
+  }, ['id', 'application_id', 'project_id', 'objective', 'priority', 'format', 'policy', 'pin_digest',
+    'module_key', 'case_id', 'case_version', 'phase']),
   application: object({ application_id: text, name: text, base_url: text, created_at: text, subsystems: strings, metadata: { type: 'object' } },
     ['application_id', 'name', 'base_url', 'created_at']),
   environment: object({ environment_id: text, application_id: text, name: text, base_url: text, is_production: bool,

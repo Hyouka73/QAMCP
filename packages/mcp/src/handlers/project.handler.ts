@@ -39,6 +39,7 @@ const PROJECT_ACTIONS = [
   'promote_candidates',
   'discrepancies',
   'resolve_discrepancy',
+  'continuity',
   'discovery_dossier',
   'discovery_dossier_regenerate',
 ] as const;
@@ -74,6 +75,7 @@ const ALLOWED_KEYS = new Set([
   'discrepancy_choice',
   'module_key',
   'revision_id',
+  'section', 'cursor', 'limit', 'expected_revision', 'proposal',
 ]);
 
 const VALID_MODES = new Set<CampaignMode>([
@@ -124,6 +126,7 @@ export class ProjectHandler implements IMcpToolHandler {
       if (!ALLOWED_KEYS.has(key)) return false;
     }
     const action = args.action;
+    if (action !== 'continuity' && ['section', 'cursor', 'limit', 'expected_revision', 'proposal'].some(k => k in args)) return false;
     if (typeof action !== 'string' || !(PROJECT_ACTIONS as readonly string[]).includes(action)) {
       return false;
     }
@@ -197,6 +200,15 @@ export class ProjectHandler implements IMcpToolHandler {
       case 'candidates':
       case 'discrepancies':
         return isNonEmptyString(args.project_id, 128);
+      case 'continuity':
+        return Object.keys(args).every(k => ['targetPath', 'action', 'section', 'limit', 'cursor', 'expected_revision', 'proposal'].includes(k)) &&
+          isNonEmptyString(args.targetPath) && isOptionalString(args.cursor, 2048) &&
+          (args.limit === undefined || Number.isInteger(args.limit) && Number(args.limit) >= 1 && Number(args.limit) <= 10) &&
+          (args.section === undefined || ['history', 'observation', 'inference', 'requirement', 'module'].includes(String(args.section)) && typeof args.section === 'string') &&
+          (args.section !== undefined || args.cursor === undefined) &&
+          (args.proposal === undefined ? args.expected_revision === undefined :
+            (args.proposal === 'review_scope' || args.proposal === 'review_evidence') &&
+            args.section === undefined && Number.isSafeInteger(args.expected_revision));
       case 'discovery_dossier':
         return (
           isOptionalString(args.project_id, 128) &&
@@ -489,6 +501,8 @@ export class ProjectHandler implements IMcpToolHandler {
     const action = args.action as ProjectAction;
     try {
       switch (action) {
+        case 'continuity':
+          return this.dependencies.continuity?.read(args, this.dependencies) ?? this.unavailableProject();
         case 'list': {
           return service.withProjectOperation(() => {
             const listing = service.listProjects({ includeDeleted: args.include_deleted === true });

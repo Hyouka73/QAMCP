@@ -42,6 +42,7 @@ export interface ProjectKnowledgeBinding {
   readonly moduleClosureStore?: IModuleClosureStore;
 }
 export interface StateDependencies {
+  readonly continuity?: import('./continuity.js').Continuity;
   /** Host capability; no MCP argument can install or grant it. */
   readonly prepareWorkspace?: (root: string, url?: string) => Promise<void>;
   readonly applicationService?: QapApplicationService;

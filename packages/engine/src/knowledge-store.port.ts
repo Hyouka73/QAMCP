@@ -6,6 +6,27 @@ import type {
 
 /** VNEXT-002: storage-neutral types; no driver, filesystem or adapter dependencies. */
 export interface KnowledgeEntities {
+  /** Host-selected, single-case read-only work. References only, never page content or credentials. */
+  continuity: {
+    id: string;
+    application_id: string;
+    project_id: string;
+    objective: 'verify_and_report';
+    priority: 'normal' | 'high';
+    format: 'markdown' | 'json';
+    policy: 'local_anonymous_once';
+    pin_digest: string;
+    module_key: string;
+    case_id: string;
+    case_version: number;
+    phase: 'discover' | 'test' | 'running' | 'report' | 'done' | 'blocked';
+    discovery_id?: string;
+    execution_id?: string;
+    attempt_id?: string;
+    publication_id?: string;
+    block?: 'discovery_unavailable' | 'execution_unavailable' | 'javascript_not_evaluated' | 'report_unavailable';
+    proposal?: 'review_scope' | 'review_evidence';
+  };
   application: ApplicationContext;
   environment: EnvironmentPolicy;
   role: RolePermissionScope;

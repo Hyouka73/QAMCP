@@ -98,6 +98,10 @@ export class KnowledgeCommitPlanner {
       trace.evidence_refs.some(ref => ref.kind !== 'evidence')) fail();
     let valid = true;
     switch (write.kind) {
+      case 'continuity': valid = write.entity.case_version > 0 &&
+        (write.entity.phase !== 'blocked' || !!write.entity.block) &&
+        (!['report', 'done'].includes(write.entity.phase) || !!(write.entity.attempt_id && write.entity.execution_id)) &&
+        (write.entity.phase !== 'done' || !!write.entity.publication_id); break;
       case 'application': valid = !!(write.entity.name && write.entity.base_url && write.entity.created_at); break;
       case 'environment': valid = !!(write.entity.name && write.entity.base_url &&
         Array.isArray(write.entity.safe_domains) && typeof write.entity.is_production === 'boolean' &&

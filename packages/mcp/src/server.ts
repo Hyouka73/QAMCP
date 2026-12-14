@@ -120,6 +120,7 @@ import { renderCanonicalSessionReport } from './handlers/canonical-session-repor
 import { handleScopedRuleResolution } from './handlers/rule-resolution-handler.js';
 import { binding as knowledgeBinding, projectRoot as authorizedProjectRoot, readContext, result as canonicalResult } from './handlers/state-services.js';
 import { hasLegacyViewContext, legacyInterviewBlocked } from './handlers/legacy-discovery-contract.js';
+import { Continuity } from './handlers/continuity.js';
 import { ProjectHandler } from './handlers/project.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
@@ -308,6 +309,7 @@ export interface McpServerOptions extends StateDependencies {
   readonly clientWorkspaceRoots?: boolean;
   readonly discoveryAuthorizations?: readonly DiscoveryAuthorization[];
   readonly syntheticFixture?: SyntheticFixture;
+  readonly continuityPolicy?: string;
   readonly fixtureVideo?: boolean;
   readonly testAuthorizations?: readonly TestNavigationAuthorization[];
   readonly testAuthorizer?: ITestAuthorizer;
@@ -467,7 +469,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       return true;
     } catch { return false; }
   };
+  const continuity = new Continuity(options.syntheticFixture, options.continuityPolicy);
   const dependencies: StateDependencies = {
+    continuity,
     projectRoots: authorizedRoots,
     isRegisteredProjectRoot: root => {
       try {
@@ -1427,7 +1431,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         const isBootstrapTrigger = ['qap_start', 'qap_status', 'qap_init', 'qap_context_set'].includes(name);
         const shouldRehydrateWorkspace =
           !isBootstrapTrigger &&
-          ['qap_auth_add', 'qap_auth_list', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_rules_set', 'qap_plan', 'qap_test', 'qap_report', 'qap_module_close', 'qap_session_close'].includes(name) &&
+          ((name === 'qap_project' && rawArgs?.action === 'continuity') || ['qap_auth_add', 'qap_auth_list', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_rules_set', 'qap_plan', 'qap_test', 'qap_report', 'qap_module_close', 'qap_session_close'].includes(name)) &&
           Boolean(applicationService?.findActiveProjectByRoot(targetPath) || existsSync(join(targetPath, '.qa')));
         if (isBootstrapTrigger || shouldRehydrateWorkspace) {
           try {
@@ -1499,6 +1503,12 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       }
     }
     eventBinding = eventWorkspace ? workspaceBindings.find(item => normalizePathKey(item.projectRoot) === normalizePathKey(eventWorkspace!)) : undefined;
+    if (eventBinding && (name === 'qap_start' || name === 'qap_context_set') &&
+        await continuity.active(eventBinding)) {
+      if (name === 'qap_start') return continuity.read({ targetPath: eventWorkspace }, dependencies);
+      if (Object.keys(rawArgs ?? {}).some(k => !['targetPath', 'base_url'].includes(k)))
+        return canonicalResult({ status: 'blocked', code: 'continuity_host_intent' }, true);
+    }
     const scopedProject = allowScopedProfiles && eventWorkspace
       ? applicationService?.findActiveProjectByRoot(eventWorkspace) : undefined;
     if (name === 'qap_auth_add' && scopedProject && applicationService && eventWorkspace &&
@@ -1807,7 +1817,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         try { cleanupDeletedRoot(recoveredRoot); }
         catch { return canonicalResult({ status: 'blocked', code: 'project_delete_registry_cleanup_failed' }, true); }
       }
-      const dispatchResult = await dispatch(request.params);
+      const dispatchResult = applicationService && options.workspaceBootstrap &&
+          ['qap_discover', 'qap_test', 'qap_report'].includes(name)
+        ? await continuity.run(name, request.params.arguments ?? {}, eventBinding, dependencies,
+          () => dispatch(request.params))
+        : await dispatch(request.params);
       if (hostManagedMode && name === 'qap_project' && !dispatchResult.isError &&
           (action === 'select' || action === 'resume' || action === 'create')) {
         try {

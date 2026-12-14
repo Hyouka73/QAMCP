@@ -137,6 +137,9 @@ async function startLocalHttpServer(): Promise<{ server: HttpServer; port: numbe
         if (barrier) { barrier.arrived(); void barrier.released.then(respond); } else respond();
       } else if (url === '/technical') {
         res.writeHead(500).end('Approved Page');
+      } else if (url === '/js-required') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<h1 id="title">Loading</h1><script>document.querySelector("h1").textContent="Approved Page"</script>');
       } else if (url === '/failed') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<!DOCTYPE html><html><body><h1 id="title">Denied Page</h1></body></html>');
@@ -1307,7 +1310,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
   }, 45000);
 
   it.each([
-    ['/failed', 'fail'], ['/technical', 'error'], ['/approved', 'pass'],
+    ['/js-required', 'indeterminate'], ['/failed', 'fail'], ['/technical', 'error'], ['/approved', 'pass'],
   ])('R1 fixture %s has a distinct verdict %s and rejects a stale pin', async (path: string, verdict: string) => {
     const url = localServerUrl + path;
     const { root, host, projectId, confirmationDigest } = await setupAuthorizedMcpWorkspace([
@@ -1333,6 +1336,11 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const result = await run(confirmationDigest);
       expect(result, JSON.stringify(result)).toMatchObject({ functional_verdict: verdict });
       expect(hits).toBe(1);
+      if (verdict === 'indeterminate') {
+        expect(result.code).toBe('javascript_not_evaluated');
+        expect(result).not.toHaveProperty('execution_id');
+        return;
+      }
       for (const command of ['test', 'run']) {
         const invoke = promisify(execFile)(process.execPath, [resolve('../cli/dist/entrypoint.js'), command, 'mcp-mod'], {
           cwd: root, timeout: 25000, windowsHide: true,
