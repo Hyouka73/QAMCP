@@ -1,0 +1,15 @@
+demo/local/
+demo/r1/
+*.sqlite*
+.tmp/
+dist/
+node_modules/
+expediente/
+expediente-r1/
+cierre-mem-0a/
+.codex/
+.claude/
+.mcp.json
+*.jsonl
+*.tar
+*.zip
