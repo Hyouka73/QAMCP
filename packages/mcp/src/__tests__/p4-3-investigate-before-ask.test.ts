@@ -6,17 +6,17 @@ import { parsePrdContent } from '@qap/knowledge';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import YAML from 'yaml';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer, testHost } from './fixtures/authorized-host.js';
 
 describe('P4.3 Suite: Investigar antes de preguntar, Auto-ingesta, Confirmación única y Payload autosuficiente', () => {
   let tempDir: string;
-  let server: ReturnType<typeof createMcpServer>;
+  let server: ReturnType<typeof createAuthorizedMcpServer>;
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'qap-p43-test-'));
     // The server captures allowed roots when it is constructed. Temporary
     // fixture paths must be explicitly authorized by the host, not by tool args.
-    server = createMcpServer({ projectRoots: [tempDir] });
+    server = createAuthorizedMcpServer({ projectRoots: [tempDir], managed: true });
   });
 
   afterEach(() => {
@@ -35,9 +35,19 @@ describe('P4.3 Suite: Investigar antes de preguntar, Auto-ingesta, Confirmación
     return { res, parsed, text };
   }
 
+  /** The agent sends the document it read; the project cites it by its ingested id, never by path. */
+  async function declareDocument(docContent: string, args: Record<string, unknown> = {}) {
+    const ingested = await callTool('qap_context_ingest', { docContent, ...args });
+    expect(ingested.parsed.status, ingested.text).toBe('success');
+    const ref = ingested.parsed.provenance.doc_id as string;
+    expect(ref).toMatch(/^doc-[a-f0-9]{8}$/);
+    const declared = await callTool('qap_context_set', { source_of_truth: { type: 'prd', ref, declared: true, source: 'user' }, ...args });
+    return { ref, ingested, declared };
+  }
+
   // CRITERIO 3: Tests de MCP
   describe('Criterio 3: Contrato MCP P4.3', () => {
-    it('3.1: qap_context_set con "PRD_diff.md" escrito libre ingiere en la misma llamada y la siguiente acción NO es abierta', async () => {
+    it('3.1: el contenido de PRD_diff.md se ingiere, se declara por doc_id y la siguiente acción NO es abierta', async () => {
       // Crear PRD_diff.md en el workspace
       const prdContent = `# Especificación de Sistema
 ## Objetivo
@@ -54,20 +64,19 @@ Plataforma integral de auditoría y aseguramiento de calidad de software con ins
       writeFileSync(join(tempDir, 'PRD_diff.md'), prdContent, 'utf-8');
 
       // 1. Inicializar
-      const initRes = await callTool('qap_init', { projectName: 'prd-diff-test' });
+      const initRes = await callTool('qap_init', { projectName: 'prd-diff-test', baseUrl: 'http://localhost:3000' });
       expect(initRes.parsed.status).toBe('success');
       expect(initRes.parsed.scan).toBeDefined();
       expect(initRes.parsed.scan.documentos.some((d: any) => d.nombre === 'PRD_diff.md')).toBe(true);
 
-      // 2. Llamar qap_context_set con texto libre "PRD_diff.md"
-      const setRes = await callTool('qap_context_set', {
-        source_of_truth: 'PRD_diff.md',
-      });
+      // 2. La ruta escrita libre se rechaza sin leer; el contenido enviado se ingiere y se declara por id
+      expect((await callTool('qap_context_set', { source_of_truth: 'PRD_diff.md' })).parsed)
+        .toMatchObject({ status: 'error', code: 'direct_document_path_unavailable' });
+      const { ref, declared: setRes } = await declareDocument(prdContent);
 
       expect(setRes.parsed.status).toBe('success');
-      expect(setRes.parsed.context.source_of_truth.ref).toBe('PRD_diff.md');
+      expect(setRes.parsed.context.source_of_truth.ref).toBe(ref);
       expect(setRes.parsed.context.source_of_truth.declared).toBe(true);
-      // Auto-ingesta ejecutada en la misma llamada:
       expect(setRes.parsed.context.objective).toContain('Plataforma integral de auditoría');
       expect(setRes.parsed.context.objective_source).toBe('inferred');
       expect(setRes.parsed.context.roles.map((r: any) => r.name)).toContain('Auditor');
@@ -94,24 +103,30 @@ npm run build
 `;
       writeFileSync(join(tempDir, 'spec.txt'), docContent, 'utf-8');
 
-      await callTool('qap_init', {});
-      const setRes = await callTool('qap_context_set', {
-        source_of_truth: { type: 'prd', ref: 'spec.txt', declared: true, source: 'user' },
-      });
+      await callTool('qap_init', { baseUrl: 'http://localhost:3000' });
+
+      // Con documentación sin analizar, requiere un paso de trabajo del agente antes de preguntar al usuario
+      const pending = (await callTool('qap_status', {})).parsed.siguiente_accion;
+      expect(pending.tipo).toBe('trabajo');
+      expect(pending.tool).toBe('qap_context_ingest');
+      expect(pending.descripcion).toContain('docContent');
+      expect(pending.descripcion).toContain('propuesta');
+      expect(pending.pregunta).toBeUndefined();
+
+      const { ref, declared: setRes } = await declareDocument(docContent);
 
       // Como el objetivo y flujos no se extrajeron por heurística regex, requiere paso de trabajo antes de preguntar
       expect(setRes.parsed.siguiente_accion.tipo).toBe('trabajo');
       expect(setRes.parsed.siguiente_accion.tool).toBe('qap_context_ingest');
-      expect(setRes.parsed.siguiente_accion.descripcion).toContain("Lee el archivo 'spec.txt'");
+      expect(setRes.parsed.siguiente_accion.descripcion).toContain(`documento ingerido '${ref}'`);
       expect(setRes.parsed.siguiente_accion.descripcion).toContain('propuesta');
     });
 
     it('3.3: propuesta del agente se guarda como inferred con evidence y no avanza la fase', async () => {
-      writeFileSync(join(tempDir, 'manual.md'), '# Manual del Operador\nInformación técnica', 'utf-8');
-      await callTool('qap_init', {});
-      await callTool('qap_context_set', {
-        source_of_truth: { type: 'prd', ref: 'manual.md', declared: true, source: 'user' },
-      });
+      const manual = '# Manual del Operador\nInformación técnica';
+      writeFileSync(join(tempDir, 'manual.md'), manual, 'utf-8');
+      await callTool('qap_init', { baseUrl: 'http://localhost:3000' });
+      await declareDocument(manual);
 
       const propuestaAgente = {
         objetivo: 'Automatización de inspecciones y pruebas E2E en staging',
@@ -125,7 +140,7 @@ npm run build
       };
 
       const ingestRes = await callTool('qap_context_ingest', {
-        docPath: 'manual.md',
+        docContent: manual,
         propuesta: propuestaAgente,
       });
 
@@ -144,20 +159,22 @@ npm run build
     });
 
     it('3.4: la ingesta no degrada source user', async () => {
-      writeFileSync(join(tempDir, 'prd.md'), '# PRD\n## Objetivo\nObjetivo del documento PRD', 'utf-8');
-      await callTool('qap_init', {});
+      const prd = '# PRD\n## Objetivo\nObjetivo del documento PRD';
+      writeFileSync(join(tempDir, 'prd.md'), prd, 'utf-8');
+      await callTool('qap_init', { baseUrl: 'http://localhost:3000' });
+      const { ref } = await declareDocument(prd);
 
       // Usuario declara objetivo y rol explícitamente (source: user)
       await callTool('qap_context_set', {
         objective: 'Objetivo definido manualmente por el usuario',
         objective_source: 'user',
         roles: [{ name: 'Admin', description: 'Super usuario', source: 'user' }],
-        source_of_truth: { type: 'prd', ref: 'prd.md', declared: true, source: 'user' },
+        source_of_truth: { type: 'prd', ref, declared: true, source: 'user' },
       });
 
       // Agente llama a qap_context_ingest
       const ingestRes = await callTool('qap_context_ingest', {
-        docPath: 'prd.md',
+        docContent: prd,
         propuesta: {
           objetivo: 'Objetivo alternativo del documento',
           roles: ['Admin', 'Lector'],
@@ -183,15 +200,14 @@ npm run build
     });
 
     it('3.5: confirmación única (confirmo todo / corregir con seguimiento) y render_texto presente y consistente', async () => {
-      writeFileSync(join(tempDir, 'spec.md'), '# Spec\n## Objetivo\nSistema de gestión hospitalaria\n## Roles\nMédico, Paciente\n## Rutas\n/consultas, /citas', 'utf-8');
+      const spec = '# Spec\n## Objetivo\nSistema de gestión hospitalaria\n## Roles\nMédico, Paciente\n## Rutas\n/consultas, /citas';
+      writeFileSync(join(tempDir, 'spec.md'), spec, 'utf-8');
       await callTool('qap_init', { baseUrl: 'http://localhost:3000' });
-      await callTool('qap_context_set', {
-        source_of_truth: 'spec.md',
-      });
+      await declareDocument(spec);
 
       // Ingesta con propuesta para llenar todos los campos clave
       await callTool('qap_context_ingest', {
-        docPath: 'spec.md',
+        docContent: spec,
         propuesta: {
           objetivo: 'Sistema integral de gestión clínica y agendas médicas',
           roles: ['Médico', 'Paciente'],
@@ -290,35 +306,31 @@ Sistema de gestión de pruebas y calidad continua para aplicaciones web compleja
       expect(initRes.parsed.fase).toBe('ONBOARDING');
       expect(initRes.parsed.siguiente_accion.tipo).toBe('entrevista');
       expect(initRes.parsed.siguiente_accion.pregunta.id).toBe('onboarding.fuente_de_verdad');
-      // Debe citar la extracción preliminar en la pregunta de fuente de verdad (E2b)
-      expect(initRes.parsed.siguiente_accion.pregunta.texto).toContain("Encontré 'PRD_diff.md'");
-      expect(initRes.parsed.siguiente_accion.pregunta.texto).toContain('Sistema de gestión de pruebas');
+      // Ofrece el documento detectado sin haber leído ni citado su contenido por ruta
+      expect(initRes.parsed.siguiente_accion.pregunta.opciones.some((o: any) => o.etiqueta.includes('PRD_diff.md'))).toBe(true);
+      expect(initRes.parsed.siguiente_accion.pregunta.texto).not.toContain('Sistema de gestión de pruebas');
 
       // 2. El usuario selecciona la fuente de verdad
-      const setRes = await callTool('qap_context_set', {
-        source_of_truth: 'PRD_diff.md',
-      });
+      const { declared: setRes } = await declareDocument(prdDiff);
 
-      // El servidor auto-ingirió el documento en la misma llamada (E2a)
       expect(setRes.parsed.context.objective).toBeDefined();
       expect(setRes.parsed.context.roles.length).toBeGreaterThan(0);
 
       const actionAfterSet = setRes.parsed.siguiente_accion;
 
-      if (actionAfterSet.tipo === 'trabajo') {
-        expect(actionAfterSet.tool).toBe('qap_context_ingest');
-        const ingestRes = await callTool('qap_context_ingest', {
-          docPath: 'PRD_diff.md',
-          propuesta: {
-            flujos_criticos: [{ name: 'Verificación de calidad', evidence: 'Sección rutas' }],
-          },
-        });
-        expect(ingestRes.parsed.siguiente_accion.pregunta.id).toBe('onboarding.confirmar_resumen');
-      } else {
-        expect(actionAfterSet.tipo).toBe('entrevista');
-        expect(actionAfterSet.pregunta.id).toBe('onboarding.confirmar_resumen');
-        expect(actionAfterSet.pregunta.formato).toBe('una_opcion');
-      }
+      // Faltan flujos: es trabajo del agente completar la propuesta, no una pregunta al usuario
+      expect(actionAfterSet.tipo).toBe('trabajo');
+      expect(actionAfterSet.tool).toBe('qap_context_ingest');
+      const ingestRes = await callTool('qap_context_ingest', {
+        docContent: prdDiff,
+        propuesta: {
+          flujos_criticos: [{ name: 'Verificación de calidad', evidence: 'Sección rutas' }],
+        },
+      });
+      expect(ingestRes.parsed.siguiente_accion.tipo).toBe('trabajo');
+      const summary = (await callTool('qap_status', {})).parsed.siguiente_accion;
+      expect(summary.pregunta.id).toBe('onboarding.confirmar_resumen');
+      expect(summary.pregunta.formato).toBe('una_opcion');
 
       // 3. El usuario responde "Confirmo todo"
       const confirmRes = await callTool('qap_context_set', {
@@ -334,10 +346,11 @@ Sistema de gestión de pruebas y calidad continua para aplicaciones web compleja
     it('valida respuestas y payloads de regresión P4.3', async () => {
       // 1. Fixture con PRD_diff.md, front/ con vite, back/, docs/
       const fixDir = mkdtempSync(join(tempDir, 'qap-rep-fix-'));
+      testHost().authorize(fixDir);
       mkdirSync(join(fixDir, 'front'), { recursive: true });
       mkdirSync(join(fixDir, 'back'), { recursive: true });
       mkdirSync(join(fixDir, 'docs'), { recursive: true });
-      writeFileSync(join(fixDir, 'PRD_diff.md'), `# PRD EXATO
+      const prdFix = `# PRD EXATO
 ## Objetivo
 Sistema de gestión de pruebas automatizadas y trazabilidad.
 
@@ -348,7 +361,8 @@ Sistema de gestión de pruebas automatizadas y trazabilidad.
 ## Rutas
 /dashboard
 /suites
-`, 'utf-8');
+`;
+      writeFileSync(join(fixDir, 'PRD_diff.md'), prdFix, 'utf-8');
       writeFileSync(join(fixDir, 'front', 'package.json'), JSON.stringify({
         name: 'front-app',
         scripts: { dev: 'vite' },
@@ -356,33 +370,30 @@ Sistema de gestión de pruebas automatizadas y trazabilidad.
       writeFileSync(join(fixDir, 'docs', 'manual.md'), '# Manual\nGuía de uso', 'utf-8');
 
       // JSON 1: qap_init sobre fixture
-      const initRes = await callTool('qap_init', { targetPath: fixDir });
+      const initRes = await callTool('qap_init', { targetPath: fixDir, baseUrl: 'http://localhost:3000' });
       expect(initRes.parsed.status).toBe('success');
 
       // Scan literal
       const scanContent = readFileSync(join(fixDir, '.qa', 'project', 'scan.json'), 'utf-8');
       expect(scanContent).toContain('PRD_diff.md');
 
-      // JSON 2: qap_context_set con "PRD_diff.md" escrito libre
-      const setRes = await callTool('qap_context_set', {
-        targetPath: fixDir,
-        source_of_truth: 'PRD_diff.md',
-      });
+      // JSON 2: qap_context_set con el documento ingerido
+      const { declared: setRes } = await declareDocument(prdFix, { targetPath: fixDir });
       expect(setRes.parsed.status).toBe('success');
 
       // Escenario para JSON 3 y JSON 4: Documento sin objetivo claro
       const noObjDir = mkdtempSync(join(tempDir, 'qap-rep-noobj-'));
-      writeFileSync(join(noObjDir, 'spec.txt'), 'Notas breves sin encabezados ni estructura formal', 'utf-8');
+      testHost().authorize(noObjDir);
+      const notes = 'Notas breves sin encabezados ni estructura formal';
+      writeFileSync(join(noObjDir, 'spec.txt'), notes, 'utf-8');
       await callTool('qap_init', { targetPath: noObjDir, baseUrl: 'http://localhost:3000' });
-      const setNoObj = await callTool('qap_context_set', {
-        targetPath: noObjDir,
-        source_of_truth: 'spec.txt',
-      });
+      const { declared: setNoObj } = await declareDocument(notes, { targetPath: noObjDir });
+      expect(setNoObj.parsed.status).toBe('success');
       expect(setNoObj.parsed.siguiente_accion.tipo).toBe('trabajo');
 
       const ingestRes = await callTool('qap_context_ingest', {
         targetPath: noObjDir,
-        docPath: 'spec.txt',
+        docContent: notes,
         propuesta: {
           objetivo: 'Objetivo extraído por el agente leyendo spec.txt',
           roles: ['Operador'],
@@ -393,6 +404,7 @@ Sistema de gestión de pruebas automatizadas y trazabilidad.
 
       // Escenario: qap_status sin evidencia de URL
       const noUrlDir = mkdtempSync(join(tempDir, 'qap-rep-nourl-'));
+      testHost().authorize(noUrlDir);
       await callTool('qap_init', { targetPath: noUrlDir });
       const statusNoUrl = await callTool('qap_status', { targetPath: noUrlDir });
       expect(statusNoUrl.parsed.detectedService).toBeUndefined();

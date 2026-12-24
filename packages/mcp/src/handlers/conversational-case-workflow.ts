@@ -343,7 +343,7 @@ async function synthesizeProposalsFromProjectState(
   if (proposals.length === 0) {
     const primaryLabel = observedControls[0] ?? observedHeadings[0] ?? moduleKey;
     proposals.push({
-      title: observedSmoke ? `Visibilidad de un control en ${effectiveRouteHint}` : `Comportamiento de ${primaryLabel}`,
+      title: observedSmoke ? `Visibilidad de un control en ${effectiveRouteHint}` : `Inspeccionar ${primaryLabel} en ${effectiveRouteHint} y registrar controles disponibles`,
       expected_outcome: null,
       oracle_source: 'missing',
       observation: {
@@ -355,7 +355,7 @@ async function synthesizeProposalsFromProjectState(
       },
       inference: {
         rationale: 'Falta un criterio de negocio acreditado para este alcance; las observaciones DOM son solo descriptivas.',
-        proposed_flow: observedSmoke?.expected_outcome ?? `Verificar el comportamiento esperado en ${effectiveRouteHint}.`,
+        proposed_flow: observedSmoke?.expected_outcome ?? `Inspeccionar ${primaryLabel} en ${effectiveRouteHint} sin inferir un resultado de negocio.`,
         proposed_by: 'qap',
       },
       steps: observedSmoke ? [{ type: 'navigate', url: targetUrl }, { type: 'screenshot' }]
@@ -654,6 +654,10 @@ export async function runConversationalCaseWorkflow(
               ? 'ingested_doc'
               : 'user';
 
+        if (isAccredited && ((proposedExpected && proposedExpected !== accreditedExpected) ||
+            rawSteps?.some(step => step.type === 'assert' && step.expected !== accreditedExpected))) {
+          return blocked('oracle_content_mismatch');
+        }
         const safeSteps = isAccredited
           ? normalizeStepsForProposal(rawSteps, routeUrl, accreditedExpected)
           : normalizeStepsForProposal(
@@ -741,9 +745,14 @@ export async function runConversationalCaseWorkflow(
       pendingDecision:
         proposalRes.pending_oracle.length > 0
           ? {
-              kind: 'oracle_decision',
+              decision_id: `oracle-${serviceMod.module_id}`,
+              kind: 'oracle',
               prompt: `Falta oráculo de negocio en ${proposalRes.pending_oracle.length} caso(s); los casos válidos ya pueden aprobarse por lote sin bloqueo.`,
-              options: ['decide_oracles', 'approve_batch'],
+              options: [
+                { id: 'decide_oracles', label: 'Resolver los oráculos pendientes', effect: 'qap_plan.case_workflow.decide_oracles' },
+                { id: 'approve_batch', label: 'Aprobar el lote de casos válidos', effect: 'qap_plan.case_workflow.approve_batch' },
+              ],
+              target_entity: { kind: 'module', id: serviceMod.module_id },
               blocking: false,
             }
           : null,
@@ -770,12 +779,12 @@ export async function runConversationalCaseWorkflow(
         total_cases: proposalRes.all_cases.length,
       },
       siguiente_accion: {
-        tipo: proposalRes.proposed.length > 0 ? 'decision' : 'entrevista',
+        tipo: proposalRes.proposed.length > 0 ? 'decision' : 'trabajo',
         tool: 'qap_plan',
         descripcion:
           proposalRes.proposed.length > 0
             ? 'Aprueba el lote de casos válidos (approve_batch) o resuelve los oráculos pendientes (decide_oracles).'
-            : 'Define el resultado esperado de negocio para el caso pendiente (decide_oracles).',
+            : 'Mantén estos casos indeterminados. Investiga reglas de alcance compatible y continúa con otros casos evaluables. No repitas la propuesta ni pidas confirmar cada interpretación.',
       },
     };
   }
@@ -828,6 +837,19 @@ export async function runConversationalCaseWorkflow(
       }
       matchedPairs.push({ current: found, decision: { ...dec, case_id: found.case_id } });
     }
+
+    // A read of an unchanged confirmed requirement creates no new decision, review or batch approval.
+    if (matchedPairs.every(({ current, decision }) => {
+      const req = appService.listServiceRequirements(project.project_id, targetModKey)
+        .find(r => r.requirement_id === current.requirement_id);
+      const assertion = current.steps.filter(s => s.type === 'assert');
+      return req?.validation_status === 'confirmed' && req.source === 'user' && req.revision === current.requirement_revision &&
+        req.acceptance_criteria.length === 1 && req.acceptance_criteria[0] === decision.expected_outcome &&
+        current.confirmed_at && current.conformity_status !== 'rejected' && current.oracle_status === 'accredited' &&
+        current.expectation.expected_outcome === decision.expected_outcome && !decision.risk_accepted && !decision.risk_note &&
+        assertion.length === 1 && assertion[0].selector === decision.assert_selector &&
+        assertion[0].assertion_type === decision.assert_type && assertion[0].expected === decision.expected_outcome;
+    })) return { status: 'unchanged', reused: true, case_ids: matchedPairs.map(p => p.current.case_id) };
 
     const reviewGateway = deps.ruleReviewGateway;
     if (!reviewGateway) {
@@ -939,6 +961,10 @@ export async function runConversationalCaseWorkflow(
         return blocked(review.code, {
           human_review_required: true,
           case_id: current.case_id,
+          non_blocking_for_other_cases: true,
+          siguiente_accion: { tipo: 'trabajo', tool: 'qap_plan', module: moduleName,
+            parametros: { module: moduleName, case_workflow: { action: 'review' } },
+            descripcion: 'Conserva la propuesta pendiente. Recupera el lote evaluable sin reenviar la revisión cancelada.' },
           review_request_digest: request.requestDigest,
         });
       }

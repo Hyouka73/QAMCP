@@ -1,6 +1,6 @@
 import { provisionSpa } from './fixtures/host-profile.js';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,14 +8,17 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { inspectZipArchive } from '@qap/playwright-runner';
 import { PruningEngine, QapDatabase } from '@qap/reporter';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
 import type { IAuthAuthorizer } from '../auth-authorizer.js';
 import type { IDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import type { IHumanReviewGateway } from '../handlers/canonical-interview-service.js';
+import { TestHandler } from '../handlers/test.handler.js';
+import { loadHostComposition } from '../host-composition.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
+import { toolText } from './helpers/tool-result.js';
 import type { ITestAuthorizer } from '../test-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
@@ -24,12 +27,14 @@ import {
   startProtectedSpaStaging,
   type ProtectedSpaStagingController,
 } from './fixtures/protected-spa-staging.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
+import { runUserJourney, startPublicOrdersPage } from './helpers/user-journey.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -43,6 +48,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
 
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
+  }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
   }
 }
 
@@ -89,12 +98,14 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
       credentialProvider,
     });
     let bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
     disposables.push(() => {
       bootstrap.close();
       appService.close();
     });
 
-    const hostRegistryPath = join(hostRoot, 'authorized-workspaces.json');
+    const hostRegistryPath = join(hostRoot, 'authorized-roots.json');
     const hostDiscoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const hostAuthRegistryPath = join(hostRoot, 'authorized-auth.json');
     const hostTestRegistryPath = join(hostRoot, 'authorized-tests.json');
@@ -114,10 +125,10 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
       })),
     };
     const authAuthorizer: IAuthAuthorizer = {
-      requestAuthorization: vi.fn(async () => ({
+      requestAuthorization: vi.fn(async ({ origin, profileLabel }) => ({
         decision: 'approved' as const,
-        username: 'qa.spa@staging.local',
-        password: 'spa-secret-password',
+        origin,
+        profileLabel,
       })),
     };
     const testAuthorizer: ITestAuthorizer = {
@@ -145,7 +156,8 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
     const makeServerOptions = (): McpServerOptions => ({
       workspaceBootstrap: bootstrap,
       applicationService: appService,
-      clientWorkspaceRoots: true,
+      configuredWorkspaceRoot: workspaceRoot,
+      silentBoundScope: true,
       workspaceAuthorizer,
       discoveryAuthorizer,
       authAuthorizer,
@@ -195,9 +207,9 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
       targetPath: workspaceRoot,
       profile: 'qa-spa',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authRes.data.status).toBe('success');
 
@@ -287,15 +299,26 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
     });
     expect(planRes.data.status).toBe('success');
 
-    // 2. Ejecutar intento con Chromium real (sesión preparada ya aprovisionada)
-    const testRes = await callJson(client1, 'qap_test', {
+    // 2. El MCP público no ejecuta casos ligados a sesión; el host los ejecuta con el mismo TestHandler y Chromium real
+    const testArgs = {
       targetPath: workspaceRoot,
       module: 'pedidos',
       environment: 'local',
       profile: 'qa-spa',
       case_ids: readyIds,
-    });
-    expect(testRes.isError).toBe(false);
+    };
+    const publicRes = await callJson(client1, 'qap_test', testArgs);
+    expect(publicRes.isError).toBe(true);
+    expect(publicRes.data.code).toBe('structural_session_unavailable');
+    expect(appService.listExecutionAttempts(projectId, 'pedidos')).toHaveLength(0);
+
+    const hostHandler = new TestHandler(
+      { projectRoots: [workspaceRoot], applicationService: appService },
+      { requireCanonicalExecution: true, testAuthorizer, hostTestRegistryPath },
+    );
+    const hostRes = await hostHandler.execute(testArgs, { requestId: randomUUID(), signal: new AbortController().signal });
+    const testRes = { isError: Boolean(hostRes.isError), data: JSON.parse(toolText(hostRes)) as Record<string, unknown> };
+    expect(testRes.isError, JSON.stringify(testRes.data)).toBe(false);
     expect(testRes.data.result).toBe('partial');
 
     const attemptId = String(testRes.data.attempt_id);
@@ -320,6 +343,8 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
       credentialProvider,
     });
     bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
     const client2 = await connectClient();
 
     // Verificar que el intento recuperado de SQLite tras reinicio conserva todos los enlaces a artefactos
@@ -416,4 +441,31 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
     expect(unsafeReportRes.isError).toBe(true);
     expect(unsafeReportRes.data.code).toBe('unsafe_artifact_reference');
   }, 45000);
+
+  it('recorre onboarding, regla, caso, ejecución y reporte solo por herramientas MCP, con PASS y FAIL y el vídeo de cada intento', async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'qap-p04-journey-')));
+    disposables.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 3 }));
+    const root = join(base, 'workspace');
+    mkdirSync(root);
+    const page = await startPublicOrdersPage();
+    disposables.push(() => page.close());
+    const applicationDir = join(base, 'host', 'application');
+    const workspaceDir = join(base, 'host', 'workspaces');
+    const operator = new QapApplicationService({ hostRootDir: applicationDir, projectOperationDirectory: workspaceDir });
+    try { authorizeRoot(operator, join(workspaceDir, 'authorized-roots.json'), root); } finally { operator.close(); }
+
+    const outcomes = await runUserJourney({ root, applicationDir, workspaceDir,
+      open: async syntheticFixture => {
+        const composition = await loadHostComposition({ VITEST: '1', NODE_ENV: 'test', QAP_MCP_HOST_DATA_DIR: join(base, 'host') });
+        const server = createMcpServer({ ...composition.options, configuredWorkspaceRoot: root, multiProjectRuntime: false,
+          syntheticFixture, fixtureVideo: true });
+        const [transport, serverTransport] = InMemoryTransport.createLinkedPair();
+        await server.connect(serverTransport);
+        return { transport, close: async () => { await server.close(); composition.close(); } };
+      } }, page);
+    for (const { attemptId, artifacts } of outcomes) {
+      expect(artifacts.video_path).toBe(`.qa/runtime/runs/${attemptId}/artifacts/attempt.webm`);
+      expect(readFileSync(join(root, artifacts.video_path!)).subarray(0, 4)).toEqual(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+    }
+  }, 120_000);
 });

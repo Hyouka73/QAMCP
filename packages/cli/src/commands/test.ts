@@ -76,17 +76,18 @@ export async function handleTest(
   await withLocalQapClient(async client => {
     const codes: number[] = [];
     for (const module of modules) {
-      const { payload, isError } = await callLocalQapTool(client, 'qap_test', {
+      const response = await callLocalQapTool(client, 'qap_test', {
         targetPath, module,
         ...(options.case ? { case_ids: [options.case] } : {}),
         ...(options.profile ? { profile: options.profile } : {}),
         ...(options.headed ? { headed: true } : {}),
       });
-      const code = outcome(payload, isError);
+      const payload = response.payload as Record<string, unknown>;
+      const code = outcome(payload, response.isError);
       codes.push(code);
       console.log(JSON.stringify({ ...payload, exit_code: code }));
-      if (isError) break;
+      if (response.isError) break;
     }
     process.exitCode = executionExitCode(codes);
-  });
+  }, { workspaceRoot: targetPath });
 }

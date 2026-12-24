@@ -1,15 +1,42 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 import yaml from 'yaml';
 
+export const MCP_REGISTER_CLIENTS = ['claude-code', 'antigravity', 'cursor', 'claude', 'all'] as const;
+export type McpRegisterClient = (typeof MCP_REGISTER_CLIENTS)[number];
+
 export interface RegisterMcpOptions {
-  client?: 'cursor' | 'claude' | 'all';
+  client?: McpRegisterClient;
   dryRun?: boolean;
+  /**
+   * Registra el servidor con `node <cliEntrypoint>` (build local del monorepo)
+   * en lugar de `npx -y @hyouka73/qap-cli`.
+   */
+  local?: boolean;
+  /** Ruta al `entrypoint.js` compilado del CLI. Obligatoria con `local: true`. */
+  cliEntrypoint?: string;
+  /** Directorio del proyecto a registrar. Por defecto, `process.cwd()`. */
+  projectDir?: string;
+  /**
+   * Home del usuario sobre el que se resuelven las rutas de configuración.
+   * Por defecto, `os.homedir()`. Inyectable para pruebas aisladas.
+   */
+  homeDir?: string;
+  /**
+   * Variables de entorno usadas para resolver rutas (APPDATA, XDG_CONFIG_HOME).
+   * Si se inyecta `homeDir` y no `env`, se usa un entorno vacío para que
+   * ninguna ruta pueda escapar al home real.
+   */
+  env?: NodeJS.ProcessEnv;
+  /** Plataforma usada para resolver la ruta de Claude Desktop. Por defecto, `process.platform`. */
+  platform?: NodeJS.Platform;
 }
 
 interface McpServerEntry {
+  type?: 'stdio';
   command: string;
   args: string[];
 }
@@ -19,19 +46,44 @@ interface McpClientConfig {
   [key: string]: unknown;
 }
 
-function getCursorConfigPath(): string {
-  return path.join(os.homedir(), '.cursor', 'mcp.json');
+interface PathContext {
+  homeDir: string;
+  env: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
 }
 
-function getClaudeConfigPath(): string {
-  const homedir = os.homedir();
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA || path.join(homedir, 'AppData', 'Roaming');
+interface RegisterTarget {
+  name: string;
+  filePath: string;
+  /** Claude Code exige `"type": "stdio"`; el resto de clientes no lo usa. */
+  withStdioType: boolean;
+}
+
+export function isMcpRegisterClient(value: string): value is McpRegisterClient {
+  return (MCP_REGISTER_CLIENTS as readonly string[]).includes(value);
+}
+
+function getCursorConfigPath(ctx: PathContext): string {
+  return path.join(ctx.homeDir, '.cursor', 'mcp.json');
+}
+
+function getClaudeCodeConfigPath(ctx: PathContext): string {
+  return path.join(ctx.homeDir, '.claude.json');
+}
+
+function getAntigravityConfigPath(ctx: PathContext): string {
+  return path.join(ctx.homeDir, '.gemini', 'antigravity', 'mcp_config.json');
+}
+
+function getClaudeConfigPath(ctx: PathContext): string {
+  const homedir = ctx.homeDir;
+  if (ctx.platform === 'win32') {
+    const appData = ctx.env.APPDATA || path.join(homedir, 'AppData', 'Roaming');
     return path.join(appData, 'Claude', 'claude_desktop_config.json');
-  } else if (process.platform === 'darwin') {
+  } else if (ctx.platform === 'darwin') {
     return path.join(homedir, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
   } else {
-    const configHome = process.env.XDG_CONFIG_HOME || path.join(homedir, '.config');
+    const configHome = ctx.env.XDG_CONFIG_HOME || path.join(homedir, '.config');
     return path.join(configHome, 'Claude', 'claude_desktop_config.json');
   }
 }
@@ -62,57 +114,112 @@ async function getProjectName(rootDir: string): Promise<string> {
   return path.basename(rootDir);
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Lee la configuración existente del cliente. Si el archivo existe pero no es
- * JSON válido, aborta: nunca se sobrescribe para no perder los otros servidores.
+ * JSON válido (o no tiene la forma esperada), aborta: nunca se sobrescribe para
+ * no perder los otros servidores ni el resto de claves del usuario.
  */
 async function readExistingConfig(filePath: string, clientName: string): Promise<McpClientConfig> {
   const raw = await readTextIfExists(filePath);
   if (raw === null || raw.trim() === '') {
     return {};
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(raw.replace(/^\uFEFF/, '')) as McpClientConfig;
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
   } catch {
     throw new Error(
       `No se pudo interpretar la configuración de ${clientName} (${filePath}). ` +
         'Corrígela manualmente; no se modificó para no perder tus otros servidores.'
     );
   }
+  if (!isPlainObject(parsed) || (parsed.mcpServers !== undefined && !isPlainObject(parsed.mcpServers))) {
+    throw new Error(
+      `La configuración de ${clientName} (${filePath}) no tiene la forma esperada ` +
+        '(objeto JSON con "mcpServers" como objeto). No se modificó.'
+    );
+  }
+  return parsed;
+}
+
+function resolveTargets(client: McpRegisterClient, ctx: PathContext): RegisterTarget[] {
+  const all = client === 'all';
+  const targets: RegisterTarget[] = [];
+  if (client === 'claude-code' || all) {
+    targets.push({ name: 'Claude Code', filePath: getClaudeCodeConfigPath(ctx), withStdioType: true });
+  }
+  if (client === 'antigravity' || all) {
+    targets.push({ name: 'Antigravity', filePath: getAntigravityConfigPath(ctx), withStdioType: false });
+  }
+  if (client === 'cursor' || all) {
+    targets.push({ name: 'Cursor', filePath: getCursorConfigPath(ctx), withStdioType: false });
+  }
+  if (client === 'claude' || all) {
+    targets.push({ name: 'Claude Desktop', filePath: getClaudeConfigPath(ctx), withStdioType: false });
+  }
+  return targets;
+}
+
+function buildLaunchCommand(options: RegisterMcpOptions, rootDir: string): { command: string; args: string[] } {
+  if (!options.local) {
+    return { command: 'npx', args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', rootDir] };
+  }
+  if (!options.cliEntrypoint) {
+    throw new Error('--local requiere la ruta al entrypoint compilado del CLI (packages/cli/dist/entrypoint.js).');
+  }
+  const entrypoint = path.resolve(options.cliEntrypoint);
+  if (!existsSync(entrypoint)) {
+    throw new Error(
+      `No se encontró el CLI compilado en ${entrypoint}. ` +
+        'Compílalo primero (p. ej. `pnpm --filter @hyouka73/qap-cli build`) o registra sin --local.'
+    );
+  }
+  return { command: 'node', args: [entrypoint, 'mcp', '--project', rootDir] };
 }
 
 export async function registerMcpProject(options: RegisterMcpOptions = {}): Promise<void> {
-  const rootDir = process.cwd();
-  const projectName = await getProjectName(rootDir);
   const targetClient = options.client ?? 'all';
-  const dryRun = options.dryRun ?? false;
-
-  const serverKey = `qap:${projectName}`;
-  const serverConfig: McpServerEntry = {
-    command: 'npx',
-    args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', rootDir],
+  if (!isMcpRegisterClient(targetClient)) {
+    throw new Error(`Cliente inválido '${String(targetClient)}'. Usa uno de: ${MCP_REGISTER_CLIENTS.join(', ')}.`);
+  }
+  const ctx: PathContext = {
+    homeDir: options.homeDir ?? os.homedir(),
+    env: options.env ?? (options.homeDir !== undefined ? {} : process.env),
+    platform: options.platform ?? process.platform,
   };
+  const rootDir = path.resolve(options.projectDir ?? process.cwd());
+  const dryRun = options.dryRun ?? false;
+  // Se valida antes de tocar ningún archivo: un --local sin build no escribe nada.
+  const launch = buildLaunchCommand(options, rootDir);
+  const projectName = await getProjectName(rootDir);
+  const serverKey = `qap:${projectName}`;
 
-  const targets: Array<{ name: string; filePath: string }> = [];
-
-  if (targetClient === 'cursor' || targetClient === 'all') {
-    targets.push({ name: 'Cursor', filePath: getCursorConfigPath() });
+  // Se leen y validan todas las configuraciones antes de escribir ninguna: con
+  // `all`, un archivo corrupto aborta sin dejar el registro a medias.
+  const prepared: Array<{ target: RegisterTarget; config: McpClientConfig }> = [];
+  for (const target of resolveTargets(targetClient, ctx)) {
+    prepared.push({ target, config: await readExistingConfig(target.filePath, target.name) });
   }
-  if (targetClient === 'claude' || targetClient === 'all') {
-    targets.push({ name: 'Claude Desktop', filePath: getClaudeConfigPath() });
-  }
 
-  for (const target of targets) {
-    const config = await readExistingConfig(target.filePath, target.name);
-
-    // Inyectar sin destruir otros servidores existentes
-    config.mcpServers = { ...(config.mcpServers ?? {}), [serverKey]: serverConfig };
+  for (const { target, config } of prepared) {
+    const serverConfig: McpServerEntry = target.withStdioType
+      ? { type: 'stdio', command: launch.command, args: [...launch.args] }
+      : { command: launch.command, args: [...launch.args] };
 
     if (dryRun) {
-      console.log(`[DRY RUN] Configuración propuesta para ${target.name} (${target.filePath}):`);
-      console.log(JSON.stringify(config, null, 2));
+      // Solo la entrada propia: el archivo completo puede contener secretos de
+      // otros servidores o claves del usuario. No se escribe nada.
+      console.log(`[DRY RUN] Entrada propuesta para ${target.name} (${target.filePath}):`);
+      console.log(JSON.stringify({ [serverKey]: serverConfig }, null, 2));
       continue;
     }
+
+    // Inyectar sin destruir otros servidores ni el resto de claves raíz
+    config.mcpServers = { ...(config.mcpServers ?? {}), [serverKey]: serverConfig };
 
     try {
       await mkdir(path.dirname(target.filePath), { recursive: true });

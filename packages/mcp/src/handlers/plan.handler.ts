@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
@@ -10,6 +10,7 @@ import {
   type TestNode,
 } from '@qap/knowledge';
 import type { TestCase } from '@qap/engine';
+import { normalizeTcCase, type ModuleContext } from '@qap/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { DiscoveryDossierScope, DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
@@ -21,6 +22,7 @@ import {
 } from '../dispatcher.js';
 
 import { caseWorkflow } from './case-workflow.js';
+import { MAX_JSON_BYTES, MAX_YAML_BYTES, ParseBudget, blockedBy, parseYamlValue } from './status.handler.js';
 import {
   binding,
   definition,
@@ -513,6 +515,115 @@ export async function verifyPlanIntegrity(
 }
 
 /**
+ * Limits of the plan. The resolver in @qap/knowledge calls itself once per link of a dependency chain, which overflows the
+ * stack from about 8 000, and lists every cycle, whose number is quadratic: both are checked before calling it.
+ */
+const MAX_CASES = 5_000;
+const MAX_CHAIN = 3_000;
+const MAX_LISTED_CYCLE_EDGES = 1_000;
+/** All the cases of a module are in memory at once. */
+const MAX_MODULE_BYTES = 32 * 1024 * 1024;
+
+class PlanLimitError extends Error {
+  constructor(readonly code: 'project_file_too_large' | 'test_case_limit_exceeded', message: string) { super(message); }
+}
+
+/** Reads the YAML files of the module within a time budget, once each and without printing their content. */
+class PlanStorage extends FileSystemStorage {
+  private readonly budget = new ParseBudget();
+  private caseBytes = 0;
+
+  constructor(private readonly root: string) { super({ rootDir: root }); }
+
+  private checkSize(path: string, limit: number): number {
+    const size = statSync(join(this.root, path), { throwIfNoEntry: false })?.size ?? 0;
+    if (size > limit) {
+      throw new PlanLimitError('project_file_too_large', `${path.replaceAll('\\', '/')} supera el tamaño máximo admitido (${limit < 1024 * 1024 ? `${limit / 1024} KB` : `${limit / 1024 / 1024} MB`}).`);
+    }
+    return size;
+  }
+
+  private async parse(path: string): Promise<unknown> {
+    this.checkSize(path, MAX_YAML_BYTES);
+    return parseYamlValue(this.budget, await this.read(path));
+  }
+
+  override async readJson<T>(path: string): Promise<T> {
+    this.checkSize(path, MAX_JSON_BYTES);
+    return super.readJson<T>(path);
+  }
+
+  override async getModuleContext(moduleName: string): Promise<ModuleContext> {
+    const view = `.qa/modules/${moduleName}/views/default/context.yaml`;
+    return await this.parse(await this.exists(view) ? view : `.qa/modules/${moduleName}/context.yaml`) as ModuleContext;
+  }
+
+  /** Same search order as the overridden method. */
+  override async getTestCase(moduleName: string, caseId: string): Promise<TestCase> {
+    const tests = `.qa/modules/${moduleName}/tests`;
+    let path = `${tests}/cases/${caseId}.yaml`;
+    for (const candidate of [`${tests}/${caseId}.yaml`, ...(caseId.startsWith('TC-') ? [] : [`${tests}/TC-${caseId}.yaml`])]) {
+      if (await this.exists(candidate)) { path = candidate; break; }
+    }
+    this.caseBytes += this.checkSize(path, MAX_YAML_BYTES);
+    if (this.caseBytes > MAX_MODULE_BYTES) {
+      throw new PlanLimitError('test_case_limit_exceeded', `Los casos del módulo '${moduleName}' suman más de ${MAX_MODULE_BYTES / 1024 / 1024} MB. Repártelos en varios módulos.`);
+    }
+    const testCase: unknown = normalizeTcCase(await this.parse(path) as Record<string, unknown>);
+    return testCase as TestCase;
+  }
+}
+
+/** The fingerprint and the graph sort, convert to text and compare these fields. */
+function hasUsableFields(testCase: TestCase): boolean {
+  const { id, tags, depends_on: dependencies } = testCase as { id?: unknown; tags?: unknown; depends_on?: unknown };
+  return (id === undefined || id === null || typeof id === 'string') &&
+    (!Array.isArray(tags) || tags.every(tag => ['string', 'number', 'boolean'].includes(typeof tag))) &&
+    (dependencies === undefined || dependencies === null ||
+      (Array.isArray(dependencies) && dependencies.every(dependency => typeof dependency === 'string')));
+}
+
+/** Iterative. `chain` is the number of cases of the longest dependency chain; with a cycle, `cycle` is one of them. */
+function inspectGraph(nodes: readonly TestNode[]): { edges: number; chain: number; cycle?: string[] } {
+  const dependents = new Map<string, string[]>(nodes.map(({ id }) => [id, []]));
+  const waiting = new Map<string, number>();
+  let edges = 0;
+  for (const { id, depends_on: dependencies = [] } of nodes) {
+    const known = dependencies.filter(dependency => dependents.has(dependency));
+    for (const dependency of known) dependents.get(dependency)?.push(id);
+    waiting.set(id, known.length);
+    edges += known.length;
+  }
+  const length = new Map<string, number>();
+  const ready = nodes.filter(({ id }) => waiting.get(id) === 0).map(({ id }) => id);
+  for (const id of ready) length.set(id, 1);
+  let chain = 0;
+  for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
+    const own = length.get(id) ?? 1;
+    chain = Math.max(chain, own);
+    waiting.delete(id);
+    for (const dependent of dependents.get(id) ?? []) {
+      length.set(dependent, Math.max(length.get(dependent) ?? 1, own + 1));
+      const left = (waiting.get(dependent) ?? 0) - 1;
+      waiting.set(dependent, left);
+      if (left === 0) ready.push(dependent);
+    }
+  }
+  if (!waiting.size) return { edges, chain };
+  // Every case still waiting depends on another one still waiting, so following them ends in a cycle.
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const position = new Map<string, number>();
+  const path: string[] = [];
+  let [current]: Array<string | undefined> = [...waiting.keys()];
+  while (current !== undefined && !position.has(current)) {
+    position.set(current, path.length);
+    path.push(current);
+    current = byId.get(current)?.depends_on?.find(dependency => waiting.has(dependency));
+  }
+  return { edges, chain, cycle: current === undefined ? path : [...path.slice(position.get(current)), current] };
+}
+
+/**
  * Declarative MCP handler for `qap_plan`.
  * Resolves test execution plans using genuine test cases and topological DAG scheduling.
  */
@@ -562,7 +673,15 @@ export class PlanHandler implements IMcpToolHandler {
     return true;
   }
 
+  /** Whatever is not one of the blocks of the host is answered as a typed one: the dispatcher would hide its cause. */
   async execute(raw: unknown, context: McpInvocationContext): Promise<CallToolResult> {
+    try { return await this.plan(raw, context); } catch (error) {
+      if (error instanceof PlanLimitError) return result({ status: 'error', code: error.code, message: error.message }, true);
+      return blockedBy(error, resolve(isObject(raw) && typeof raw.targetPath === 'string' ? raw.targetPath : process.cwd()), 'qap_plan');
+    }
+  }
+
+  private async plan(raw: unknown, context: McpInvocationContext): Promise<CallToolResult> {
     if (!this.validateArguments(raw) || !isObject(raw)) {
       throw new McpToolError('invalid_arguments');
     }
@@ -703,7 +822,7 @@ export class PlanHandler implements IMcpToolHandler {
       );
       return result(value, value.status === 'blocked');
     }
-    const storage = new FileSystemStorage({ rootDir });
+    const storage = new PlanStorage(rootDir);
 
     // 3. Module registration validation
     let moduleExists = await storage.hasModule(moduleName);
@@ -753,6 +872,12 @@ export class PlanHandler implements IMcpToolHandler {
       });
     }
 
+    const overLimit = (message: string) => result(
+      { status: 'error', code: 'test_case_limit_exceeded', module: moduleName, environment, message }, true);
+    if (caseIds.length > MAX_CASES) {
+      return overLimit(`El módulo '${moduleName}' tiene ${caseIds.length} casos de prueba y se admiten ${MAX_CASES}. Repártelos en varios módulos.`);
+    }
+
     const cases: TestCase[] = [];
     const preservedCases: string[] = [];
 
@@ -763,8 +888,13 @@ export class PlanHandler implements IMcpToolHandler {
         if (UpdateGuard.isProtectedObject(tc as unknown as Record<string, unknown>)) {
           preservedCases.push(tc.id || caseId);
         }
+        if (Array.isArray(tc.steps) && tc.steps.length > 0 && !hasUsableFields(tc)) {
+          return result({ status: 'error', code: 'corrupt_test_case', module: moduleName, case_id: caseId,
+            message: `El caso de prueba '${caseId}' tiene un 'id', 'tags' o 'depends_on' de un tipo no válido.` }, true);
+        }
         cases.push(tc);
-      } catch {
+      } catch (error) {
+        if (error instanceof PlanLimitError) throw error;
         return result(
           {
             status: 'error',
@@ -856,7 +986,13 @@ export class PlanHandler implements IMcpToolHandler {
       depends_on: tc.depends_on ? [...tc.depends_on] : [],
     }));
 
-    const graphResult = DependencyGraphResolver.resolveOrder(nodesForGraph);
+    const graph = inspectGraph(nodesForGraph);
+    if (graph.chain > MAX_CHAIN) {
+      return overLimit(`El módulo '${moduleName}' tiene una cadena de más de ${MAX_CHAIN} casos que dependen uno de otro.`);
+    }
+    const graphResult = graph.cycle && graph.edges > MAX_LISTED_CYCLE_EDGES
+      ? { hasCycles: true, cycles: [graph.cycle], orderedNodes: [] }
+      : DependencyGraphResolver.resolveOrder(nodesForGraph);
 
     if (graphResult.hasCycles) {
       return result(
@@ -883,15 +1019,17 @@ export class PlanHandler implements IMcpToolHandler {
     let checksum: string | undefined;
     let algorithm: string | undefined;
     try {
-      const moduleContext = await storage.getModuleContext(moduleName).catch(() => null);
-      const moduleSelectors = await storage.getModuleSelectors(moduleName).catch(() => null);
+      const unlessLimit = (error: unknown) => { if (error instanceof PlanLimitError) throw error; return null; };
+      const moduleContext = await storage.getModuleContext(moduleName).catch(unlessLimit);
+      const moduleSelectors = await storage.getModuleSelectors(moduleName).catch(unlessLimit);
       const routes = moduleContext?.routes ?? [];
       const selectors = moduleSelectors?.selectors ?? {};
       const hasher = new SemanticHasher();
       const semanticHash = hasher.generate({ routes, selectors }, ['context.yaml', 'selectors.json']);
       checksum = semanticHash.hash;
       algorithm = semanticHash.algorithm;
-    } catch {
+    } catch (error) {
+      if (error instanceof PlanLimitError) throw error;
       // Best-effort semantic hashing
     }
 

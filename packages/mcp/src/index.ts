@@ -4,7 +4,8 @@ export * from './dispatcher.js';
 export { callLocalQapTool, withLocalQapClient } from './local-client.js';
 export type { StateDependencies, ProjectKnowledgeBinding } from './handlers/state-services.js';
 export { registerMcpProject } from './register.js';
-export type { RegisterMcpOptions } from './register.js';
+export { MCP_REGISTER_CLIENTS, isMcpRegisterClient } from './register.js';
+export type { RegisterMcpOptions, McpRegisterClient } from './register.js';
 export { handleInterviewTools } from './tools/interview-tools.js';
 export { handleGapReportTools } from './tools/gap-report-tools.js';
 
@@ -35,3 +36,5 @@ export {
   type InteractionContext,
   type WorkspaceResolutionResult,
 } from './workspace-context-manager.js';
+
+export * from './ports/index.js';

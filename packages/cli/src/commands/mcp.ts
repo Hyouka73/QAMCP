@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { registerMcpProject, startMcpServer } from '@qap/mcp';
+import { MCP_REGISTER_CLIENTS, isMcpRegisterClient, registerMcpProject, startMcpServer } from '@qap/mcp';
 
-const VALID_CLIENTS = ['cursor', 'claude', 'all'] as const;
-type McpClient = (typeof VALID_CLIENTS)[number];
+const CLI_PACKAGE_NAME = '@hyouka73/qap-cli';
 
 /**
  * Inicia el servidor MCP de QAP sobre transporte Stdio para comunicación con
@@ -23,14 +23,57 @@ export async function handleMcp(options: { project?: string } = {}): Promise<voi
 }
 
 /**
- * Registra dinámicamente el proyecto en Cursor y/o Claude Desktop.
+ * Resuelve `<raíz de @hyouka73/qap-cli>/dist/entrypoint.js` subiendo desde este
+ * módulo hasta el package.json del CLI. Funciona tanto desde `dist/` (bundle)
+ * como desde `src/commands/` (tsx/vitest). No valida existencia: lo hace
+ * `registerMcpProject` para dar un error claro si falta compilar.
  */
-export async function handleMcpRegister(options: { client?: string; dryRun?: boolean }): Promise<void> {
+export function resolveLocalCliEntrypoint(fromUrl: string = import.meta.url): string {
+  let dir = dirname(fileURLToPath(fromUrl));
+  for (;;) {
+    const manifest = join(dir, 'package.json');
+    if (existsSync(manifest)) {
+      try {
+        const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown };
+        if (pkg.name === CLI_PACKAGE_NAME) {
+          return join(dir, 'dist', 'entrypoint.js');
+        }
+      } catch {
+        // package.json ilegible: se sigue subiendo
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      throw new Error(`No se pudo localizar el paquete ${CLI_PACKAGE_NAME} para resolver --local.`);
+    }
+    dir = parent;
+  }
+}
+
+/**
+ * Registra dinámicamente el proyecto en Claude Code, Antigravity, Cursor y/o Claude Desktop.
+ * `moduleUrl` fija desde dónde se localiza el CLI compilado con `--local`; las pruebas lo inyectan
+ * para no depender de que este repositorio esté compilado.
+ */
+export async function handleMcpRegister(
+  options: { client?: string; dryRun?: boolean; local?: boolean },
+  moduleUrl: string = import.meta.url,
+): Promise<void> {
   const client = options.client ?? 'all';
-  if (!VALID_CLIENTS.includes(client as McpClient)) {
-    console.error(`Cliente inválido '${client}'. Usa uno de: ${VALID_CLIENTS.join(', ')}.`);
+  if (!isMcpRegisterClient(client)) {
+    console.error(`Cliente inválido '${client}'. Usa uno de: ${MCP_REGISTER_CLIENTS.join(', ')}.`);
     process.exitCode = 1;
     return;
   }
-  await registerMcpProject({ client: client as McpClient, dryRun: options.dryRun === true });
+  try {
+    await registerMcpProject({
+      client,
+      dryRun: options.dryRun === true,
+      local: options.local === true,
+      ...(options.local === true ? { cliEntrypoint: resolveLocalCliEntrypoint(moduleUrl) } : {}),
+    });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
 }

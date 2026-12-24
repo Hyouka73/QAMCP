@@ -17,25 +17,28 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 import { describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { type IAuthAuthorizer, WindowsInteractiveAuthAuthorizer } from '../auth-authorizer.js';
 import { type IDiscoveryAuthorizer, WindowsInteractiveDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import type { IHumanReviewGateway } from '../handlers/canonical-interview-service.js';
+import { TestHandler } from '../handlers/test.handler.js';
 import { createMcpServer } from '../server.js';
 import { type ITestAuthorizer, WindowsInteractiveTestAuthorizer } from '../test-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { type IWorkspaceAuthorizer, WindowsInteractiveWorkspaceAuthorizer } from '../workspace-authorizer.js';
 
 import { startProtectedSpaStaging } from './fixtures/protected-spa-staging.js';
+import { toolText } from './helpers/tool-result.js';
+import { runUserJourney, startPublicOrdersPage } from './helpers/user-journey.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(
@@ -54,6 +57,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
 
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
+  }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
   }
 }
 
@@ -113,24 +120,17 @@ function makeHostEnv(baseDir: string, extra?: {
 
   const service = new QapApplicationService({
     hostRootDir: appServiceDir,
-    masterKey: Buffer.alloc(32, 0x44),
+    projectOperationDirectory: workspaceHostDir,
     credentialProvider: new TestMemoryCredentialProvider(),
   });
-  const bootstrap = new WorkspaceBootstrap(hostRoot, service);
-
-  const authorizedRoots: string[] = [];
+  const bootstrap = new WorkspaceBootstrap(workspaceHostDir, service);
 
   const workspaceAuthorizer = {
-    requestAuthorization: vi.fn<IWorkspaceAuthorizer['requestAuthorization']>(async (req) => {
-      if (!authorizedRoots.includes(req.canonicalPath)) {
-        authorizedRoots.push(req.canonicalPath);
-      }
-      writeFileSync(workspaceRegistry, JSON.stringify(authorizedRoots, null, 2), 'utf8');
-      return {
-        decision: 'approved',
-        root: req.canonicalPath,
-      };
-    }),
+    // Only the operator's answer is simulated: the server itself publishes the grant and the registry entry.
+    requestAuthorization: vi.fn<IWorkspaceAuthorizer['requestAuthorization']>(async (req) => ({
+      decision: 'approved',
+      root: req.canonicalPath,
+    })),
   };
 
   const discoveryAuthorizer = {
@@ -142,7 +142,7 @@ function makeHostEnv(baseDir: string, extra?: {
         decision: 'approved',
         root: req.projectRoot,
         targetUrl: req.targetUrl,
-        limits: req.limits ?? { maxPages: 12, maxDepth: 2 },
+        limits: req.limits,
       };
     }),
   };
@@ -164,6 +164,7 @@ function makeHostEnv(baseDir: string, extra?: {
       return {
         decision: 'approved',
         allowedOrigins: [req.origin],
+        ...(req.profileLabel ? { authorizedProfiles: [req.profileLabel] } : {}),
       };
     }),
   };
@@ -193,7 +194,6 @@ function makeHostEnv(baseDir: string, extra?: {
     discoveryRegistry,
     authRegistry,
     testRegistry,
-    authorizedRoots,
     workspaceAuthorizer,
     discoveryAuthorizer,
     authAuthorizer,
@@ -350,7 +350,10 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           // Cold start check: empty workspace, zero pre-seeded files/projects/decisions -> must block safely without creating .qa
           const coldStatus = await callJson(client, 'qap_status', { targetPath: coldWorkspace });
           expect(coldStatus.data.status).toBe('blocked');
-          expect(coldStatus.data.code).toBe('workspace_authorizer_not_configured');
+          expect(coldStatus.data.code).toBe('workspace_not_bound');
+          const coldStart = await callJson(client, 'qap_start', { targetPath: coldWorkspace });
+          expect(coldStart.data.status).toBe('blocked');
+          expect(coldStart.data.code).toBe('workspace_persistent_authority_required');
           expect(existsSync(join(coldWorkspace, '.qa'))).toBe(false);
 
           // Authorize coldWorkspace via the helper script bundled inside the cleanly installed package
@@ -362,6 +365,8 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           expect(authProc.status, authProc.stderr).toBe(0);
 
           // Retry over the SAME live Stdio MCP connection (no restart!) -> workspace initializes cleanly
+          const started = await callJson(client, 'qap_start', { targetPath: coldWorkspace });
+          expect(started.isError, JSON.stringify(started.data)).toBe(false);
           const readyStatus = await callJson(client, 'qap_status', { targetPath: coldWorkspace });
           expect(readyStatus.isError).toBe(false);
           expect(existsSync(join(coldWorkspace, '.qa'))).toBe(true);
@@ -390,12 +395,38 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           evidence.stdio_cold_start = {
             tools_count: tools.tools.length,
             cold_block_code: coldStatus.data.code,
+            cold_start_block_code: coldStart.data.code,
             context_status: ctxRes.data.status,
           };
         } finally {
           await client.close();
           await transport.close().catch(() => {});
         }
+
+        // 6. A whole user journey to the evidence report, every server being a process of the installed package.
+        const journeyRoot = join(tempBase, 'journey-workspace');
+        const journeyHost = join(tempBase, 'journey-host');
+        mkdirSync(journeyRoot);
+        const journeyDirs = { applicationDir: join(journeyHost, 'application'), workspaceDir: join(journeyHost, 'workspaces') };
+        mkdirSync(journeyDirs.workspaceDir, { recursive: true });
+        const journeyEnv: Record<string, string> = { ...cleanEnv,
+          NODE_ENV: 'test', // The host only accepts a synthetic pin in this mode; no person signs a real one here.
+          QAP_MCP_HOST_DATA_DIR: journeyHost, QAP_MCP_WORKSPACE_HOST_DIR: journeyDirs.workspaceDir,
+          QAP_MCP_APP_SERVICE_DIR: journeyDirs.applicationDir };
+        const authorized = spawnSync(process.execPath,
+          [join(installedPkgRoot, 'dist/assets/scripts/qap-authorize-workspace.mjs'), journeyRoot], { env: journeyEnv, encoding: 'utf8' });
+        expect(authorized.status, authorized.stderr).toBe(0);
+        const page = await startPublicOrdersPage();
+        try {
+          const outcomes = await runUserJourney({ root: journeyRoot, ...journeyDirs,
+            open: fixture => {
+              const stdio = new StdioClientTransport({ command: process.execPath, args: [entrypointPath, 'mcp'], cwd: tempBase,
+                env: { ...journeyEnv, QAP_MCP_WORKSPACE_ROOT: journeyRoot,
+                  ...(fixture ? { QAP_MCP_SYNTHETIC_FIXTURE: JSON.stringify(fixture) } : {}) } });
+              return Promise.resolve({ transport: stdio, close: () => stdio.close() });
+            } }, page);
+          evidence.stdio_user_journey = outcomes.map(({ attemptId, verdict }) => ({ attempt_id: attemptId, verdict }));
+        } finally { await page.close(); }
       } finally {
         await staging.close();
       }
@@ -410,7 +441,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         : {};
       writeFileSync(outPath, JSON.stringify({ ...prev, part1_package_and_stdio: evidence }, null, 2), 'utf8');
     }
-  }, 120000);
+  }, 300000);
 
   it('cubre matriz completa de aceptación: PASS/FAIL, oráculo ausente, rechazo, sesión caducada, revocación, reinicio + recuperación sin reejecución, Campaña 2 y borrado aislado', async () => {
     const tempBase = mkdtempSync(join(tmpdir(), 'qap-b4-matrix-'));
@@ -431,8 +462,8 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
     const connectServer = async () => {
       const server = createMcpServer({
         workspaceBootstrap: env.bootstrap,
-        projectRoots: env.authorizedRoots,
-        clientWorkspaceRoots: true,
+        multiProjectRuntime: true,
+        silentBoundScope: true,
         workspaceAuthorizer: env.workspaceAuthorizer,
         hostRegistryPath: env.workspaceRegistry,
         discoveryAuthorizer: env.discoveryAuthorizer,
@@ -461,6 +492,9 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
       let mcp = await connectServer();
       try {
         // 1. Cold start onboarding + context + Markdown ingestion (provenance & discrepancy)
+        const startA = await callJson(mcp.client, 'qap_start', { targetPath: wsA });
+        expect(startA.isError, JSON.stringify(startA.data)).toBe(false);
+        expect(env.workspaceAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
         const statusA = await callJson(mcp.client, 'qap_status', { targetPath: wsA });
         expect(statusA.isError).toBe(false);
         const listA = await callJson(mcp.client, 'qap_project', { action: 'list', targetPath: wsA });
@@ -509,9 +543,9 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           targetPath: wsA,
           profile: 'operador-acme',
           username: 'qa.operator',
-          method: 'auto',
           role: 'operador',
           login_route: '/login',
+          method: 'auto',
         });
         expect(authRes.isError, JSON.stringify(authRes.data)).toBe(false);
 
@@ -757,25 +791,32 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         expect(dagPlan.isError).toBe(false);
 
         // 5. Execution rejection when QA denies navigation authorization
+        const testArgs = { targetPath: wsA, module: 'pedidos', profile: 'operador-acme' };
         env.testAuthorizer.requestAuthorization.mockResolvedValueOnce({
           decision: 'rejected',
           reason: 'QA rejected test navigation',
         });
-        const deniedTest = await callJson(mcp.client, 'qap_test', {
-          targetPath: wsA,
-          module: 'pedidos',
-          profile: 'operador-acme',
-        });
+        const deniedTest = await callJson(mcp.client, 'qap_test', testArgs);
         expect(deniedTest.isError).toBe(true);
         expect(deniedTest.data.status).toBe('blocked');
+        expect(deniedTest.data.code).not.toBe('structural_session_unavailable');
+
+        // El MCP público no ejecuta casos ligados a sesión ni con permiso; el host los ejecuta con el mismo TestHandler y Chromium real
+        const publicTest = await callJson(mcp.client, 'qap_test', testArgs);
+        expect(publicTest.isError).toBe(true);
+        expect(publicTest.data.code).toBe('structural_session_unavailable');
+        expect(env.service.listExecutionAttempts(projAId, 'pedidos')).toHaveLength(0);
+        const hostTest = async () => {
+          const response = await new TestHandler(
+            { projectRoots: [wsA], applicationService: env.service },
+            { requireCanonicalExecution: true, testAuthorizer: env.testAuthorizer, hostTestRegistryPath: env.testRegistry },
+          ).execute(testArgs, { requestId: randomUUID(), signal: new AbortController().signal });
+          return { isError: Boolean(response.isError), data: JSON.parse(toolText(response)) as Record<string, unknown> };
+        };
 
         // 6. Real Chromium PASS + deliberate FAIL execution
-        const execTest = await callJson(mcp.client, 'qap_test', {
-          targetPath: wsA,
-          module: 'pedidos',
-          profile: 'operador-acme',
-        });
-        expect(execTest.isError).toBe(false);
+        const execTest = await hostTest();
+        expect(execTest.isError, JSON.stringify(execTest.data)).toBe(false);
         expect(execTest.data.result).toBe('partial');
         const execId = String(execTest.data.execution_id);
         const attemptId = String(execTest.data.attempt_id);
@@ -821,6 +862,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         await mcp.close();
         const priorTestCalls = env.testAuthorizer.requestAuthorization.mock.calls.length;
         mcp = await connectServer();
+        expect((await callJson(mcp.client, 'qap_project', { action: 'select', project_id: projAId })).isError).toBe(false);
 
         const recoveredReport = await callJson(mcp.client, 'qap_report', {
           targetPath: wsA,
@@ -846,11 +888,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         // 8. Execute revocation check (fail closed)
         const revoked = env.service.authority.revokeProjectAccess(projAId, 'b4_revocation_check', ['execute']);
         expect(revoked).toBeGreaterThanOrEqual(1);
-        const revokedTest = await callJson(mcp.client, 'qap_test', {
-          targetPath: wsA,
-          module: 'pedidos',
-          profile: 'operador-acme',
-        });
+        const revokedTest = await hostTest();
         expect(revokedTest.isError).toBe(true);
         expect(revokedTest.data.status).toBe('blocked');
 
@@ -900,6 +938,8 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         stages.push({ stage: 'campaign2_regression_reuse', module: 'pedidos', sha256: sha256Json(camp2Plan.data) });
 
         // 10. Two isolated projects A & B + explicit deletion of A preserving source & B
+        const startB = await callJson(mcp.client, 'qap_start', { targetPath: wsB });
+        expect(startB.isError, JSON.stringify(startB.data)).toBe(false);
         const statusB = await callJson(mcp.client, 'qap_status', { targetPath: wsB });
         expect(statusB.isError).toBe(false);
         const listB = await callJson(mcp.client, 'qap_project', { action: 'list', targetPath: wsB });
@@ -916,9 +956,14 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         expect(projBId, JSON.stringify({ statusB: statusB.data, listB: listB.data })).toBeTruthy();
         expect(projBId).not.toBe(projAId);
 
+        // With B active, A is out of reach until the user explicitly switches back to it.
+        const crossDelete = await callJson(mcp.client, 'qap_project', { action: 'delete_preview', project_id: projAId });
+        expect(crossDelete.data.status).toBe('blocked');
+        expect((await callJson(mcp.client, 'qap_project', { action: 'select', project_id: projAId })).isError).toBe(false);
         const previewDel = await callJson(mcp.client, 'qap_project', {
           action: 'delete_preview',
           project_id: projAId,
+          purge_workspace_qa: true,
         });
         expect(previewDel.data.status).toBe('confirmation_required');
         const previewObj = previewDel.data.preview as { confirmation_token: string };
@@ -930,7 +975,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           decision: 'confirm_delete',
           purge_workspace_qa: true,
         });
-        expect(confirmDel.isError).toBe(false);
+        expect(confirmDel.isError, JSON.stringify(confirmDel.data)).toBe(false);
         expect(confirmDel.data.status).toBe('deleted');
 
         // Project A source survives, Project B survives intact, Project A does NOT auto-recreate

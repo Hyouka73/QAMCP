@@ -13,6 +13,7 @@ import { AuthManager, CredentialError, createProfile, KeychainCredentialProvider
 import type { DiscoveryAuthorizationRequest, DiscoveryAuthorizationResult } from '../discovery-authorizer.js';
 import { InteractiveAccess, interactiveScope } from '../interactive-access.js';
 import { createMcpServer } from '../server.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { QapApplicationService } from '../application/application-service.js';
 
@@ -50,7 +51,7 @@ async function fixture() {
   cleanup.push(() => { bootstrap.close(); service.close(); rmSync(dir, { recursive: true, force: true }); });
   const bound = (await bootstrap.prepare(root, origin))!;
   const deps = { projectRoots: [root], knowledgeBindings: [bound] };
-  return { root, bootstrap, bound, deps, authorize };
+  return { root, bootstrap, bound, deps, authorize, service, registry: join(host, 'authorized-roots.json') };
 }
 
 it.each([
@@ -130,7 +131,7 @@ it('rejects MCP attempts to self-authorize, inject session material or change sc
     client.callTool({ name: 'qap_auth_add', arguments: { ...args, targetPath: root, ...extra } });
   for (const attempt of [{ user_confirmed: true }, { storageState: {} }, { password: 'fixture-secret' }, { _handoff_mock: true }]) {
     const response = await call(attempt);
-    expect(JSON.stringify(response)).toContain('agent_auth_material_not_supported');
+    expect(JSON.stringify(response)).toContain('invalid_auth_arguments');
     expect(JSON.stringify(response)).not.toContain('fixture-secret');
   }
   expect(JSON.stringify(await call({ env: 'staging' }))).toContain('auth_context_mismatch');
@@ -140,8 +141,8 @@ it('rejects MCP attempts to self-authorize, inject session material or change sc
 });
 
 it('rejects authentication material and agent consent on a server without interactive access', async () => {
-  const { root, deps } = await fixture();
-  const server = createMcpServer(deps);
+  const { root, deps, service, registry } = await fixture();
+  const server = createMcpServer({ ...deps, applicationService: service, hostRegistryPath: registry });
   const client = new Client({ name: 'non-interactive-auth-fixture', version: '1.0' });
   const [transport, host] = InMemoryTransport.createLinkedPair();
   await server.connect(host);
@@ -152,7 +153,7 @@ it('rejects authentication material and agent consent on a server without intera
   });
   for (const attempt of [{ token: 'fixture-secret' }, { cookies: [] }, { password: 'fixture-secret' }, { storageState: {} }]) {
     const response = JSON.stringify(await call(attempt));
-    expect(response).toContain('agent_auth_material_not_supported');
+    expect(response).toContain('invalid_auth_arguments');
     expect(response).not.toContain('fixture-secret');
   }
   expect(JSON.stringify(await call({}))).toContain('authentication_authorization_required');
@@ -635,7 +636,7 @@ it('focal (4, 5, 6, 7): auto uses Vault, handoff preserves configured profile as
   }));
 
   const sessionKeyHex = 'a'.repeat(64);
-  const access = new InteractiveAccess(deps, { requestAuthorization }, handoffSpy as unknown as typeof capture, undefined, {
+  const access = new InteractiveAccess(deps, { requestAuthorization }, handoffSpy as unknown as ReturnType<typeof capture>, undefined, {
     sessionPersistenceKey: sessionKeyHex,
   });
 
@@ -781,14 +782,15 @@ it('focal (4, 6): auto login with Vault credentials tolerates legitimate redirec
 
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve));
   const localOrigin = 'http://127.0.0.1:' + (http.address() as AddressInfo).port;
-  const bootstrap = new WorkspaceBootstrap(join(dir, 'host'));
+  const host = new AuthorizedTestHost(join(dir, 'host'));
   cleanup.push(async () => {
-    bootstrap.close();
+    host.close();
     await new Promise<void>(resolve => http.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const bound = (await bootstrap.prepare(root, localOrigin))!;
+  host.authorize(root);
+  const bound = (await host.bootstrap.prepare(root, localOrigin))!;
   const deps = { projectRoots: [root], knowledgeBindings: [bound] };
 
   const entries = new Map<string, string>();

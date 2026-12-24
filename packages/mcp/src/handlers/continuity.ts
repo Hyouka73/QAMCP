@@ -33,7 +33,12 @@ function next(work: Work) {
 export class Continuity {
   private readonly session = randomUUID();
   private readonly client = randomUUID();
-  constructor(private readonly pin?: SyntheticFixture, private readonly policy?: string) {}
+  constructor(private readonly pin?: SyntheticFixture, private readonly policy?: string,
+    private readonly item?: { caseId: string; inventory: string; attempt: string }) {}
+
+  private key(project: string) {
+    return this.item ? 'continuity-' + digest(JSON.stringify([project, this.item.caseId])) : id(project);
+  }
 
   async active(bound: ProjectKnowledgeBinding | undefined) {
     if (this.policy !== undefined) return true;
@@ -57,20 +62,26 @@ export class Continuity {
   private async load(bound: ProjectKnowledgeBinding, deps: StateDependencies) {
     const project = bound.projectAccess?.projectId;
     if (!project || !deps.validateKnowledgeBinding?.(bound)) throw new Error('scope');
-    const current = await bound.store.get(bound.applicationId, 'continuity', id(project));
-    if (current || this.policy === undefined) return current;
+    const current = await bound.store.get(bound.applicationId, 'continuity', this.key(project));
+    if (current) {
+      if (this.item && (current.entity.case_id !== this.item.caseId ||
+          digest(JSON.stringify(this.pin)) !== current.entity.pin_digest)) throw new Error('changed pin');
+      return current;
+    }
+    if (this.policy === undefined) return;
     if (!this.pin || this.pin.projectId !== project || !/^(normal|high):(json|markdown)$/.test(this.policy))
       throw new Error('policy');
     const [priority, format] = this.policy.split(':') as [Work['priority'], Work['format']];
     const reviewed = deps.applicationService!.listServiceCases(project).filter(c =>
-      c.confirmation_digest === this.pin!.confirmationDigest && c.oracle_status === 'accredited' &&
+      (!this.item || (c.case_id === this.item.caseId && !!c.confirmed_at)) && c.confirmation_digest === this.pin!.confirmationDigest && c.oracle_status === 'accredited' &&
       c.expectation.source === 'user' && c.steps[0]?.url === this.pin!.url);
     if (reviewed.length !== 1) throw new Error('ambiguous case');
     const c = reviewed[0];
     return this.append(bound, deps, {
-      id: id(project), project_id: project, application_id: bound.applicationId,
+      id: this.key(project), project_id: project, application_id: bound.applicationId,
       objective: 'verify_and_report', priority, format, policy: 'local_anonymous_once',
-      pin_digest: digest(JSON.stringify(this.pin)), phase: 'discover',
+      pin_digest: digest(JSON.stringify(this.pin)), phase: this.item ? 'test' : 'discover',
+      ...(this.item ? { discovery_id: this.item.inventory } : {}),
       module_key: c.module_key, case_id: c.case_id, case_version: c.version,
     }, 0, 'host');
   }
@@ -91,7 +102,13 @@ export class Continuity {
       throw new Error('stale case');
     const discovery = work.discovery_id ? service.listLatestDiscoveryRevisionsByScope(project)
       .find(r => r.revision_id === work.discovery_id && r.environment_id === env.env_id && !r.profile_id) : null;
-    if (work.discovery_id && (!discovery || discovery.module_key !== work.module_key ||
+    if (this.item) {
+      const path = new URL(url).pathname;
+      if (!current.confirmed_at || !discovery || discovery.dossier.scope.inventory_environment_revision !== appEnv.revision ||
+          !discovery.dossier.inventory?.modules?.some(m => m.key === work.module_key && m.paths.includes(path)) ||
+          !discovery.dossier.views.some(v => v.route_index !== undefined &&
+            discovery.dossier.routes[v.route_index]?.authorized_pathname === path)) throw new Error('stale inventory');
+    } else if (work.discovery_id && (!discovery || discovery.module_key !== work.module_key ||
         discovery.dossier.target_pathname !== new URL(url).pathname)) throw new Error('stale discovery');
     let verified;
     if (work.execution_id) {
@@ -100,7 +117,8 @@ export class Continuity {
       const root = bound.projectRoot;
       resolveContainedPath(root, '.qa/executions/' + work.execution_id + '.json');
       const raw = await new FileSystemStorage({ rootDir: root }).getExecutionResult(work.execution_id);
-      if (!attempt || attempt.env_id !== env.env_id || !raw || raw.execution_id !== work.execution_id ||
+      if (!attempt || attempt.profile_id || attempt.case_ids.length !== 1 || attempt.case_ids[0] !== work.case_id ||
+          attempt.case_versions[work.case_id] !== work.case_version || attempt.env_id !== env.env_id || !raw || raw.execution_id !== work.execution_id ||
           !new SchemaValidator().validateExecutionResult(raw).valid || !validateReportEvidence(raw) ||
           verifyCommittedEvidence(root, raw, attempt) || raw.cases.length !== 1 || raw.cases[0].id !== work.case_id ||
           !['passed', 'failed'].includes(raw.result)) throw new Error('stale evidence');
@@ -119,6 +137,25 @@ export class Continuity {
       observations: discovery.dossier.source_refs.filter(r => r.kind === 'knowledge_observation').length } };
   }
 
+  // A reserved attempt identifies one worker. Never infer success from the latest run of a module.
+  private async recover(record: Revision, deps: StateDependencies, bound: ProjectKnowledgeBinding) {
+    const w = record.entity;
+    if (w.phase !== 'running' || !w.attempt_id) return record;
+    const service = deps.applicationService!;
+    if (w.execution_id) {
+      const pub = service.block3.publicationForAttempt(w.project_id, w.attempt_id);
+      if (!pub?.published_formats[w.format]) return record;
+      const work = { ...w, phase: 'done' as const, publication_id: pub.publication_id };
+      await this.inspect(service, bound, work);
+      return this.append(bound, deps, work, record.revision, 'qap_report');
+    }
+    const attempt = service.listExecutionAttempts(w.project_id, w.module_key).find(a => a.attempt_id === w.attempt_id);
+    if (!attempt?.result_digest) return record;
+    const work = { ...w, phase: 'report' as const, execution_id: attempt.execution_id };
+    await this.inspect(service, bound, work);
+    return this.append(bound, deps, work, record.revision, 'qap_test');
+  }
+
   async read(args: Args, deps: StateDependencies) {
     try {
       const service = deps.applicationService!;
@@ -127,6 +164,7 @@ export class Continuity {
         if (!bound) return deny('continuity_unbound');
         let record = await this.load(bound, deps);
         if (!record) return deny('continuity_not_configured');
+        record = await this.recover(record, deps, bound);
         const facts = await this.inspect(service, bound, record.entity);
         if (!deps.validateKnowledgeBinding?.(bound)) return deny('continuity_unbound');
         if (args.proposal === 'review_scope' || args.proposal === 'review_evidence') {
@@ -189,7 +227,8 @@ export class Continuity {
         if (name === 'qap_report' && (Object.keys(args).some(k => !['targetPath', 'executionId', 'format'].includes(k)) ||
             args.executionId !== work.execution_id || args.format !== work.format ||
             args.recover_pending || args.module)) return false;
-        return this.append(bound, deps, { ...work, phase: 'running' }, record.revision, name as 'qap_test' | 'qap_report' | 'qap_discover');
+        return this.append(bound, deps, { ...work, phase: 'running',
+          ...(this.item && name === 'qap_test' ? { attempt_id: this.item.attempt } : {}) }, record.revision, name as 'qap_test' | 'qap_report' | 'qap_discover');
       });
       if (reservation === null) return dispatch();
       if (!reservation) return deny('continuity_policy_or_duplicate');
@@ -203,6 +242,7 @@ export class Continuity {
         work.discovery_id = data.discovery_revision_id;
       } else if (name === 'qap_test' && !response.isError && ['pass', 'fail'].includes(String(data.functional_verdict)) &&
           typeof data.execution_id === 'string' && typeof data.attempt_id === 'string') {
+        if (this.item && data.attempt_id !== work.attempt_id) throw new Error('attempt mismatch');
         work.phase = 'report';
         work.execution_id = data.execution_id;
         work.attempt_id = data.attempt_id;

@@ -78,6 +78,7 @@ export interface SyntheticFixture {
 }
 
 export interface TestHandlerOptions {
+  readonly reservedAttemptId?: string;
   readonly syntheticFixture?: SyntheticFixture;
   readonly fixtureVideo?: boolean;
   readonly requireCanonicalExecution?: boolean;
@@ -303,6 +304,15 @@ export class TestHandler implements IMcpToolHandler {
       ...(activeEnvironment ? { env_id: activeEnvironment.env_id } : {}),
       ...(args.profile ? { profile_id: args.profile } : {}),
     };
+    // Login grants are scoped to the tenant of the stored profile, as in qap_auth_add, qap_discover and qap_status.
+    const loginProfile = args.profile && appProject && appService
+      ? appService.resolveProfileAlias(appProject.project_id, args.profile, activeEnvironment?.env_id) : undefined;
+    const loginTenant = loginProfile?.status === 'matched' ? loginProfile.profile.tenant_id : undefined;
+    const loginScope: PermissionScope = {
+      ...(envOrigin ? { origin: envOrigin } : {}),
+      ...(args.profile ? { profile_id: args.profile } : {}),
+      ...(loginTenant ? { tenant_id: loginTenant } : {}),
+    };
     const isExplicitExecuteScope = (scope: PermissionScope) =>
       Boolean(scope.root_path && scope.origin === envOrigin && scope.env_id === activeEnvironment?.env_id &&
         (!scope.module_id || scope.module_id === activeModule?.module_id) && !scope.tenant_id);
@@ -348,10 +358,7 @@ export class TestHandler implements IMcpToolHandler {
       }
 
       if (args.profile) {
-        const loginCheck = appService.authority.check(appProject.project_id, 'login', {
-          ...(envOrigin ? { origin: envOrigin } : {}),
-          profile_id: args.profile,
-        });
+        const loginCheck = appService.authority.check(appProject.project_id, 'login', loginScope);
         admittedLoginId = loginCheck.allowed ? loginCheck.grant.grant_id : undefined;
         if (!loginCheck.allowed && (loginCheck.reason === 'revoked' || loginCheck.reason === 'expired')) {
           return result(
@@ -739,7 +746,7 @@ export class TestHandler implements IMcpToolHandler {
 
     // Pin the grants admitted for this operation. Never select replacements after navigation.
     const accessScope = { root_path: rootDir };
-    const loginScope = { ...(envOrigin ? { origin: envOrigin } : {}), ...(args.profile ? { profile_id: args.profile } : {}) };
+
     const grants = appProject && appService ? {
       access: appService.authority.check(appProject.project_id, 'access', accessScope),
       execute: appService.authority.check(appProject.project_id, 'execute', executeScope),
@@ -943,7 +950,7 @@ export class TestHandler implements IMcpToolHandler {
             .map(c => [canonicalizeCaseId(c.case_id), c])
         : [],
     );
-    const attemptId = appProject && appService ? `att_${randomUUID().replace(/-/g, '').slice(0, 16)}` : undefined;
+    const attemptId = appProject && appService ? this.options.reservedAttemptId ?? `att_${randomUUID().replace(/-/g, '').slice(0, 16)}` : undefined;
     let attemptRecord: ReturnType<NonNullable<typeof appService>['createExecutionAttempt']> | null = null;
 
     // 8. Safe Runner Execution (R2 / F7 / F8)
@@ -1125,7 +1132,7 @@ export class TestHandler implements IMcpToolHandler {
 
     if (fixture && attemptId) {
       const verdict = evaluateFixtureEffect(fixture, attemptId, executionResult);
-      if (unevaluatedScript && verdict !== 'passed') {
+      if (unevaluatedScript) {
         return result({ status: 'blocked', code: 'javascript_not_evaluated',
           functional_verdict: 'indeterminate' }, true);
       }

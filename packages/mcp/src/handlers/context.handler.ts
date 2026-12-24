@@ -3,7 +3,7 @@ import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import YAML from 'yaml';
-import { SchemaValidator, type ProjectContext, type ProjectPhase, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruthType } from '@qap/shared';
+import { SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruthType } from '@qap/shared';
 import { FileSystemStorage, detectarServiciosConEvidencia, detectarDocumentosProyecto } from '@qap/knowledge';
 import { canExitOnboarding, generarRenderTexto, guardPregunta, type Pregunta } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -22,7 +22,7 @@ export class ContextHandler implements IMcpToolHandler {
   private readonly pending = new Map<string, Promise<void>>();
   async execute(raw: unknown, invocation: McpInvocationContext): Promise<CallToolResult> {
     const source = (raw as ContextArguments | undefined)?.source_of_truth;
-    if ((typeof source === 'string' && source.trim()) || (source && typeof source === 'object' && source.ref)) {
+    if ((typeof source === 'string' && source.trim()) || (source && typeof source === 'object' && source.ref && !/^doc-[a-f0-9]{8}$/.test(source.ref))) {
       return result({ status: 'error', code: 'direct_document_path_unavailable', error: 'La lectura directa de documentos por ruta no está disponible en este corte. Proporciona el contenido mediante docContent.' }, true);
     }
     const rootDir = projectRoot(raw, this.dependencies, true);
@@ -41,7 +41,17 @@ export class ContextHandler implements IMcpToolHandler {
     if (typeof args.critical_flows === 'string') args.critical_flows = args.critical_flows.split(',').map(name => ({ name: name.trim() }));
     const knowledge = await contextKnowledge(rootDir, args, this.dependencies);
     if (knowledge.state === 'incompatible' || knowledge.state === 'unavailable') return result({ status: 'blocked', code: 'knowledge_context_unavailable', knowledge }, true);
+    if (this.dependencies.prepareWorkspace && !admitted && knowledge.state === 'unbound') {
+      return result({ status: 'blocked', code: 'application_location_required', category: 'missing_information',
+        siguiente_accion: { tool: 'qap_start', descripcion: 'Recupera la ubicación del proyecto o proporciona base_url.' } }, true);
+    }
     const publish = async () => {
+    if (args.source_of_truth && typeof args.source_of_truth === 'object' && args.source_of_truth.ref) {
+      const project = admitted?.projectAccess?.projectId;
+      const ref = args.source_of_truth.ref;
+      if (!project || !this.dependencies.applicationService?.listIngestedDocuments(project).some(d => d.doc_id === ref))
+        return result({ status: 'blocked', code: 'document_not_in_project' }, true);
+    }
     if (this.dependencies.validateKnowledgeBinding && (!admitted || !this.dependencies.validateKnowledgeBinding(admitted))) return result({ status: 'blocked', code: 'workspace_persistent_authority_required' }, true);
     if (!existsSync(join(rootDir, '.qa'))) return result({ status: 'error', code: 'project_not_initialized' }, true);
     let staged: ContextFiles;
@@ -349,7 +359,7 @@ export class ContextHandler implements IMcpToolHandler {
       } else {
         existingContext.source_of_truth = {
           type: sotType,
-          ref: undefined,
+          ref: sotRef,
           declared: sotDeclared,
           notes: sotNotes || existingContext.source_of_truth?.notes,
           source: sotSource,
@@ -391,13 +401,10 @@ export class ContextHandler implements IMcpToolHandler {
 
     const storage = new FileSystemStorage({ rootDir });
     let autoTransitioned = false;
-    let finalPhase: ProjectPhase = 'ONBOARDING';
 
-    await storage.updateLifecycleState((curr) => {
-      finalPhase = curr.phase;
+    const { phase: finalPhase } = await storage.updateLifecycleState((curr) => {
       if (curr.phase === 'ONBOARDING' && gateRes.passed) {
         curr.phase = 'SCOPING';
-        finalPhase = 'SCOPING';
         autoTransitioned = true;
         curr.session = curr.session || { id: '', started_at: new Date().toISOString(), plan: [] };
         if (!curr.session.id) {
@@ -426,7 +433,7 @@ export class ContextHandler implements IMcpToolHandler {
         if (existingContext.objective && existingContext.objective_source === 'user') {
           appService.updateProjectObjective(activeProj.project_id, existingContext.objective);
         }
-        if (rawUrl) {
+        if (rawUrl && appService.resumeProject(activeProj.project_id, { readOnly: true }).environment?.base_url !== rawUrl) {
           appService.upsertEnvironment({
             projectId: activeProj.project_id,
             name: 'local',

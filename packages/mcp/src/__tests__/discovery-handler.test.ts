@@ -13,7 +13,8 @@ import { SchemaValidator } from '@qap/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 
-import { createMcpServer, type McpServerOptions } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+import type { McpServerOptions } from '../server.js';
 import { DiscoveryHandler, type DiscoveryAuthorization } from '../handlers/discovery.handler.js';
 import { ToolDispatcher } from '../dispatcher.js';
 import { ModuleObservationBridge, type ModuleBinding, type AssociationReceipt } from '../handlers/module-observation-bridge.js';
@@ -25,7 +26,7 @@ const roots: string[] = [];
 const stores: SqliteKnowledgeAdapter[] = [];
 const closureStores: SqliteModuleClosureStore[] = [];
 const servers: HttpServer[] = [];
-const clients: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }> = [];
+const clients: Array<{ client: Client; server: ReturnType<typeof createAuthorizedMcpServer> }> = [];
 const canary = 'PRIVATE_VNEXT013_76fb';
 const time = '2026-10-30T12:00:00.000Z';
 const trace = { source: 'synthetic', recorded_by: 'fixture', recorded_at: time, reason: 'Synthetic fixture', review: 'unreviewed' as const, evidence_refs: [] };
@@ -72,7 +73,7 @@ async function fixture(html?: string) {
   return { root, path, store, environment, authorization, options, origin, hits, lifecycle, lifecyclePath };
 }
 async function connect(options: McpServerOptions = {}) {
-  const server = createMcpServer(options); const client = new Client({ name: 'discovery-test', version: '1' });
+  const server = createAuthorizedMcpServer(options); const client = new Client({ name: 'discovery-test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair(); clients.push({ client, server });
   await server.connect(b); await client.connect(a); return client;
 }
@@ -195,9 +196,11 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
   it('owns exactly one route, preserves order, rejects collisions, and never falls back', async () => {
     const f = await fixture(); const spy = vi.spyOn(DiscoveryHandler.prototype, 'execute');
     const client = await connect(f.options); const tools = (await client.listTools()).tools;
-    expect(tools).toHaveLength(21); expect(tools.filter(t => t.name === 'qap_discover')).toHaveLength(1);
+    // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
+    expect(tools).toHaveLength(19); expect(tools.map(t => t.name)).not.toEqual(expect.arrayContaining(['qap_server']));
+    expect(tools.map(t => t.name)).not.toEqual(expect.arrayContaining(['qap_validate'])); expect(tools.filter(t => t.name === 'qap_discover')).toHaveLength(1);
     expect(tools.findIndex(t => t.name === 'qap_discover')).toBe(9);
-    expect(() => createMcpServer({ handlers: [new DiscoveryHandler({})] })).toThrow();
+    expect(() => createAuthorizedMcpServer({ handlers: [new DiscoveryHandler({})] })).toThrow();
     spy.mockRejectedValueOnce(new Error(canary));
     expect(await call(client, f.root)).toMatchObject({ code: 'execution_failed' });
     expect(spy).toHaveBeenCalledTimes(1); expect(f.hits).toEqual([]);
@@ -235,10 +238,9 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
     const first = await fixture(); const second = await fixture();
     const client = await connect(first.options);
 
-    // A denial is now a scoped, non-sensitive block, not a browser outage.
+    // The host gate denies the foreign root before the tool runs, not as a browser outage.
     expect(await call(client, second.root)).toMatchObject({
-      status: 'blocked', code: 'invalid_project_scope', persistence: 'not_attempted',
-      acquisition_status: 'blocked', association_status: 'not_attempted',
+      status: 'blocked', category: 'human_authorization', code: 'workspace_authorizer_not_configured',
     });
     expect(first.hits).toEqual([]); expect(second.hits).toEqual([]);
     expect((await first.store.query('a', 'observation', { limit: 100 })).items).toHaveLength(0);
@@ -270,7 +272,11 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
 
   it.each(['credentials', 'profile', 'profileId', 'storageState', 'cookies', 'session', 'auth'])('blocks %s without navigation or credential reflection', async key => {
     const f = await fixture(); const client = await connect(f.options);
-    expect(await call(client, f.root, { [key]: { password: canary } })).toMatchObject({ status: 'blocked', code: 'authentication_not_supported', persistence: 'not_attempted' });
+    expect(await call(client, f.root, { [key]: { password: canary } })).toEqual({ status: 'error', code: 'invalid_auth_arguments' });
+    // Without nested secrets the tool still refuses the same channel on its own.
+    expect(await call(client, f.root, { [key]: { value: 'synthetic' } })).toMatchObject(['credentials', 'storageState', 'cookies'].includes(key)
+      ? { status: 'error', code: 'invalid_auth_arguments' }
+      : { status: 'blocked', code: 'authentication_not_supported', persistence: 'not_attempted' });
     expect(f.hits).toEqual([]);
   });
 
@@ -298,7 +304,7 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
     expect(await call(await connect(f.options), f.root)).toMatchObject({ code: 'authorization_context_mismatch' });
     f.authorization.authorization.read_only_acknowledged = true;
     writeFileSync(f.lifecyclePath, JSON.stringify({ ...f.lifecycle, session: { ...f.lifecycle.session, auth: { required: true } } }));
-    expect(await call(await connect(f.options), f.root)).toMatchObject({ code: 'unauthorized_profile' });
+    expect(await call(await connect(f.options), f.root)).toMatchObject({ status: 'blocked', code: 'auth_required', downgraded_to_anonymous: false });
     writeFileSync(f.lifecyclePath, JSON.stringify({ ...f.lifecycle, modules: { catalog: { state: 'closed' } } }));
     expect(await call(await connect(f.options), f.root)).toMatchObject({ code: 'module_restricted' }); expect(f.hits).toEqual([]);
     expect(await call(await connect(f.options), f.root, { name: 'toString' })).toMatchObject({ code: 'module_restricted' });
@@ -336,7 +342,10 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
 
   it('sanitizes host failures and emits no secret-bearing console logs', async () => {
     const f = await fixture(); const log = vi.spyOn(console, 'log'); const warn = vi.spyOn(console, 'warn'); const error = vi.spyOn(console, 'error');
-    vi.spyOn(f.store, 'get').mockRejectedValueOnce(new Error(canary));
+    // Fail the read owned by Discovery; the earlier host-intent probe reads 'continuity' and fails closed on its own.
+    const get = f.store.get.bind(f.store);
+    vi.spyOn(f.store, 'get').mockImplementation((app, kind, ...rest) => kind === 'application'
+      ? Promise.reject(new Error(canary)) : get(app, kind, ...rest));
     expect(await call(await connect(f.options), f.root)).toMatchObject({ status: 'indeterminate', code: 'DISCOVERY_UNAVAILABLE', persistence: 'not_attempted' });
     expect(JSON.stringify([log.mock.calls, warn.mock.calls, error.mock.calls])).not.toContain(canary); expect(f.hits).toEqual([]);
   });
@@ -460,7 +469,7 @@ describe('VNEXT-013-R2 canonical execution scope bridge', () => {
     const opened = await command({ action: 'next' });
     expect(opened).toMatchObject({ status: 'interviewing', association_status: 'available',
       question: { category: 'proposito' } });
-    const questionId = opened.question.id as string;
+    const questionId = (opened.question as { id: string }).id;
     expect(await command({ action: 'propose', question_id: questionId, version: 0, expected_revision: 0,
       proposal: { title: 'Consultar el catálogo', description: 'El catálogo debe mostrar los productos disponibles para la consulta.',
         category: 'functional' } })).toMatchObject({ status: 'pending_review' });
@@ -542,7 +551,11 @@ describe('VNEXT-013-R2 canonical execution scope bridge', () => {
   it('persists real MCP/Chrome/MPA associations, reopens SQLite, projects status, and preserves epistemic planes', async () => {
     const f = await bridgeFixture(); const client = await connect(f.options);
     const lifecycle = readFileSync(f.lifecyclePath, 'utf8');
-    const data = await call(client, f.root, { description: canary, tags: [canary] });
+    const data = await invoke(client, f.root, 'qap_discover', { name: 'catalog', path: '/', description: canary, tags: [canary] });
+    // The caller's own description titles its dossier (f1ca225d); the page's canary must not surface anywhere else.
+    const scope = (data.discovery_dossier as { scope: Record<string, unknown> }).scope;
+    expect(scope.module_title).toBe(canary); scope.module_title = null;
+    expect(JSON.stringify(data)).not.toContain(canary);
     expect(data).toMatchObject({ acquisition_status: 'partial', acquisition_persistence: 'committed', association_status: 'confirmed', module_identity_status: 'resolved', associated_observations: 6, confirmed_relations: 6, coverage: 'partial' });
     const receipt = data.association_receipt as AssociationReceipt;
     const records = (await f.store.query('a', 'relation')).items;

@@ -172,7 +172,7 @@ function stamp(path: string, onSqlite: (path: string) => void) {
   return { count, stamp: digest.digest('hex') };
 }
 
-function decodeGrants(data: Buffer, secret?: string): unknown {
+export function decodeGrants(data: Buffer, secret?: string): unknown {
   if (!secret || !/^[0-9a-f]{64}$/i.test(secret)) return fail('authorization_store_key_unavailable');
   const key = Buffer.from(secret, 'hex');
   try {
@@ -184,7 +184,7 @@ function decodeGrants(data: Buffer, secret?: string): unknown {
     try { return JSON.parse(clear.toString('utf8')) as unknown; } finally { clear.fill(0); }
   } finally { key.fill(0); }
 }
-function encodeGrants(records: unknown[], secret: string): object {
+export function encodeGrants(records: unknown[], secret: string): object {
   const key = Buffer.from(secret, 'hex');
   const iv = randomBytes(12);
   const clear = Buffer.from(JSON.stringify(records));

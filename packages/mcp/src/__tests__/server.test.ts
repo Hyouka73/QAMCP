@@ -15,6 +15,8 @@ import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 
+import { authorizeRoot, createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+
 describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   let tempDir: string;
   let originalCwd: () => string;
@@ -32,7 +34,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   });
 
   it('debe registrar y exponer la suite completa de 15 tools y prompts', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(ListToolsRequestSchema.shape.method.value);
     expect(handler).toBeDefined();
@@ -52,18 +54,19 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(toolNames).toContain('qap_session_plan');
     expect(toolNames).toContain('qap_discover');
     expect(toolNames).toContain('qap_plan');
-    expect(toolNames).toContain('qap_validate');
+    // G0-01: disabled operations stay in the catalog but are never offered to clients.
+    expect(toolNames).not.toContain('qap_validate');
     expect(toolNames).toContain('qap_test');
     expect(toolNames).toContain('qap_report');
-    expect(toolNames).toContain('qap_server');
+    expect(toolNames).not.toContain('qap_server');
     expect(toolNames).toContain('qap_prune');
     expect(toolNames).toContain('qap_rules_set');
     expect(toolNames).toContain('qap_module_close');
     expect(toolNames).toContain('qap_session_close');
     expect(toolNames).toContain('qap_project_reset');
     expect(toolNames).toContain('qap_start');
-    expect(toolNames.length).toBe(21);
-    expect(new Set(toolNames).size).toBe(21);
+    expect(toolNames.length).toBe(19);
+    expect(new Set(toolNames).size).toBe(19);
 
     // @ts-expect-error accessing internal request handler
     const promptHandler = server._requestHandlers.get(ListPromptsRequestSchema.shape.method.value);
@@ -74,7 +77,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   });
 
   it('debe ejecutar qap_init y crear el arbol .qa/', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -103,7 +106,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   });
 
   it('debe validar y mostrar estado con directivas UX en qap_status', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -125,8 +128,10 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(parsedAfter._guidance_for_assistant).toContain('ONBOARDING');
   });
 
-  it('debe registrar un perfil de autenticacion con qap_auth_add y listar con qap_auth_list', async () => {
-    const server = createMcpServer();
+  // 23450738 retired the legacy writer: a profile is only registered through the host access service
+  // (positive path: block2-input-auth-discovery and p4-4-auth-lifecycle).
+  it('no registra perfiles con qap_auth_add sin servicio de acceso del host ni los inventa en qap_auth_list', async () => {
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -148,23 +153,17 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
       {}
     );
 
-    expect(authResult.isError).toBeFalsy();
-    const parsed = JSON.parse(authResult.content[0].text);
-    expect(parsed.status).toBe('success');
-    expect(parsed.profile.id).toBe('admin-user');
-    expect(parsed.directorio_objetivo).toBe(tempDir);
-    expect(existsSync(join(tempDir, '.qa', 'project', 'auth', 'profiles.json'))).toBe(true);
+    expect(authResult.isError).toBe(true);
+    expect(JSON.parse(authResult.content[0].text)).toEqual({ status: 'blocked', code: 'legacy_auth_operation_disabled' });
+    expect(existsSync(join(tempDir, '.qa', 'project', 'auth', 'profiles.json'))).toBe(false);
 
     // Listar
     const listResult = await handler({ method: 'tools/call', params: { name: 'qap_auth_list', arguments: {} } }, {});
-    const parsedList = JSON.parse(listResult.content[0].text);
-    expect(parsedList.count).toBe(1);
-    expect(parsedList.profiles[0].id).toBe('admin-user');
-    expect(parsedList.directorio_objetivo).toBe(tempDir);
+    expect(listResult.content[0].text).not.toContain('admin-user');
   });
 
   it('debe generar reportes con qap_report y limpiar con qap_clean', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -186,7 +185,8 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(parsedBlocked.status).toBe('blocked');
     expect(parsedBlocked.razon).toContain('ejecuciones');
 
-    // Con una ejecución registrada en .qa/executions/, debe generar el reporte exitosamente
+    // Un JSON suelto en .qa/executions/ no acredita una ejecución: solo un intento registrado por qap_test
+    // (el generador de formatos se prueba en report-handler.test.ts).
     const execDir = join(tempDir, '.qa', 'executions');
     mkdirSync(execDir, { recursive: true });
     writeFileSync(
@@ -214,14 +214,13 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
       },
       {}
     );
-    expect(reportResult.isError).toBeFalsy();
-    const parsedReport = JSON.parse(reportResult.content[0].text);
-    expect(parsedReport.status).toBe('success');
-    expect(parsedReport.directorio_objetivo).toBe(tempDir);
-    expect(parsedReport.reports.html).toBeDefined();
+    expect(reportResult.isError).toBe(true);
+    expect(JSON.parse(reportResult.content[0].text)).toMatchObject({ status: 'blocked', code: 'no_matching_execution' });
+    expect(readdirSync(execDir)).toEqual(['exec-test.json']);
 
     // Retiro del reset contradictorio: qap_clean ya no está en el catálogo ni borra archivos.
     const filesBeforeClean = readdirSync(join(tempDir, '.qa'), { recursive: true }).sort();
+    expect(filesBeforeClean).toContain(join('executions', 'exec-test.json'));
     const cleanResult = await handler(
       {
         method: 'tools/call',
@@ -235,18 +234,18 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(cleanResult.isError).toBe(true);
     expect(existsSync(join(tempDir, '.qa'))).toBe(true);
     expect(existsSync(join(execDir, 'exec-test.json'))).toBe(true);
-    expect(existsSync(parsedReport.reports.html)).toBe(true);
+
     expect(readdirSync(join(tempDir, '.qa'), { recursive: true }).sort()).toEqual(filesBeforeClean);
   });
 
-  it('debe operar sobre targetPath independiente de cwd y validar qap_server', async () => {
+  it('debe operar sobre targetPath independiente de cwd y mantener qap_server deshabilitado', async () => {
     const customTargetDir = mkdtempSync(join(tmpdir(), 'qap-custom-target-'));
     try {
-      const server = createMcpServer();
+      const server = createAuthorizedMcpServer({ projectRoots: [customTargetDir] });
       // @ts-expect-error accessing internal request handler
       const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
-      // 1. qap_server debe fallar si .qa/ no existe en targetPath
+      // 1. qap_server está excluido (G0-01) y no toca el targetPath
       const serverFail = await handler(
         {
           method: 'tools/call',
@@ -258,9 +257,8 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
         {}
       );
       expect(serverFail.isError).toBe(true);
-      const parsedServerFail = JSON.parse(serverFail.content[0].text);
-      expect(parsedServerFail.directorio_objetivo).toBe(customTargetDir);
-      expect(parsedServerFail.error).toContain('No existe la carpeta de base de conocimiento .qa/');
+      expect(JSON.parse(serverFail.content[0].text)).toEqual({ status: 'blocked', code: 'operation_disabled' });
+      expect(readdirSync(customTargetDir)).toEqual([]);
 
       // 2. Inicializar en targetPath
       const initResult = await handler(
@@ -293,7 +291,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
       expect(parsedStatus.directorio_objetivo).toBe(customTargetDir);
       expect(parsedStatus.projectName).toBe('custom-proj');
 
-      // 4. qap_server con targetPath válido
+      // 4. qap_server sigue deshabilitado con un targetPath válido
       const serverResult = await handler(
         {
           method: 'tools/call',
@@ -304,17 +302,14 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
         },
         {}
       );
-      const parsedServer = JSON.parse(serverResult.content[0].text);
-      expect(parsedServer.directorio_objetivo).toBe(customTargetDir);
-      expect(parsedServer.base_conocimiento).toBe(join(customTargetDir, '.qa'));
-      expect(parsedServer.url).toBeDefined();
+      expect(JSON.parse(serverResult.content[0].text)).toEqual({ status: 'blocked', code: 'operation_disabled' });
     } finally {
       rmSync(customTargetDir, { recursive: true, force: true });
     }
   });
 
   it('debe ser idempotente en qap_init sin alterar context.yaml ni environments.yaml en segunda ejecución (Criterio 3)', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -412,6 +407,8 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
 
     const appService = new QapApplicationService({ hostRootDir: hostDir });
     const bootstrap = new WorkspaceBootstrap(hostDir, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostDir, 'authorized-roots.json'), workspaceDir);
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
       requestAuthorization: vi.fn(async ({ canonicalPath }) => ({ decision: 'approved' as const, root: canonicalPath })),
     };
@@ -429,7 +426,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
       workspaceBootstrap: bootstrap,
       applicationService: bootstrap.appService,
       workspaceAuthorizer,
-      hostRegistryPath: join(hostDir, 'authorized-workspaces.json'),
+      hostRegistryPath: join(hostDir, 'authorized-roots.json'),
       discoveryAuthorizer,
       hostDiscoveryRegistryPath: join(hostDir, 'authorized-discoveries.json'),
     });
@@ -519,7 +516,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   });
 
   it('qap_context_set: merge parcial, no-downgrade de user, faltantes, transicion automatica con session.id y history', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -606,7 +603,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
   });
 
   it('qap_context_set: dos llamadas concurrentes no pierden actualizaciones', async () => {
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -644,8 +641,8 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(ctx.critical_flows.some((f: any) => f.name === 'FlujoConcurrente2')).toBe(true);
   });
 
-  it('qap_context_ingest: ingesta desde docPath y docContent, persistencia inferred, nunca avanza fase, rechazo de seguridad', async () => {
-    const server = createMcpServer();
+  it('qap_context_ingest: rechaza docPath, ingesta desde docContent, persistencia inferred, nunca avanza fase, rechazo de seguridad', async () => {
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -685,18 +682,17 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     );
     expect(errTraversal.isError).toBe(true);
 
-    // 5. Ingesta válida desde docPath
+    // 5. Un documento válido del workspace tampoco se lee por ruta; su contenido sí se ingiere
     const docPath = join(tempDir, 'spec.md');
-    writeFileSync(
-      docPath,
-      '# Objetivo\nConstruir una plataforma de pagos digitales segura y auditable\n# Usuarios\nComprador\nVendedor\n# Rutas\n/checkout\n/mis-compras\n# Notas\nRevisar idempotencia de pagos',
-      'utf-8'
-    );
+    const docContent = '# Objetivo\nConstruir una plataforma de pagos digitales segura y auditable\n# Usuarios\nComprador\nVendedor\n# Rutas\n/checkout\n/mis-compras\n# Notas\nRevisar idempotencia de pagos';
+    writeFileSync(docPath, docContent, 'utf-8');
+    const errPath = await handler({ method: 'tools/call', params: { name: 'qap_context_ingest', arguments: { docPath: 'spec.md' } } }, {});
+    expect(JSON.parse(errPath.content[0].text)).toMatchObject({ status: 'error', code: 'direct_document_path_unavailable' });
 
     const ingestRes = await handler(
       {
         method: 'tools/call',
-        params: { name: 'qap_context_ingest', arguments: { docPath: 'spec.md' } },
+        params: { name: 'qap_context_ingest', arguments: { docContent } },
       },
       {}
     );

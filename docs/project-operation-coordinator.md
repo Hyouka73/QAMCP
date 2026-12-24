@@ -47,10 +47,10 @@ independiente necesita también el dominio; la integración admitida es
 - `PermissionAuthority.grant()`, `revokeGrant()` y `revokeProjectAccess()`.
 - La actualización de expiración persistida que puede realizar `check()`.
 - `completeRootDeletionCleanup()`, `recordRootAuthorizationGrant()`,
-  `publishRootAuthorization()`, `revokeRootAuthorizationGrant()` y
-  `clearResetTombstone()`.
-- `createProject()`, `recoverDeletedProject()` y las fases locales de
-  `confirmDelete()`, incluida la publicación de una nueva generación.
+  `publishRootAuthorization()`, `revokeRootAuthorizationGrant()`,
+  `clearResetTombstone()` y `completeResetDeletion()`.
+- `createProject()`, `recoverDeletedProject()` y `confirmDelete()` completa,
+  con su drenaje y su limpieza del vault incluidos.
 - `upsertProfile()`, `saveProfileSession()` y `expireProfileSession()`.
 - `WorkspaceBootstrap.prepare()`: apertura/limpieza del almacenamiento Knowledge,
   commit inicial, scaffold `.qa`, identidad de ApplicationService, entorno y
@@ -84,13 +84,66 @@ bloqueada recuperable. El timeout se valida numéricamente antes de formar el
 PRAGMA.
 
 El servidor deja de conservar el lock durante toda una llamada MCP. Diálogos,
-roots del cliente, navegador, red, drenaje de tareas y vault quedan fuera de la
-sección protegida. `confirmDelete()` publica `deleting` bajo el coordinador,
-libera antes del drenaje, vuelve a adquirir para snapshot/revocación, libera
-antes del vault y vuelve a adquirir para la publicación final. Ninguna
-transacción de ApplicationService queda abierta durante esas esperas.
+roots del cliente, navegador y red quedan fuera de la sección protegida. El
+borrado es la excepción deliberada: conserva el lock mientras drena y mientras
+limpia el vault.
+
+`confirmDelete()` adquiere el coordinador una sola vez, o reutiliza el contexto
+de quien la llama, y lo retiene hasta que su promesa termina, con éxito o con
+error. No lo libera antes del drenaje ni antes del vault, y no vuelve a
+adquirirlo: las fases internas reutilizan el mismo contexto. El orden es:
+
+1. Una transacción consume el token y publica `deleting`.
+2. Aborta las tareas vivas registradas en ese proceso y espera a que terminen.
+3. Escribe el paquete de recuperación, cierra Knowledge y revoca los permisos.
+4. Borra las credenciales del proyecto en el vault.
+5. Borra el almacenamiento propio, avisa al host y, en otra transacción, publica
+   la lápida, la generación con limpieza `pending` y el estado `deleted`.
+
+Lo que sí se cierra antes de cada espera es la transacción SQLite de
+ApplicationService: ninguna queda abierta durante el drenaje ni el vault.
+`reconcilePendingDeletion()` retiene el lock del mismo modo mientras termina un
+borrado interrumpido. Si el proceso muere, SQLite libera el lock y el proyecto
+queda en `deleting` hasta esa reconciliación.
+
+La consecuencia es que todo el dominio espera al borrado, no solo ese proyecto.
+Otra operación protegida, también una de otro proyecto o una tarea que se está
+drenando y no heredó el contexto, recibe `project_storage_busy` al agotar su
+plazo. El drenaje no tiene plazo propio: una tarea que ignore la señal de
+cancelación retiene el lock hasta que termine.
+
 Los usuarios concurrentes de los bindings del servidor se cuentan para cerrar
 los handles cuando termina el último consumidor.
+
+## Cierre de la limpieza de una raíz borrada
+
+Los permisos de una raíz viven en dos sitios que no comparten transacción:
+`app-service.sqlite` y los registros del host (raíces, Discovery, auth, ejecución
+y sesiones QA cifradas). El marcador que los une es `cleanup_status`. Mientras
+vale `pending`, `publishRootAuthorization()` rechaza la raíz.
+
+El servidor sigue siempre este orden dentro de una misma sección protegida:
+
+1. Olvida los permisos que tenía en memoria y elimina los de esa raíz en todos los
+   registros. Un registro que no se puede leer, descifrar o escribir detiene el
+   cierre.
+2. Solo entonces publica `completed` en SQLite.
+
+Tras un borrado normal, el paso 2 es `completeRootDeletionCleanup()` y la lápida
+se conserva para permitir la recuperación. Tras un reset es
+`completeResetDeletion()`, que retira la lápida y publica `completed` en una única
+transacción. En el reset, la sección protegida abarca también `confirmDelete()`.
+
+Si algo falla antes del commit, quedan la lápida y `pending`: la raíz sigue
+bloqueada y ningún permiso anterior vuelve. La respuesta es
+`project_delete_registry_cleanup_failed`. Se reintenta con
+`qap_project(action="delete_confirm")`, el mismo `project_id` y
+`decision: "confirm_delete"`, también tras reiniciar el servidor. Repetir los dos
+pasos es seguro. Después de un reset interrumpido, ese reintento conserva la
+lápida, así que el proyecto se recupera o se recrea de forma explícita.
+
+Un registro de sesiones QA presente sin su clave (`QAP_SESSION_KEY` o
+`host-session.key`) también detiene el cierre, igual que detiene un reset.
 
 ## Verificación y evidencia
 

@@ -173,7 +173,9 @@ export async function createLifecycleFixture(registerCleanup: (close: () => Prom
   const moduleBindings = names.map(name => ({ plannedName: name, moduleId: `module-${normalizeSlug(name)}`, moduleKey: normalizeSlug(name),
     moduleRevision: 1, applicationRevision: 1, environmentRevision: 1, provenance: 'host_declared' as const }));
   async function connect(authorized = true, boundNames = ['catalog', 'orders', ...extraModuleNames], browserOverride?: { executable_path: string }, authorizedEnvironmentRevision = 1) {
+    // Explicit policy: this fixture exercises static acquisition; a bootstrap alone would default to read-only SPA.
     server = createMcpServer({ projectRoots: [root], applicationService, workspaceBootstrap: bootstrap, hostRegistryPath,
+      allowSpaReadOnly: false,
       knowledgeBindings: [{ ...binding, ...scope, store: knowledge,
       // Bind the current host-authorized Environment revision on reconnect.
       moduleBindings: moduleBindings.filter(b => boundNames.includes(b.plannedName))

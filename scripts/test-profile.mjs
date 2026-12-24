@@ -24,9 +24,11 @@ export function isolateWorker() {
   if (process.platform === 'win32' && !process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.LOCALAPPDATA)
     process.env.PLAYWRIGHT_BROWSERS_PATH = join(process.env.LOCALAPPDATA, 'ms-playwright');
   for (const key of Object.keys(process.env)) if (key.startsWith('QAP_')) delete process.env[key];
-  for (const dir of ['local', 'app', '.qap']) mkdirSync(join(home, dir), { mode: 0o700 });
+  // Real Windows layout: Chrome/Edge resolve USERPROFILE\AppData\Local and exit at launch if it is missing.
+  const local = join(home, 'AppData', 'Local'), roaming = join(home, 'AppData', 'Roaming');
+  for (const dir of [local, roaming, join(home, '.qap')]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   Object.assign(process.env, {
-    HOME: home, USERPROFILE: home, APPDATA: join(home, 'app'), LOCALAPPDATA: join(home, 'local'),
+    HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local,
     ...(process.platform === 'win32' ? { HOMEDRIVE: parse(home).root.slice(0, 2), HOMEPATH: home.slice(2) } : {}),
     QAP_MCP_HOST_DATA_DIR: join(home, '.qap'), QAP_TEST_WORKER_HOME: home,
     NODE_OPTIONS: '--import=' + self,

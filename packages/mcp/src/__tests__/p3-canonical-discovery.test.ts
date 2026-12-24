@@ -10,7 +10,8 @@ import { createLifecycleFixture, type LifecycleFixture } from './fixtures/lifecy
 // Historical P3 identities are intentionally kept verbatim. The legacy P3 suite
 // hoists PlaywrightAdapter mocks, so these canonical MCP/SQLite/Chromium checks
 // run in a separate test module with the production DiscoveryHandler.
-describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
+// Multi-step E2E with real Chrome and SQLite: every MCP call revalidates host paths (~0.2 s on Windows).
+describe('P3 Suite de Verificación MCP (T3 - T15)', { timeout: 30_000 }, () => {
   let f: LifecycleFixture;
   const cleanup: Array<() => Promise<void>> = [];
   beforeEach(async () => { f = await createLifecycleFixture(close => cleanup.push(close)); });
@@ -101,8 +102,9 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
     await f.discover();
     // Canonical Discovery records observations but does not mutate legacy lifecycle.
     expect(f.lifecycle().modules.catalog.state).toBe('planned');
+    // An already acquired inventory is not re-requested (70e89900): the next priority without one follows.
     expect(await f.call('qap_status')).toMatchObject({ siguiente_accion: {
-      tipo: 'trabajo', tool: 'qap_discover', module: 'catalog',
+      tipo: 'trabajo', tool: 'qap_discover', module: 'dashboard',
     } });
     const question = await f.interview('catalog', { action: 'next' });
     expect(question).toMatchObject({ status: 'interviewing', question: {

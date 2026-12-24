@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,21 +9,23 @@ import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, expect, it } from 'vitest';
 
 import { createMcpServer } from '../server.js';
-import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 import { getPhaseGuidance } from '../guidance.js';
 
 const dirs: string[] = [];
 const cleanup: Array<() => Promise<void>> = [];
 function temp() { const path = mkdtempSync(join(tmpdir(), 'qap-onboarding-')); dirs.push(path); return path; }
 async function connect(roots: string[], host = temp(), clientRoots = false) {
-  const bootstrap = new WorkspaceBootstrap(host);
-  const server = createMcpServer({ projectRoots: clientRoots ? [] : roots, workspaceBootstrap: bootstrap, clientWorkspaceRoots: clientRoots });
+  const authority = new AuthorizedTestHost(host);
+  for (const root of roots) authority.authorize(root);
+  const server = createMcpServer({ projectRoots: clientRoots ? [] : roots, workspaceBootstrap: authority.bootstrap,
+    hostRegistryPath: authority.registryPath, clientWorkspaceRoots: clientRoots });
   const client = new Client({ name: 'synthetic-onboarding-protocol-test', version: '1' }, { capabilities: clientRoots ? { roots: { listChanged: true } } : {} });
   if (clientRoots) client.setRequestHandler(ListRootsRequestSchema, () => ({ roots: roots.map(root => ({ uri: pathToFileURL(root).href })) }));
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b); await client.connect(a);
   let closed = false;
-  const close = async () => { if (!closed) { closed = true; await client.close(); await server.close(); bootstrap.close(); } };
+  const close = async () => { if (!closed) { closed = true; await client.close(); await server.close(); authority.close(); } };
   cleanup.push(close);
   const call = async (name = 'qap_status', args: Record<string, unknown> = {}) => {
     const response = await client.callTool({ name, arguments: args });
@@ -42,7 +44,8 @@ it('T01/T03: empty authorized workspace prepares locally and asks one natural qu
   expect(response.data.knowledge.state).toBe('prepared');
   expect(response.data.version_diagnostic).toMatchObject({ status: 'unknown', action: 'review_configuration' });
   expect(response.data.version_diagnostic.active).toMatchObject({ pid: expect.any(Number), startedAt: expect.any(String), serverPath: expect.any(String) });
-  expect(response.data.siguiente_accion.pregunta.texto).toBe('¿Dónde está el sistema que quieres probar? Puedes proporcionarme su URL o indicarme un proyecto local');
+  expect(response.data.siguiente_accion.pregunta.id).toBe('onboarding.system_location');
+  expect(response.data.siguiente_accion.pregunta.texto).toBe('¿Cuál es la URL de la aplicación de pruebas?');
   expect(response.data.siguiente_accion.pregunta.opciones).toEqual([]);
   expect(response.data.stats.modules).toBe(0);
   expect(response.data.siguiente_accion.comando).toBeUndefined();
@@ -57,14 +60,16 @@ it('T02: repeated preparation preserves files and one durable Knowledge database
   expect(stores).toHaveLength(1);
   expect(readdirSync(join(c.host, stores[0])).filter(p => p === 'knowledge.sqlite')).toHaveLength(1);
 });
-it('T04: existing Markdown is detected and read before asking for missing information', async () => {
+it('T04: existing Markdown is detected; the location is the only thing asked before working (ONB-01)', async () => {
   const root = temp(); writeFileSync(join(root, 'README.md'), '# Example\nA documented system with functional specifications.');
   const c = await connect([root]), { data } = await c.call();
   expect(data.scan.documentos.some((d: { path: string }) => d.path === 'README.md')).toBe(true);
-  expect(data.siguiente_accion.tipo).toBe('trabajo');
-  expect(data.siguiente_accion.tool).toBe('qap_context_ingest');
-  expect(data.siguiente_accion.pregunta).toBeUndefined();
-});
+  expect(data.siguiente_accion.pregunta.id).toBe('onboarding.system_location');
+  await c.call('qap_context_set', { base_url: 'https://example.invalid', source: 'user' });
+  const located = (await c.call()).data;
+  expect(located.siguiente_accion.tipo).toBe('trabajo');
+  expect(located.siguiente_accion.pregunta).toBeUndefined();
+}, 30_000);
 it('T04b / F11: workspace with only empty PRD.md does not trigger qap_context_ingest and falls back gracefully', async () => {
   const root = temp();
   writeFileSync(join(root, 'PRD.md'), '');
@@ -122,16 +127,17 @@ it('T06: authentication and simulated human approval remain unavailable in auton
   const root = temp(), c = await connect([root]);
   await c.call();
   const auth = await c.call('qap_auth_add', { profile: 'admin', user_confirmed: true });
-  expect(auth.data.code).toBe('agent_auth_material_not_supported');
+  expect(auth.data.code).toBe('invalid_auth_arguments');
   const withoutConsent = await c.call('qap_auth_add', { profile: 'admin', method: 'auto' });
-  expect(withoutConsent.data.code).toBe('authentication_authorization_required');
+  expect(withoutConsent.data).toMatchObject({ status: 'blocked', code: 'legacy_auth_operation_disabled' });
   expect(existsSync(join(root, '.qa/project/auth'))).toBe(false);
   const approval = await c.call('qap_rules_set', { module: 'invented', canonical_interview: { action: 'review', question_id: 'invented', version: 1 }, user_confirmed: true });
   expect(approval.data.status).not.toBe('success');
 });
 it('T07: canonical location survives interruption before legacy context publication', async () => {
-  const root = temp(), host = temp(), bootstrap = new WorkspaceBootstrap(host);
-  await bootstrap.prepare(root, 'https://example.invalid'); bootstrap.close();
+  const root = temp(), host = temp(), authority = new AuthorizedTestHost(host);
+  authority.authorize(root);
+  await authority.bootstrap.prepare(root, 'https://example.invalid'); authority.close();
   const c = await connect([root], host), status = (await c.call()).data;
   expect(status.knowledge.state).toBe('available');
   expect(status.siguiente_accion.tipo).toBe('trabajo');
@@ -157,15 +163,17 @@ it('T06: provisioned host legacy initialization also rejects an outside target',
   try {
     const response = await client.callTool({ name: 'qap_init', arguments: { targetPath: outside } });
     const data = JSON.parse((response.content as Array<{ text: string }>)[0].text);
-    expect(data.code).toBe('workspace_authorization_required');
+    expect(data.status).toBe('blocked');
+    expect(data.code).toBe('workspace_persistent_authority_required');
     expect(existsSync(join(outside, '.qa'))).toBe(false);
   } finally { await client.close(); await server.close(); }
 });
 
 it('does not authorize cwd when only client roots are configured', async () => {
   const root = temp(), host = temp();
-  const bootstrap = new WorkspaceBootstrap(host);
-  const server = createMcpServer({ clientWorkspaceRoots: true, workspaceBootstrap: bootstrap });
+  const authority = new AuthorizedTestHost(host);
+  authority.authorize(root);
+  const server = createMcpServer({ clientWorkspaceRoots: true, workspaceBootstrap: authority.bootstrap });
   const client = new Client({ name: 'explicit-roots', version: '1' }, { capabilities: { roots: { listChanged: true } } });
   client.setRequestHandler(ListRootsRequestSchema, () => ({ roots: [{ uri: pathToFileURL(root).href }] }));
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -178,5 +186,27 @@ it('does not authorize cwd when only client roots are configured', async () => {
     expect((await call('qap_status', process.cwd())).status).toBe('blocked');
     expect((await call('qap_project_reset', process.cwd(), { phase: 'preview' })).status).toBe('blocked');
     expect((await call('qap_status', root)).status).not.toBe('blocked');
-  } finally { await client.close(); await server.close(); bootstrap.close(); }
+  } finally { await client.close(); await server.close(); authority.close(); }
+});
+
+it('qap_init on a freshly bootstrapped workspace keeps the supplied location, name and roles', async () => {
+  const root = temp(), c = await connect([root]);
+  await c.call();
+  const init = await c.call('qap_init', { targetPath: root, projectName: 'Portal', baseUrl: 'https://portal.example.invalid/',
+    roles: ['operador'] });
+  expect(init.error).toBeFalsy();
+  const context = readFileSync(join(root, '.qa/project/context.yaml'), 'utf8');
+  expect(context).toContain('Portal');
+  expect(context).toContain('operador');
+  expect((await c.call()).data.knowledge.state).toBe('available');
+});
+it('a legacy project without lifecycle.json keeps the phase derived from its own files', async () => {
+  const root = temp();
+  mkdirSync(join(root, '.qa/project'), { recursive: true });
+  mkdirSync(join(root, '.qa/modules/pagos'), { recursive: true });
+  writeFileSync(join(root, '.qa/modules/pagos/context.yaml'), '_version: "1"\nmodule: pagos\n');
+  writeFileSync(join(root, '.qa/project/context.yaml'), '_version: "1"\nproject_name: legado\n');
+  const c = await connect([root]);
+  expect((await c.call()).data.fase).toBe('WORKING');
+  expect(readFileSync(join(root, '.qa/project/context.yaml'), 'utf8')).toContain('legado');
 });

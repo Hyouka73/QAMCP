@@ -32,7 +32,12 @@ for (const file of sourceFiles) fingerprintHash.update(relative(repoRoot, file).
 const buildFingerprint = fingerprintHash.digest('hex');
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/server.ts'],
+  entry: {
+    index: 'src/index.ts',
+    server: 'src/server.ts',
+    // Proceso hijo que evalúa documentos: el puerto lo busca junto a su propio módulo, en la raíz de dist.
+    'document-evaluation-child': 'src/ports/document-evaluation-child.ts',
+  },
   format: ['esm'],
   target: 'node22',
   platform: 'node',
@@ -62,7 +67,7 @@ export default defineConfig({
     }, null, 2) + '\n');
     copyPackagedAssets(resolve('dist'));
   },
-  dts: true,
+  dts: { entry: { index: 'src/index.ts', server: 'src/server.ts' } },
   external: ['playwright-core'],
   banner: {
     js: `#!/usr/bin/env node

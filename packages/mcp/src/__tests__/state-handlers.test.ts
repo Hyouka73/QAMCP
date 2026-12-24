@@ -12,7 +12,8 @@ import type { KnowledgeWrite, KnowledgeEntities, KnowledgeKind } from '@qap/engi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 
-import { createMcpServer, type McpServerOptions } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+import type { McpServerOptions } from '../server.js';
 import { ContextFiles } from '../handlers/state-services.js';
 import { StatusHandler } from '../handlers/status.handler.js';
 import { ProjectHandler } from '../handlers/project.handler.js';
@@ -26,7 +27,7 @@ vi.mock('node:fs', async importOriginal => {
 
 const directories: string[] = [];
 const stores: SqliteKnowledgeAdapter[] = [];
-const connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }> = [];
+const connections: Array<{ client: Client; server: ReturnType<typeof createAuthorizedMcpServer> }> = [];
 const timestamp = '2026-10-30T12:00:00.000Z';
 const canary = 'PRIVATE_VNEXT012_7c75';
 const trace = { source: 'synthetic', recorded_by: 'fixture', recorded_at: timestamp, reason: 'Synthetic fixture', review: 'unreviewed' as const, evidence_refs: [] };
@@ -57,7 +58,7 @@ async function fixture() {
   return { root, path, store, options };
 }
 async function connect(options: McpServerOptions = {}) {
-  const server = createMcpServer(options);
+  const server = createAuthorizedMcpServer(options);
   const client = new Client({ name: 'state-test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   connections.push({ client, server });
@@ -96,18 +97,19 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
     const context = vi.spyOn(ContextHandler.prototype, 'execute');
     const client = await connect({ projectRoots: [root] });
     const tools = (await client.listTools()).tools;
-    expect(tools).toHaveLength(21);
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(21);
+    // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
+    expect(tools).toHaveLength(19);
+    expect(new Set(tools.map(tool => tool.name)).size).toBe(19);
     await call(client, 'qap_status', { targetPath: root });
     await call(client, 'qap_project', { action: 'list', targetPath: root });
     await call(client, 'qap_context_set', { targetPath: root });
     expect(spy).toHaveBeenCalledTimes(1); expect(status).toHaveBeenCalledTimes(1); expect(context).toHaveBeenCalledTimes(1);
     expect(existsSync(join(root, '.qa'))).toBe(false);
-    expect(() => createMcpServer({ handlers: [new ProjectHandler({})] })).toThrow();
+    expect(() => createAuthorizedMcpServer({ handlers: [new ProjectHandler({})] })).toThrow();
   });
 
   it('status inspects uninitialized and legacy projects without creating memory or scan files', async () => {
-    const root = directory(); const client = await connect();
+    const root = directory(); const client = await connect({ projectRoots: [root] });
     const empty = await call(client, 'qap_status', { targetPath: root });
     expect(empty.data).toMatchObject({ initialized: false, knowledge: { state: 'unbound' } });
     expect(readdirSync(root)).toEqual([]);
@@ -185,7 +187,9 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
     const client = await connect(f.options);
     const { response } = await call(client, 'qap_clean', { targetPath: f.root, ...(force === undefined ? {} : { force }) });
     expect(response.isError).toBe(true);
-    expect(files(f.root)).toEqual(before);
+    // The host audit trail records the rejected call; nothing else may change.
+    const after = Object.entries(files(f.root)).filter(([path]) => !path.startsWith(join(f.root, '.qa', 'logs')));
+    expect(Object.fromEntries(after)).toEqual(before);
     expect((await second.get('a', 'module', 'm'))?.revision).toBe(1);
     expect((await f.store.history('a', 'application', 'a')).items).toHaveLength(1);
   });
@@ -235,11 +239,15 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
     const log = vi.spyOn(console, 'error'); const info = vi.spyOn(console, 'log');
     for (const args of [{ action: canary }, { decision: canary }, { targetPath: canary }]) {
       const response = await call(client, 'qap_project', { targetPath: f.root, ...args });
-      expect(response.data.code).toBe('invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
+      // A path the host never authorized is refused before its syntax is even considered.
+      expect(response.data.code).toBe('targetPath' in args ? 'workspace_persistent_authority_required' : 'invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
     }
     for (const args of [{ roles: [{ name: 'x', password: canary }] }, { base_url: `https://example.test?token=${canary}` }, { source_of_truth: `../${canary}` }, { roles: Array(101).fill('x') }, { objective: { token: canary } }]) {
       const response = await call(client, 'qap_context_set', { targetPath: f.root, ...args });
-      expect(response.data.code).toBe('invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
+      // Nested secret keys are refused at the server boundary, before any tool validation.
+      // Direct document paths are refused as such (document-path-disabled.test.ts).
+      expect(response.data.code).toBe(/"(?:password|token)":/.test(JSON.stringify(args)) ? 'invalid_auth_arguments'
+        : 'source_of_truth' in args ? 'direct_document_path_unavailable' : 'invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
     }
     const sensitiveRoot = join(directory(), canary); mkdirSync(sensitiveRoot); legacy(sensitiveRoot);
     const outside = await call(client, 'qap_project', { action: 'create', targetPath: sensitiveRoot });

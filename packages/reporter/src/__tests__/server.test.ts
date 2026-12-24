@@ -2,6 +2,7 @@ import { linkSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, request } from 'node:http';
+import { createRequire } from 'node:module';
 
 import { chromium } from 'playwright-core';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
@@ -9,6 +10,12 @@ import type { IStorage } from '@qap/engine';
 
 import { QapDatabase } from '../persistence/sqlite-client.js';
 import { startViewerServer, type ViewerServerInstance } from '../server/server.js';
+import { getTemplateHtml } from '../template/index.js';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+  DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void;
+    prepare(sql: string): { run(...params: unknown[]): unknown } };
+};
 
 const accessToken = 'OP01-synthetic-viewer-credential-only';
 const authorization = 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64');
@@ -234,4 +241,197 @@ describe('ViewerServer (S5-006)', () => {
     expect(invalid.status).toBe(416);
     expect((await authorizedFetch(media + 'unregistered.webm')).status).toBe(404);
   });
+
+  it('AR-50 la plantilla no carga recursos externos ni usa sinks HTML ni handlers inline', () => {
+    const html = getTemplateHtml();
+    expect(html).toContain('id="swimlanes-container"');
+    // Recursos externos: ningun src/href absoluto o protocol-relative, ni @import / url() remotos.
+    expect(html).not.toMatch(/\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i);
+    expect(html).not.toMatch(/@import/i);
+    expect(html).not.toMatch(/url\(\s*["']?\s*(?:https?:)?\/\//i);
+    expect(html).not.toMatch(/<script[^>]*\ssrc\s*=/i);
+    // Handlers inline y sinks de HTML.
+    expect(html).not.toMatch(/onclick\s*=/i);
+    expect(html).not.toMatch(/\son[a-z]+\s*=\s*["']/i);
+    expect(html).not.toMatch(/\.innerHTML\b/);
+    expect(html).not.toMatch(/\.outerHTML\b|insertAdjacentHTML|document\.write/);
+    // La delegacion data-action y el video codificado se mantienen.
+    expect(html).toMatch(/closest\('\[data-action\]'\)/);
+    expect(html).toMatch(/encodeURIComponent\(run\.runId\)/);
+  });
+
+  it('AR-50 renderiza literalmente payloads XSS de definiciones y corridas sin ejecutarlos', async () => {
+    const IMG = '<img src=x onerror="window.__xss=1">';
+    const SVG = '"><svg onload=window.__xss=1>';
+    const defs = join(root, '.qa', 'definitions');
+    for (const dir of ['modules', 'flows', 'guardrails']) mkdirSync(join(defs, dir), { recursive: true });
+    writeFileSync(join(defs, 'modules', 'xss.json'), JSON.stringify({
+      id: 'mod-' + SVG, name: 'Modulo ' + IMG, category: SVG, ownerSquad: IMG,
+      capabilities: [
+        { id: 'cap-' + IMG, name: 'Cap ' + SVG, type: 'ui-interaction', description: 'Desc ' + IMG,
+          moduleId: 'mod ' + SVG, emits: [],
+          prerequisiteGroups: [{ mode: 'ALL', requirements: [{ capabilityId: 'cap-' + SVG }] }],
+          testBinding: { file: 'file ' + IMG, identifier: 'ident ' + SVG } },
+        { id: 'cap-' + SVG, name: 'Raiz ' + IMG, type: 'api-rest', moduleId: 'mod', emits: [], prerequisiteGroups: [] },
+      ],
+    }));
+    writeFileSync(join(defs, 'flows', 'xss.json'), JSON.stringify({
+      id: 'flow-' + SVG, name: 'Flujo ' + IMG, description: '', tags: [],
+      steps: [{ stepIndex: 0, capabilityId: 'cap-' + IMG, customLabel: 'Paso ' + SVG }, { stepIndex: 1, capabilityId: 'cap-' + SVG }],
+    }));
+    writeFileSync(join(defs, 'guardrails', 'xss.json'), JSON.stringify({
+      id: 'GR-' + IMG, name: 'Guard ' + SVG, category: 'security', severity: 'critical', description: 'Regla ' + IMG,
+      rationale: 'Motivo ' + SVG, enforcedByCapabilities: ['cap-' + IMG], remediation: 'Remediar ' + IMG, ownerSquad: 'squad ' + SVG,
+    }));
+
+    const runtime = join(root, '.qa', 'runtime');
+    const run = {
+      runId: 'xss-run', flowId: 'flow ' + IMG, startedAt: '2026-12-11T00:00:00Z', finishedAt: '2026-12-11T00:00:01Z',
+      overallStatus: 'failed' as const, totalDurationMs: 1000,
+      steps: [{ stepIndex: 0, capabilityId: 'step ' + IMG, status: 'failed' as const, durationMs: 10,
+        timestamp: '2026-12-11T00:00:00Z', assertions: [], error: { message: SVG, capturedAtStepMs: 5 } }],
+      environment: { gitCommit: SVG, gitBranch: '', hostOs: '', runnerFramework: '' },
+      artifacts: { totalDiskUsageBytes: 0, screenshots: [] },
+      lifecycle: { pinned: false, createdAt: '2026-12-11T00:00:00Z' },
+    };
+    const db = new QapDatabase(runtime);
+    try { db.saveRun(run); } finally { db.close(); }
+    // run.json enriquece la fila publicada: textos hostiles en estado, pasos y nombre de video.
+    writeFileSync(join(runtime, 'runs', 'xss-run', 'run.json'), JSON.stringify({
+      ...run, overallStatus: SVG,
+      steps: [{ ...run.steps[0], status: IMG, durationMs: SVG }],
+      artifacts: { ...run.artifacts, video: { filename: 'clip ' + IMG + '.webm', durationSec: 1, sizeBytes: 1, mimeType: 'video/webm' } },
+    }));
+    // Una fila cuyo run_id no podria existir como carpeta en Windows: solo se lista en la tabla.
+    const raw = new DatabaseSync(join(runtime, 'qap.sqlite'));
+    try {
+      raw.prepare(`INSERT INTO runs (run_id, flow_id, started_at, finished_at, overall_status, total_duration_ms, git_commit)
+        VALUES (?, ?, ?, ?, 'partial', 2000, ?)`).run('run ' + IMG, SVG, '2026-12-10T00:00:00Z', '2026-12-10T00:00:02Z', IMG);
+    } finally { raw.close(); }
+
+    serverInstance = await startViewerServer({ storage: createMockStorage(), accessToken, port: 0, silent: true });
+    const url = serverInstance.url;
+    const browser = await chromium.launch({ headless: true });
+    try {
+      // bypassCSP: la CSP por hash ya bloquea handlers inline; se desactiva para que la prueba
+      // demuestre que la plantilla misma no interpreta datos como HTML (defensa en profundidad).
+      const context = await browser.newContext({ bypassCSP: true, httpCredentials: { username: 'qap', password: accessToken } });
+      const page = await context.newPage();
+      await page.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort());
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+
+      const expectInert = async (selector: string, literals: string[]) => {
+        const container = page.locator(selector);
+        await expect.poll(() => container.textContent()).toContain(literals[0]);
+        const text = (await container.textContent()) ?? '';
+        for (const literal of literals) expect(text).toContain(literal);
+        expect(await page.locator('body img, body svg').count()).toBe(0);
+        expect(await page.evaluate('window.__xss')).toBeUndefined();
+      };
+
+      await page.goto(url);
+      // 1. Arquitectura: modulo, squad, categoria y tarjetas de capacidad.
+      await expectInert('#swimlanes-container', ['Modulo ' + IMG, '(mod-' + SVG + ')', 'Squad: ' + IMG, SVG,
+        'Cap ' + SVG, 'Desc ' + IMG, 'cap-' + IMG, 'Raiz ' + IMG]);
+      expect(await page.locator('#swimlanes-container [data-squad]').getAttribute('data-squad')).toBe(IMG);
+
+      // 2. Drawer de capacidad (prerrequisitos, test binding y guardrails asociados).
+      const card = page.locator('#swimlanes-container [data-action="capability"]').filter({ hasText: 'Cap ' + SVG });
+      expect(await card.getAttribute('data-value')).toBe('cap-' + IMG);
+      await card.click();
+      await expectInert('#drawer-content', ['cap-' + IMG, 'mod ' + SVG, 'Desc ' + IMG, '→ cap-' + SVG,
+        'Archivo: file ' + IMG, 'Id: ident ' + SVG, '🛡 GR-' + IMG + ': Guard ' + SVG, 'Regla ' + IMG]);
+      expect(await page.locator('#drawer-title').textContent()).toBe('Cap ' + SVG);
+      expect(await page.locator('#drawer-content code').textContent()).toBe('cap-' + IMG);
+
+      // 3. Drawer de guardrail.
+      await page.locator('#drawer-content [data-action="guardrail"]').click();
+      await expectInert('#drawer-content', ['GR-' + IMG, 'Guard ' + SVG, 'Regla ' + IMG, 'Motivo ' + SVG,
+        'Remediar ' + IMG, 'squad ' + SVG, '🛡 cap-' + IMG]);
+      expect(await page.locator('#drawer-title').textContent()).toBe('Guardrail: GR-' + IMG);
+      await page.locator('[data-action="close-drawer"]').click();
+
+      // 4. Tuberia de flujo y selector.
+      await page.locator('#tab-flow').click();
+      await expectInert('#flow-pipeline-container', ['Paso ' + SVG, 'cap-' + IMG, 'cap-' + SVG]);
+      const option = page.locator('#flow-select option');
+      expect(await option.textContent()).toBe('Flujo ' + IMG + ' (flow-' + SVG + ')');
+      expect(await option.getAttribute('value')).toBe('flow-' + SVG);
+
+      // 5. Matriz de guardrails.
+      await page.locator('#tab-guardrails').click();
+      await expectInert('#guardrails-matrix', ['GR-' + IMG + ': Guard ' + SVG, 'Regla ' + IMG,
+        'Justificación: Motivo ' + SVG, 'Remediar ' + IMG, 'squad ' + SVG, 'cap-' + IMG]);
+
+      // 6. Historial de corridas.
+      await page.locator('#tab-telemetry').click();
+      await expectInert('#runs-table-body', ['run ' + IMG, 'flow ' + IMG, SVG, IMG.slice(0, 7), SVG.slice(0, 7), 'xss-run']);
+      const inspectButtons = await page.locator('#runs-table-body button[data-action="inspect"]').all();
+      expect(await Promise.all(inspectButtons.map(button => button.getAttribute('data-value')))).toEqual(['xss-run', 'run ' + IMG]);
+
+      // 7. Drawer de corrida: estado, pasos y video con src codificado.
+      await page.locator('#runs-table-body tr').filter({ hasText: 'xss-run' }).locator('[data-action="inspect"]').click();
+      await expectInert('#drawer-content', [SVG, 'step ' + IMG, IMG, SVG + 'ms']);
+      expect(await page.locator('#drawer-title').textContent()).toBe('Corrida: xss-run');
+      expect(await page.locator('#synced-video-player').getAttribute('src'))
+        .toBe('/artifacts/xss-run/artifacts/' + encodeURIComponent('clip ' + IMG + '.webm'));
+
+      // Margen para que cualquier onerror/onload pendiente se dispare antes de la verificacion final.
+      await page.waitForTimeout(300);
+      expect(await page.evaluate('window.__xss')).toBeUndefined();
+      expect(pageErrors).toEqual([]);
+      await context.close();
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it('cambiar #flow-select muestra el flujo elegido y lo conserva al volver a renderizar', async () => {
+    const defs = join(root, '.qa', 'definitions');
+    for (const dir of ['modules', 'flows']) mkdirSync(join(defs, dir), { recursive: true });
+    writeFileSync(join(defs, 'modules', 'tienda.json'), JSON.stringify({
+      id: 'tienda', name: 'Tienda', category: 'core', ownerSquad: 'squad',
+      capabilities: ['cap-a', 'cap-b'].map(id => ({
+        id, name: id, type: 'ui-interaction', moduleId: 'tienda', emits: [], prerequisiteGroups: [],
+      })),
+    }));
+    for (const [id, capabilityId, customLabel] of [['flujo-a', 'cap-a', 'Paso de A'], ['flujo-b', 'cap-b', 'Paso de B']]) {
+      writeFileSync(join(defs, 'flows', id + '.json'), JSON.stringify({
+        id, name: id, description: '', tags: [], steps: [{ stepIndex: 0, capabilityId, customLabel }],
+      }));
+    }
+    serverInstance = await startViewerServer({ storage: createMockStorage(), accessToken, port: 0, silent: true });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ httpCredentials: { username: 'qap', password: accessToken } });
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+      await page.goto(serverInstance.url);
+      await page.locator('#tab-flow').click();
+      const select = page.locator('#flow-select');
+      const pipeline = page.locator('#flow-pipeline-container');
+      await expect.poll(() => pipeline.textContent()).toContain('Paso de A');
+      expect(await select.inputValue()).toBe('flujo-a');
+
+      await select.selectOption('flujo-b');
+      expect(await select.inputValue()).toBe('flujo-b');
+      expect(await pipeline.textContent()).toContain('Paso de B');
+      expect(await pipeline.textContent()).not.toContain('Paso de A');
+
+      // Otra accion del reducer vuelve a renderizar todo: la seleccion vive en el estado, no en el DOM.
+      await page.locator('#tab-telemetry').click();
+      await page.locator('#tab-flow').click();
+      expect(await select.inputValue()).toBe('flujo-b');
+      expect(await pipeline.textContent()).toContain('Paso de B');
+
+      // Y se puede volver al primero.
+      await select.selectOption('flujo-a');
+      expect(await select.inputValue()).toBe('flujo-a');
+      expect(await pipeline.textContent()).toContain('Paso de A');
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
 });

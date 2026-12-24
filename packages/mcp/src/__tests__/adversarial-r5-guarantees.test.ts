@@ -6,16 +6,17 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { IKnowledgeStore } from '@qap/engine';
+import type { IKnowledgeStore, KnowledgeWrite } from '@qap/engine';
 import { SqliteKnowledgeAdapter } from '@qap/knowledge';
 import {
   validateExpectedRequirement,
   validateCanonicalClosureCommand,
   validateCoverageAssessmentInvariants,
+  type ExpectedRequirement,
 } from '@qap/shared';
 import { describe, expect, it, afterEach, vi } from 'vitest';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 import { CanonicalCoverageService } from '../handlers/canonical-coverage-service.js';
 import { CanonicalClosureService } from '../handlers/canonical-closure-service.js';
 import {
@@ -29,6 +30,9 @@ import type {
 } from '../handlers/module-closure-gateway.js';
 import type { BridgeContext } from '../handlers/module-observation-bridge.js';
 import { MemoryKnowledgeStore } from '../../../engine/src/__tests__/mocks/knowledge-store.mock.js';
+import { toolText } from './helpers/tool-result.js';
+
+type RequirementEntity = Extract<KnowledgeWrite, { kind: 'requirement' }>['entity'];
 
 const roots: string[] = [];
 const closers: Array<() => Promise<void> | void> = [];
@@ -64,7 +68,6 @@ class MockReviewGateway implements IModuleClosureReviewGateway {
     return {
       approvalId: randomUUID(),
       requestDigest: reqDigest,
-      coverageDigest: request.coverageDigest,
       reviewer: this.reviewerName,
       decidedAt: new Date().toISOString(),
       expiresAt,
@@ -185,7 +188,7 @@ async function createCanonicalFixture(options: {
       kind: 'requirement' as const,
       expected_revision: 0,
       trace,
-      entity: req,
+      entity: req as unknown as RequirementEntity, // fixtures sin tipar: el store los valida en runtime
     }));
     await store.commit('app-adv', writes);
   }
@@ -263,7 +266,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         provenance: 'active_probe',
         verified_by: 'human_reviewer',
         is_active: true,
-      });
+      } as unknown as ExpectedRequirement); // forma legacy/inválida a propósito
       expect(res.valid).toBe(false);
       expect(res.violations.some(v => v.code === 'EPISTEMIC_VIOLATION_PROBE_CANNOT_CONFIRM_REQUIREMENT')).toBe(true);
     });
@@ -278,7 +281,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         provenance: 'crawler',
         verified_by: 'qa_lead',
         is_active: true,
-      });
+      } as unknown as ExpectedRequirement); // forma legacy/inválida a propósito
       expect(res.valid).toBe(false);
       expect(res.violations.some(v => v.code === 'EPISTEMIC_VIOLATION_PROBE_CANNOT_CONFIRM_REQUIREMENT')).toBe(true);
     });
@@ -294,7 +297,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
           provenance: prov as any,
           verified_by: 'admin',
           is_active: true,
-        });
+        } as unknown as ExpectedRequirement); // forma legacy/inválida a propósito
         expect(res.valid).toBe(false);
         expect(res.violations.some(v => v.code === 'EPISTEMIC_VIOLATION_PROBE_CANNOT_CONFIRM_REQUIREMENT')).toBe(true);
       }
@@ -310,7 +313,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         source: 'active_probe' as any,
         verified_by: 'developer',
         is_active: true,
-      });
+      } as unknown as ExpectedRequirement); // forma legacy/inválida a propósito
       expect(res.valid).toBe(false);
       expect(res.violations.some(v => v.code === 'EPISTEMIC_VIOLATION_PROBE_CANNOT_CONFIRM_REQUIREMENT')).toBe(true);
     });
@@ -325,7 +328,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         provenance: 'legacy_manual_edit',
         verified_by: 'operator_id',
         is_active: true,
-      });
+      } as unknown as ExpectedRequirement); // forma legacy/inválida a propósito
       expect(res.valid).toBe(false);
       expect(res.violations.some(v => v.code === 'LEGACY_MIGRATION_CONFIRMATION_WITHOUT_EVIDENCE_FORBIDDEN')).toBe(true);
     });
@@ -352,7 +355,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
             kind: 'requirement',
             expected_revision: 0,
             trace: { source: 'active_probe', recorded_by: 'probe', recorded_at: time, reason: 'test', review: 'unreviewed', evidence_refs: [] },
-            entity: forgedReq,
+            entity: forgedReq as unknown as RequirementEntity, // entidad inválida a propósito
           },
         ])
       ).rejects.toThrow();
@@ -788,7 +791,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
     it('5.1: Legacy qap_module_close rejects canonical module with canonical_closure_required', async () => {
       const f = await createCanonicalFixture();
 
-      const server = createMcpServer({
+      const server = createAuthorizedMcpServer({
         projectRoots: [f.root],
         knowledgeBindings: [
           {
@@ -824,7 +827,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
       });
 
       expect(res.isError).toBe(true);
-      const parsed = JSON.parse((res.content[0] as any).text);
+      const parsed = JSON.parse(toolText(res));
       expect(parsed.status).toBe('blocked');
       expect(parsed.code).toBe('canonical_closure_required');
       expect(parsed.razon).toContain('canonical_closure');
@@ -833,7 +836,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
     it('5.2: Legacy qap_module_close waive also blocked for canonical modules', async () => {
       const f = await createCanonicalFixture();
 
-      const server = createMcpServer({
+      const server = createAuthorizedMcpServer({
         projectRoots: [f.root],
         knowledgeBindings: [
           {
@@ -870,7 +873,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
       });
 
       expect(res.isError).toBe(true);
-      const parsed = JSON.parse((res.content[0] as any).text);
+      const parsed = JSON.parse(toolText(res));
       expect(parsed.status).toBe('blocked');
       expect(parsed.code).toBe('canonical_closure_required');
     });
@@ -878,7 +881,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
     it('5.3: qap_session_close blocks advance to WRAP_UP when canonical module is unclosed', async () => {
       const f = await createCanonicalFixture();
 
-      const server = createMcpServer({
+      const server = createAuthorizedMcpServer({
         projectRoots: [f.root],
         knowledgeBindings: [
           {
@@ -910,7 +913,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         },
       });
 
-      const parsed = JSON.parse((res.content[0] as any).text);
+      const parsed = JSON.parse(toolText(res));
       expect(parsed.status).toBe('blocked');
       expect(parsed.code).toBe('canonical_module_closure_required');
       expect(parsed.unclosed_modules).toContain('catalog');
@@ -919,7 +922,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
     it('5.4: Canonical closure unlocks qap_session_close', async () => {
       const f = await createCanonicalFixture({ physicalKnowledge: true });
 
-      const server = createMcpServer({
+      const server = createAuthorizedMcpServer({
         projectRoots: [f.root],
         knowledgeBindings: [
           {
@@ -956,7 +959,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         },
       });
       expect(closeRes.isError).toBeFalsy();
-      const closeParsed = JSON.parse((closeRes.content[0] as any).text);
+      const closeParsed = JSON.parse(toolText(closeRes));
       expect(closeParsed.status).toBe('waived');
 
       const sessionRes = await client.callTool({
@@ -966,7 +969,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
         },
       });
       expect(sessionRes.isError).toBeFalsy();
-      const sessionParsed = JSON.parse((sessionRes.content[0] as any).text) as {
+      const sessionParsed = JSON.parse(toolText(sessionRes)) as {
         status: string; fase: string; report_path: string; code?: string;
       };
       expect(sessionParsed).toMatchObject({ status: 'success', fase: 'WRAP_UP' });
@@ -1255,7 +1258,6 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
           return {
             approvalId: `appr-decision-${callCount}`,
             requestDigest: request.requestDigest,
-            coverageDigest: request.coverageDigest,
             reviewer: `reviewer-${callCount}`,
             decidedAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -1340,7 +1342,7 @@ describe('Adversarial Stress Audit — 7 Core Guarantees of R5 (§R2)', () => {
       const mockGateway = new MockReviewGateway();
       const f = await createCanonicalFixture({ gateway: mockGateway, physicalKnowledge: true });
       const decisionId = 'dec-tampered-receipt-test';
-      mockGateway.requests = [];
+      mockGateway.requests.length = 0;
       mockGateway.reviewClosure = async (req) => ({
         approvalId: decisionId,
         requestDigest: req.requestDigest,

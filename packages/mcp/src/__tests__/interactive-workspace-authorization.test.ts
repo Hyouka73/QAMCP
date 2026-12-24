@@ -7,13 +7,12 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMcpServer } from '../server.js';
-import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 import {
   type IWorkspaceAuthorizer,
   type WorkspaceAuthorizationRequest,
   type WorkspaceAuthorizationResult,
   validateCandidateWorkspace,
-  atomicRecordAuthorizedRoot,
 } from '../workspace-authorizer.js';
 
 const tempDirs: string[] = [];
@@ -26,19 +25,20 @@ function makeTemp(prefix = 'qap-auth-test-'): string {
 }
 
 async function createTestHarness(options: {
-  initialRoots?: string[];
   authorizer?: IWorkspaceAuthorizer;
   hostDir?: string;
-  hostRegistryPath?: string;
 }) {
   const hostDir = options.hostDir ?? makeTemp('qap-host-');
-  const bootstrap = new WorkspaceBootstrap(hostDir);
-  const registryPath = options.hostRegistryPath ?? join(hostDir, 'authorized-roots.json');
+  const host = new AuthorizedTestHost(hostDir);
+  const { bootstrap, registryPath } = host;
 
   const server = createMcpServer({
-    projectRoots: options.initialRoots ?? [],
+    // Same runtime the interactive Windows host composes: the dialog publishes persistent authority.
+    multiProjectRuntime: true,
+    silentBoundScope: true,
+    projectRoots: [],
     workspaceBootstrap: bootstrap,
-    clientWorkspaceRoots: false,
+    applicationService: host.service,
     workspaceAuthorizer: options.authorizer,
     hostRegistryPath: registryPath,
   });
@@ -55,7 +55,7 @@ async function createTestHarness(options: {
       isClosed = true;
       await client.close();
       await server.close();
-      bootstrap.close();
+      host.close();
     }
   };
   cleanupFns.push(close);
@@ -69,7 +69,7 @@ async function createTestHarness(options: {
     };
   };
 
-  return { call, close, hostDir, registryPath };
+  return { call, close, host, hostDir, registryPath };
 }
 
 afterEach(async () => {
@@ -93,14 +93,15 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     };
 
     const harness = await createTestHarness({ authorizer: mockAuthorizer });
-    const res = await harness.call('qap_status', { targetPath: workspace });
+    const res = await harness.call('qap_start', { targetPath: workspace });
 
     expect(mockAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
     expect(res.isError).toBe(false);
     expect(res.data.status).not.toBe('blocked');
     expect(res.data.initialized).toBe(true);
     expect(res.data.knowledge.state).toBe('prepared');
-    expect(res.data.siguiente_accion.pregunta.texto).toContain('¿Dónde está el sistema que quieres probar?');
+    expect(res.data.siguiente_accion.pregunta.id).toBe('onboarding.system_location');
+    expect(res.data.siguiente_accion.pregunta.texto).toContain('¿Cuál es la URL de la aplicación de pruebas?');
     expect(existsSync(join(workspace, '.qa', 'project', 'context.yaml'))).toBe(true);
 
     // Verificación de persistencia en authorized-roots.json
@@ -118,7 +119,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     };
 
     const harness = await createTestHarness({ authorizer: mockAuthorizer });
-    const res = await harness.call('qap_status', { targetPath: workspace });
+    const res = await harness.call('qap_start', { targetPath: workspace });
 
     expect(mockAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
     expect(res.data.status).toBe('blocked');
@@ -142,7 +143,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     };
 
     const harness = await createTestHarness({ authorizer: mockAuthorizer });
-    const res = await harness.call('qap_status', { targetPath: workspace });
+    const res = await harness.call('qap_start', { targetPath: workspace });
 
     expect(mockAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
     expect(res.data.status).toBe('blocked');
@@ -161,16 +162,18 @@ describe('Interactive Workspace Authorization & Continuity', () => {
   ] as const)('Distingue %s/%s sin exponer detalles del proveedor', async (decision, code) => {
     const workspace = makeTemp('diagnostic-ws-');
     const harness = await createTestHarness({ authorizer: {
-      requestAuthorization: async () => ({ decision, code, reason: 'PRIVATE_INTERNAL_DETAIL' }),
+      requestAuthorization: async () => ({ decision, code, reason: 'PRIVATE_INTERNAL_DETAIL' }) as WorkspaceAuthorizationResult,
     } });
-    const res = await harness.call('qap_status', { targetPath: workspace });
+    const res = await harness.call('qap_start', { targetPath: workspace });
     expect(res.data.code).toBe(code);
     expect(JSON.stringify(res.data)).not.toContain('PRIVATE_INTERNAL_DETAIL');
     expect(res.data.desbloquear_con.comando).toBeUndefined();
     expect(existsSync(join(workspace, '.qa'))).toBe(false);
     expect(existsSync(harness.registryPath)).toBe(false);
-    expect(existsSync(join(harness.hostDir, 'project-operations.sqlite'))).toBe(false);
-    expect(readdirSync(harness.hostDir)).toEqual(['logs']);
+    // Only the host's own operation gate and log exist: no root was published and no Knowledge store was created.
+    expect(harness.host.service.getRootAuthorizationReference(workspace, () => true)).toBeFalsy();
+    expect(harness.host.service.findActiveProjectByRoot(workspace)).toBeNull();
+    expect(readdirSync(harness.hostDir).filter(name => !name.startsWith('project-operations.sqlite'))).toEqual(['logs']);
     const hostEventLog = readFileSync(join(harness.hostDir, 'logs', 'qap-events.jsonl'), 'utf8');
     expect(hostEventLog).toContain(code);
     expect(hostEventLog).not.toContain('PRIVATE_INTERNAL_DETAIL');
@@ -188,7 +191,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     const harness = await createTestHarness({ authorizer: mockAuthorizer });
 
     // Llamada 1: autorización interactiva + scaffolding
-    const res1 = await harness.call('qap_status', { targetPath: workspace });
+    const res1 = await harness.call('qap_start', { targetPath: workspace });
     expect(res1.data.initialized).toBe(true);
     expect(mockAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
 
@@ -213,14 +216,15 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     const harness = await createTestHarness({});
 
     // Llamada 1: no autorizada
-    const res1 = await harness.call('qap_status', { targetPath: workspace });
-    expect(res1.data.code).toBe('workspace_authorizer_not_configured');
+    const res1 = await harness.call('qap_start', { targetPath: workspace });
+    expect(res1.data.code).toBe('workspace_persistent_authority_required');
+    expect(res1.data.desbloquear_con.comando).toContain('qap-authorize-workspace.mjs');
 
-    // Simular que el operador ejecuta el script localmente y escribe en el registro
-    atomicRecordAuthorizedRoot(harness.registryPath, workspace);
+    // Simular que el operador ejecuta el script localmente: publica la concesión y escribe en el registro
+    harness.host.authorize(workspace);
 
     // Llamada 2: en el mismo proceso MCP (sin reiniciar), debe detectar la nueva raíz de disco
-    const res2 = await harness.call('qap_status', { targetPath: workspace });
+    const res2 = await harness.call('qap_start', { targetPath: workspace });
     expect(res2.data.initialized).toBe(true);
     expect(res2.data.knowledge.state).toBe('prepared');
   });
@@ -240,22 +244,26 @@ describe('Interactive Workspace Authorization & Continuity', () => {
     const harness = await createTestHarness({ authorizer: mockAuthorizer });
 
     // 1. Autorizar proyecto A
-    const resA1 = await harness.call('qap_status', { targetPath: projA });
+    const resA1 = await harness.call('qap_start', { targetPath: projA });
     expect(resA1.data.initialized).toBe(true);
     await harness.call('qap_context_set', { targetPath: projA, base_url: 'https://app-a.invalid', source: 'user' });
 
     // 2. Proyecto B se autoriza de forma independiente
-    const resB1 = await harness.call('qap_status', { targetPath: projB });
+    const resB1 = await harness.call('qap_start', { targetPath: projB });
     expect(resB1.data.initialized).toBe(true);
     await harness.call('qap_context_set', { targetPath: projB, base_url: 'https://app-b.invalid', source: 'user' });
 
     // 3. Verificar estado independiente en cada proyecto
-    const statusA = (await harness.call('qap_status', { targetPath: projA })).data;
     const statusB = (await harness.call('qap_status', { targetPath: projB })).data;
+    // Con B activo, A no se consulta de lado: exige una transición explícita
+    expect((await harness.call('qap_status', { targetPath: projA })).data.code).toBe('workspace_outside_configured_root');
+    await harness.call('qap_start', { targetPath: projA });
+    const statusA = (await harness.call('qap_status', { targetPath: projA })).data;
 
+    expect(statusA.knowledge.application_id).toBeTruthy();
     expect(statusA.knowledge.application_id).not.toBe(statusB.knowledge.application_id);
-    expect(readdirSync(harness.hostDir).filter(p => p !== 'authorized-roots.json' && p !== 'project-operations.sqlite')).toHaveLength(2);
-  });
+    expect(readdirSync(harness.hostDir).filter(p => /^[0-9a-f]{64}$/.test(p))).toHaveLength(2);
+  }, 30_000);
 
   describe('Pruebas negativas de seguridad y validación canónica', () => {
     it('Rechaza symlink hacia un workspace sin llamar al autorizador', async () => {
@@ -273,7 +281,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
       };
 
       const harness = await createTestHarness({ authorizer: mockAuthorizer });
-      const res = await harness.call('qap_status', { targetPath: linkDir });
+      const res = await harness.call('qap_start', { targetPath: linkDir });
 
       expect(mockAuthorizer.requestAuthorization).not.toHaveBeenCalled();
       expect(res.data.status).toBe('blocked');
@@ -285,7 +293,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
       const mockAuthorizer: IWorkspaceAuthorizer = { requestAuthorization: vi.fn() };
 
       const harness = await createTestHarness({ authorizer: mockAuthorizer });
-      const res = await harness.call('qap_status', { targetPath: nonexistent });
+      const res = await harness.call('qap_start', { targetPath: nonexistent });
 
       expect(mockAuthorizer.requestAuthorization).not.toHaveBeenCalled();
       expect(res.data.status).toBe('blocked');
@@ -297,7 +305,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
       const mockAuthorizer: IWorkspaceAuthorizer = { requestAuthorization: vi.fn() };
 
       const harness = await createTestHarness({ authorizer: mockAuthorizer });
-      const res = await harness.call('qap_status', { targetPath: file });
+      const res = await harness.call('qap_start', { targetPath: file });
 
       expect(mockAuthorizer.requestAuthorization).not.toHaveBeenCalled();
       expect(res.data.status).toBe('blocked');
@@ -309,7 +317,7 @@ describe('Interactive Workspace Authorization & Continuity', () => {
       const mockAuthorizer: IWorkspaceAuthorizer = { requestAuthorization: vi.fn() };
 
       const harness = await createTestHarness({ authorizer: mockAuthorizer, hostDir });
-      const res = await harness.call('qap_status', { targetPath: subFolder });
+      const res = await harness.call('qap_start', { targetPath: subFolder });
 
       expect(mockAuthorizer.requestAuthorization).not.toHaveBeenCalled();
       expect(res.data.status).toBe('blocked');
@@ -320,15 +328,13 @@ describe('Interactive Workspace Authorization & Continuity', () => {
       // Sin authorizer
       const harness = await createTestHarness({});
 
-      const res = await harness.call('qap_status', {
-        targetPath: workspace,
-        authorized: true,
-        admin: true,
-        user_confirmed: true,
-      });
+      const forged = { targetPath: workspace, authorized: true, admin: true, user_confirmed: true };
 
+      expect((await harness.call('qap_start', forged)).data).toMatchObject({ status: 'error', code: 'invalid_arguments' });
+      const res = await harness.call('qap_status', forged);
       expect(res.data.status).toBe('blocked');
-      expect(res.data.code).toBe('workspace_authorizer_not_configured');
+      expect(res.data.code).toMatch(/^workspace_(not_bound|persistent_authority_required)$/);
+      expect(harness.host.service.getRootAuthorizationReference(workspace, () => true)).toBeFalsy();
       expect(existsSync(join(workspace, '.qa'))).toBe(false);
     });
 

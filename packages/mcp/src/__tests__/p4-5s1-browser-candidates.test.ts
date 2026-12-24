@@ -4,12 +4,15 @@ import * as path from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { Pregunta, Opcion } from '@qap/engine';
 import { guardPregunta } from '@qap/engine';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import { QAP_CORE_DIRECTIVES } from '../guidance.js';
-import { createMcpServer, PLAYWRIGHT_INSTALL_COMMAND, checkPlaywrightBrowser } from '../server.js';
+import { PLAYWRIGHT_INSTALL_COMMAND, checkPlaywrightBrowser } from '../server.js';
+
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () => {
   let tmpDir: string;
@@ -17,23 +20,28 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-p4-5s1-test-'));
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    // Restrict writes to this disposable root and its nested test projects.
-    const server = createMcpServer({ projectRoots: [tmpDir] });
-    await server.connect(serverTransport);
-    client = new Client({ name: 'test-client', version: '1.0.0' }, { capabilities: {} });
-    await client.connect(clientTransport);
+    client = await connect(tmpDir);
   });
+
+  // Authority is exact per root: a nested disposable project needs its own authorized connection.
+  async function connect(root: string): Promise<Client> {
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const server = createAuthorizedMcpServer({ projectRoots: [root] });
+    await server.connect(serverTransport);
+    const connected = new Client({ name: 'test-client', version: '1.0.0' }, { capabilities: {} });
+    await connected.connect(clientTransport);
+    return connected;
+  }
 
   afterEach(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   async function initAndAdvanceToScoping(c: Client, dir: string) {
-    const initialized = await c.callTool({
+    const initialized = CallToolResultSchema.parse(await c.callTool({
       name: 'qap_init',
       arguments: { targetPath: dir }
-    });
+    }));
     expect(initialized.isError).not.toBe(true);
     const initText = initialized.content[0];
     expect(initText.type).toBe('text');
@@ -70,7 +78,7 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
         roles: [{ name: 'Administrador' }],
         auth: { has_auth: false, notes: 'none' },
         critical_flows: [{ name: 'F1: Iniciar sesión' }, { name: 'F2: Ver perfil' }],
-        source_of_truth: { type: 'prd', ref: 'docs/prd.md', declared: true }
+        source_of_truth: { type: 'prd', notes: 'docs/prd.md', declared: true }
       }
     }) as { content: Array<{ type: string; text: string }> };
 
@@ -239,7 +247,8 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
     expect(pregunta.texto).not.toContain('/modulo-sin-ruta-extraordinario');
   });
 
-  it('C6: qap_context_ingest sin candidatos cuando hay flujos criticos genera paso trabajo', async () => {
+  // OP-03 removed the self-referential ingest -> ingest step: the proposal is recorded and scoping continues.
+  it('C6: qap_context_ingest sin candidatos continúa con el alcance y no se recomienda a sí misma', async () => {
     await initAndAdvanceToScoping(client, tmpDir);
 
     const ingestRes = await client.callTool({
@@ -255,13 +264,14 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
 
     const ingestData = JSON.parse(ingestRes.content[0].text);
     expect(ingestData.status).toBe('success');
-    expect(ingestData.siguiente_accion?.tipo).toBe('trabajo');
-    expect(ingestData.siguiente_accion?.tool).toBe('qap_context_ingest');
-    expect(ingestData.siguiente_accion?.descripcion).toContain('Proponer módulos candidatos con evidencia');
+    expect(ingestData.siguiente_accion?.tipo).toBe('decision');
+    expect(ingestData.siguiente_accion?.tool).toBe('qap_session_plan');
+    expect(ingestData.siguiente_accion?.pregunta?.id).toBe('scoping.modulos_a_probar');
   });
 
   it('C7: pregunta de alcance sin candidatos o sin front es byte a byte identica a la original', async () => {
     const noFrontDir = fs.mkdtempSync(path.join(tmpDir, 'qap-nofront-c7-'));
+    client = await connect(noFrontDir);
     try {
       await client.callTool({
         name: 'qap_init',
@@ -279,7 +289,7 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
           roles: [{ name: 'Admin' }],
           auth: { has_auth: false, notes: 'none' },
           critical_flows: [{ name: 'F1: Flujo Backend 1' }],
-          source_of_truth: { type: 'prd', ref: 'PRD.md', declared: true }
+          source_of_truth: { type: 'prd', notes: 'PRD.md', declared: true }
         }
       });
 
@@ -448,6 +458,7 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
 
     // Retrocompatibilidad: formato tradicional con modules
     const retroDir = fs.mkdtempSync(path.join(tmpDir, 'qap-retro-plan-'));
+    client = await connect(retroDir);
     try {
       await initAndAdvanceToScoping(client, retroDir);
       const retroPlanRes = await client.callTool({

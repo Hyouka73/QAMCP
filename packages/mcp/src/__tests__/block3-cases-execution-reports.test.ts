@@ -6,9 +6,10 @@ import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { FileSystemStorage } from '@qap/knowledge';
 import { PlaywrightRunner } from '@qap/playwright-runner';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
@@ -25,11 +26,11 @@ import {
   type ProtectedSpaStagingController,
 } from './fixtures/protected-spa-staging.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -43,6 +44,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
 
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
+  }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
   }
 }
 
@@ -104,10 +109,10 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
       })),
     };
     const authAuthorizer: IAuthAuthorizer = {
-      requestAuthorization: vi.fn(async () => ({
+      requestAuthorization: vi.fn(async ({ origin, profileLabel }) => ({
         decision: 'approved' as const,
-        username: 'qa.spa@staging.local',
-        password: 'spa-secret-password',
+        origin,
+        profileLabel,
       })),
     };
     const testDecision = options?.testDecision ?? 'approved';
@@ -176,7 +181,7 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
   }
 
   async function callJson(client: Client, name: string, args: Record<string, unknown>) {
-    const res = await client.callTool({ name, arguments: args });
+    const res = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }));
     const textItem = res.content.find((c) => c.type === 'text');
     return {
       isError: Boolean(res.isError),

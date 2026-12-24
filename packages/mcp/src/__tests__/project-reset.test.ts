@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { acquireProjectOperation, workspaceStorageKey, type ResetAuthorizer, type ResetPreview } from '../project-reset.js';
 import { createMcpServer } from '../server.js';
-import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 
 const fault = vi.hoisted(() => ({ failRmdir: false }));
 vi.mock('node:fs', async importOriginal => {
@@ -41,7 +41,7 @@ function readGrants(path: string): unknown {
 
 let parent: string, root: string, other: string, host: string;
 let rootsPath: string, discoveryPath: string, grantsPath: string, dbPath: string, otherDb: string;
-let connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }>;
+let connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer>; operator: AuthorizedTestHost }>;
 const json = (path: string, payload: unknown) => writeFileSync(path, JSON.stringify(payload));
 const read = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')) as unknown;
 beforeEach(async () => {
@@ -49,17 +49,18 @@ beforeEach(async () => {
   parent = realpathSync(mkdtempSync(join(tmpdir(), 'qap-reset-')));
   [root, other, host] = ['target', 'neighbor', 'host'].map(name => join(parent, name));
   for (const dir of [root, other, host]) mkdirSync(dir);
-  const bootstrap = new WorkspaceBootstrap(host);
+  const operator = new AuthorizedTestHost(host);
   try {
-    await bootstrap.prepare(root, 'https://previous.example/');
-    await bootstrap.prepare(other, 'https://neighbor.example/');
-  } finally { bootstrap.close(); }
+    for (const [workspace, url] of [[root, 'https://previous.example/'], [other, 'https://neighbor.example/']]) {
+      operator.authorize(workspace);
+      await operator.bootstrap.prepare(workspace, url);
+    }
+  } finally { operator.close(); }
   dbPath = join(host, workspaceStorageKey(root), 'knowledge.sqlite');
   otherDb = join(host, workspaceStorageKey(other), 'knowledge.sqlite');
   rootsPath = join(host, 'authorized-roots.json');
   discoveryPath = join(host, 'discovery-authorizations.json');
   grantsPath = join(host, 'qa-session-authorizations.enc');
-  json(rootsPath, [root, other]);
   json(discoveryPath, [...scopes(root), ...scopes(other)]);
   json(grantsPath, encode([...scopes(root), ...scopes(other)]));
   writeFileSync(join(host, 'host-session.key'), 'HOST_KEY_CANARY');
@@ -70,19 +71,21 @@ beforeEach(async () => {
 afterEach(async () => {
   fault.failRmdir = false;
   vi.useRealTimers();
-  for (const { client, server } of connections) { await client.close(); await server.close(); }
+  for (const { client, server, operator } of connections) { await client.close(); await server.close(); operator.close(); }
   rmSync(parent, { recursive: true, force: true });
 });
 async function connect(authorizer?: ResetAuthorizer) {
-  const server = createMcpServer({ projectRoots: [], workspaceBootstrap: new WorkspaceBootstrap(host), hostRegistryPath: rootsPath,
+  const operator = new AuthorizedTestHost(host);
+  const server = createMcpServer({ projectRoots: [], applicationService: operator.service, workspaceBootstrap: operator.bootstrap, hostRegistryPath: rootsPath,
+    configuredWorkspaceRoot: root, silentBoundScope: true,
     hostDiscoveryRegistryPath: discoveryPath, authorizationPersistencePath: grantsPath, sessionPersistenceKey: key.toString('hex'),
     ...(authorizer ? { projectResetAuthorizer: authorizer } : {}) });
   const client = new Client({ name: 'project-reset-fixture', version: '1' }, { capabilities: { elicitation: { form: {} } } });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   await client.connect(b);
-  connections.push({ client, server });
-  return { client, server };
+  connections.push({ client, server, operator });
+  return { client, server, operator };
 }
 async function call<T = Record<string, unknown>>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
   const response = await client.callTool({ name, arguments: { targetPath: root, ...args } });
@@ -130,7 +133,7 @@ it('binds consent to the exact inventory and expires old previews', async () => 
   expect(existsSync(dbPath)).toBe(true);
 });
 it('removes real SQL and scoped records, preserves another workspace, and starts fresh across MCP restart', async () => {
-  const { client, server } = await connect(approved);
+  const { client, server, operator } = await connect(approved);
   const neighborBefore = readFileSync(otherDb);
   const p = await preview(client);
   expect(p.inventory).toEqual(expect.arrayContaining([
@@ -153,11 +156,14 @@ it('removes real SQL and scoped records, preserves another workspace, and starts
   expect(receipt).not.toContain('PRIVATE_CANARY');
   await client.close();
   await server.close();
+  operator.close();
   const restarted = await connect(approved);
-  expect(await call(restarted.client, 'qap_status')).toMatchObject({ initialized: false });
+  // The reset also retired the root authority: not even a read runs until the operator authorizes it again.
+  expect(await call(restarted.client, 'qap_status')).toMatchObject({ code: 'workspace_persistent_authority_required' });
   expect(await confirm(restarted.client, p.reset_id)).toMatchObject({ code: 'workspace_authorization_required' });
   expect(existsSync(join(root, '.qa'))).toBe(false);
-  json(rootsPath, [root, other]); // New root authorization, independent of the previous project.
+  restarted.operator.authorize(root); // New root authorization, independent of the previous project.
+  expect(await call(restarted.client, 'qap_status')).toMatchObject({ initialized: false });
   expect((await call(restarted.client, 'qap_init')).status).not.toBe('error');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try { expect(db.prepare('SELECT * FROM knowledge_scopes').all()).toEqual([]); } finally { db.close(); }

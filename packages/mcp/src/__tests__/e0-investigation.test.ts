@@ -7,7 +7,7 @@ import { truncarTexto } from '@qap/engine';
 import { describe, it, expect } from 'vitest';
 import YAML from 'yaml';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 describe('E0 / B10 Pruebas de regresión sin impresión', () => {
   async function callTool(server: any, name: string, args: Record<string, unknown> = {}) {
@@ -24,7 +24,7 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
       mkdirSync(join(root, 'front'), { recursive: true });
       writeFileSync(join(root, 'front', 'package.json'), JSON.stringify({ name: 'front' }), 'utf-8');
 
-      const server = createMcpServer();
+      const server = createAuthorizedMcpServer({ projectRoots: [root, join(root, 'front')] });
 
       // targetPath = root
       const resRoot = await callTool(server, 'qap_init', { targetPath: root, projectName: 'test-root' });
@@ -48,10 +48,11 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
   it('E0b: qap_context_ingest no degrada source_of_truth ni contamina notes, registra ingest.analyzed_by', async () => {
     const root = mkdtempSync(join(tmpdir(), 'qap-e0b-'));
     try {
-      const server = createMcpServer();
+      const server = createAuthorizedMcpServer({ projectRoots: [root] });
       await callTool(server, 'qap_init', { targetPath: root, projectName: 'test-e0b', baseUrl: 'http://localhost:3000' });
 
-      writeFileSync(join(root, 'PRD.md'), '# PRD Sistema\n## Objetivo\nAutomatizar pruebas E2E para laboratorio clínico\n## Roles\n- Admin\n- Tester\n', 'utf-8');
+      const prdContent = '# PRD Sistema\n## Objetivo\nAutomatizar pruebas E2E para laboratorio clínico\n## Roles\n- Admin\n- Tester\n';
+      writeFileSync(join(root, 'PRD.md'), prdContent, 'utf-8');
 
       const contextPath = join(root, '.qa', 'project', 'context.yaml');
       const ctx = YAML.parse(readFileSync(contextPath, 'utf-8'));
@@ -64,7 +65,7 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
       };
       writeFileSync(contextPath, YAML.stringify(ctx), 'utf-8');
 
-      const ingestRes = await callTool(server, 'qap_context_ingest', { targetPath: root, docPath: 'PRD.md' });
+      const ingestRes = await callTool(server, 'qap_context_ingest', { targetPath: root, docContent: prdContent });
       const parsedIngest = JSON.parse(ingestRes.content[0].text);
       expect(parsedIngest.status).toBe('success');
       expect(parsedIngest.solicitud_confirmacion).toBeUndefined();
@@ -75,7 +76,8 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
       expect(ctxAfter.source_of_truth.notes).not.toContain('[agent_analyzed]');
       expect(ctxAfter.ingest).toBeDefined();
       expect(ctxAfter.ingest.analyzed_by).toBe('heuristic');
-      expect(ctxAfter.ingest.doc_ref).toBe('PRD.md');
+      expect(ctxAfter.source_of_truth.ref).toBe('PRD.md');
+      expect(ctxAfter.ingest.doc_ref).toBe('inline_docContent'); // Paths are never read nor recorded.
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -84,7 +86,7 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
   it('E0c: sin evidencia detectedService es undefined y baseUrl no se inventa', async () => {
     const root = mkdtempSync(join(tmpdir(), 'qap-e0c-'));
     try {
-      const server = createMcpServer();
+      const server = createAuthorizedMcpServer({ projectRoots: [root] });
       const statusRes = await callTool(server, 'qap_status', { targetPath: root });
       const parsed = JSON.parse(statusRes.content[0].text);
       expect(parsed.detectedService).toBeUndefined();
@@ -108,7 +110,7 @@ describe('E0 / B10 Pruebas de regresión sin impresión', () => {
   it('E0d / B10: objetivo largo se trunca a máx 280 con elipsis sin cortar palabras en preguntas, pero se guarda completo en context', async () => {
     const root = mkdtempSync(join(tmpdir(), 'qap-e0d-'));
     try {
-      const server = createMcpServer({ projectRoots: [root] });
+      const server = createAuthorizedMcpServer({ projectRoots: [root] });
       const longObjective = 'Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamiento y seleccion de personal, en particular los estudios socioeconomicos y los expedientes documentales. Transforma un proceso artesanal en una operacion industrializada mediante un pipeline Kanban de seis etapas que integra investigacion telefonica, visitas de campo offline-first y generacion automatica de reportes PDF. Resuelve la fragmentacion operativa entre clientes, mesa de control y ejecutivos de campo, con trazabilidad y SLAs definidos, y protege datos sensibles con cifrado y aislamiento multi-tenant.';
       expect(longObjective.length).toBeGreaterThan(300);
 
@@ -123,7 +125,7 @@ ${longObjective}
       writeFileSync(join(root, 'PRD.md'), prdContent, 'utf-8');
 
       await callTool(server, 'qap_init', { targetPath: root, baseUrl: 'http://localhost:3000' });
-      const setRes = await callTool(server, 'qap_context_set', { targetPath: root, source_of_truth: 'PRD.md' });
+      const setRes = await callTool(server, 'qap_context_ingest', { targetPath: root, docContent: prdContent });
       expect(setRes.isError).not.toBe(true);
       expect(JSON.parse(setRes.content[0].text as string).status).toBe('success');
 

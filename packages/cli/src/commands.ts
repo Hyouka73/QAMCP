@@ -317,10 +317,11 @@ export function registerCommands(program: Command): void {
 
   mcpCmd
     .command('register')
-    .description('Registra el proyecto actual como servidor MCP en Cursor y/o Claude Desktop')
-    .option('--client <client>', 'Cliente objetivo: cursor, claude o all', 'all')
-    .option('--dry-run', 'Muestra la configuración propuesta sin modificar archivos')
-    .action(async (options: { client?: string; dryRun?: boolean }) => {
+    .description('Registra el proyecto actual como servidor MCP en Claude Code, Antigravity, Cursor y/o Claude Desktop')
+    .option('--client <client>', 'Cliente objetivo: claude-code, antigravity, cursor, claude o all', 'all')
+    .option('--local', 'Usa el CLI compilado del monorepo (node packages/cli/dist/entrypoint.js) en lugar de npx')
+    .option('--dry-run', 'Muestra solo la entrada propuesta del servidor QAP sin modificar archivos')
+    .action(async (options: { client?: string; dryRun?: boolean; local?: boolean }) => {
       await handleMcpRegister(options);
     });
 

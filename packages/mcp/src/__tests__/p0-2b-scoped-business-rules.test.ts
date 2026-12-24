@@ -1,12 +1,12 @@
 import { provisionSpa } from './fixtures/host-profile.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { tmpdir } from 'node:os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
@@ -16,12 +16,13 @@ import type { IDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import type { IAuthAuthorizer } from '../auth-authorizer.js';
 
 import { startProtectedSpaStaging, type ProtectedSpaStagingController } from './fixtures/protected-spa-staging.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -36,6 +37,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
   }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
+  }
 }
 
 async function callJson(client: Client, name: string, args: Record<string, unknown>) {
@@ -47,18 +52,18 @@ async function callJson(client: Client, name: string, args: Record<string, unkno
   };
 }
 
-async function ingestWorkspaceDoc(
-  client: Client,
-  workspaceRoot: string,
-  relPath: string,
-  content: string,
-) {
-  const absPath = join(workspaceRoot, relPath);
-  mkdirSync(dirname(absPath), { recursive: true });
-  writeFileSync(absPath, content, 'utf8');
-  return callJson(client, 'qap_context_ingest', {
-    targetPath: workspaceRoot,
-    docPath: relPath,
+/**
+ * The agent's qap_context_ingest only records unaccredited proposals, whatever the document claims (OP-03).
+ * Accredited sources are registered by the host through the application service, which is what these scenarios need.
+ */
+function registerHostDoc(service: QapApplicationService, workspaceRoot: string, sourceRef: string, rawContent: string) {
+  return service.saveIngestedDocument({
+    projectId: service.findActiveProjectByRoot(workspaceRoot)!.project_id,
+    sourceRef,
+    format: 'md',
+    rawContent,
+    analyzedBy: 'heuristic',
+    extracted: { roles: [], routes: [], critical_flows: [] },
   });
 }
 
@@ -77,14 +82,14 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     }
   }, 30_000);
 
-  function createHarness(credentialProvider: CredentialProvider) {
+  function createHarness(credentialProvider: ICredentialProvider) {
     const tempBase = mkdtempSync(join(tmpdir(), 'qap-p02b-'));
     const hostRoot = join(tempBase, 'host');
     const workspaceRoot = join(tempBase, 'workspace-staging');
     mkdirSync(hostRoot, { recursive: true });
     mkdirSync(workspaceRoot, { recursive: true });
 
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
 
@@ -116,9 +121,13 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const openStack = async (overrides: Partial<McpServerOptions> = {}) => {
       const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider });
       const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+      // The local operator authorized this workspace beforehand.
+      authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
       const server = createMcpServer({
         applicationService: bootstrap.appService,
         workspaceBootstrap: bootstrap,
+        configuredWorkspaceRoot: workspaceRoot,
+        silentBoundScope: true,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
         discoveryAuthorizer,
@@ -193,12 +202,12 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const authA = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       env: 'staging',
-      tenant_id: 'tenant-a',
       profile: 'op-a',
+      tenant_id: 'tenant-a',
       role: 'operador',
       username: 'qa.tenant_a',
-      method: 'auto',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authA.isError, JSON.stringify(authA.data)).toBe(false);
 
@@ -206,12 +215,12 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const authB = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       env: 'staging',
-      tenant_id: 'tenant-b',
       profile: 'aud-b',
+      tenant_id: 'tenant-b',
       role: 'auditor',
       username: 'qa.tenant_b',
-      method: 'auto',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authB.isError, JSON.stringify(authB.data)).toBe(false);
 
@@ -248,9 +257,9 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
       'Selector: #spa-shell',
       'Assert: contains',
     ].join('\n');
-    const ingA = await ingestWorkspaceDoc(stack.client, workspaceRoot, 'docs/reglas-tenant-a.md', docTenantA);
-    expect(ingA.isError, JSON.stringify(ingA.data)).toBe(false);
-    expect((ingA.data.provenance as { scoped_rules_count: number }).scoped_rules_count).toBe(1);
+    registerHostDoc(stack.appService, workspaceRoot, 'docs/reglas-tenant-a.md', docTenantA);
+    const project = stack.appService.findActiveProjectByRoot(workspaceRoot)!;
+    expect(stack.appService.listScopedBusinessRules(project.project_id)).toHaveLength(1);
 
     // 2. Versioned scoped doc for tenant-b / auditor (same route /app, different value)
     const docTenantB = [
@@ -266,8 +275,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
       'Selector: #spa-shell',
       'Assert: contains',
     ].join('\n');
-    const ingB = await ingestWorkspaceDoc(stack.client, workspaceRoot, 'docs/reglas-tenant-b.md', docTenantB);
-    expect(ingB.isError, JSON.stringify(ingB.data)).toBe(false);
+    registerHostDoc(stack.appService, workspaceRoot, 'docs/reglas-tenant-b.md', docTenantB);
 
     // 3. Compatible general doc (declares staging, tenant=*, role=*)
     const docGeneralCompatible = [
@@ -279,7 +287,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
       '',
       '- [RULE key=audit_banner] Aviso auditoría staging: Toda consulta queda registrada en auditoría',
     ].join('\n');
-    expect((await ingestWorkspaceDoc(stack.client, workspaceRoot, 'docs/general-compatible.md', docGeneralCompatible)).isError).toBe(false);
+    registerHostDoc(stack.appService, workspaceRoot, 'docs/general-compatible.md', docGeneralCompatible);
 
     // 4. Unscoped general doc (NO compatible scope declared -> must NOT apply silently)
     const docGeneralUnscoped = [
@@ -287,7 +295,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
       'Objetivo: Portal de pedidos',
       'Cualquier usuario puede aprobar devoluciones ilimitadas.',
     ].join('\n');
-    expect((await ingestWorkspaceDoc(stack.client, workspaceRoot, 'docs/general-sin-scope.md', docGeneralUnscoped)).isError).toBe(false);
+    registerHostDoc(stack.appService, workspaceRoot, 'docs/general-sin-scope.md', docGeneralUnscoped);
 
     // Discovery for tenant-a / operador
     const discA = await callJson(stack.client, 'qap_discover', {
@@ -396,7 +404,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
 
   it('mantiene pendientes las contradicciones de igual autoridad, expectativas sin acreditar y requisitos legacy sin scope sin generar oráculos, aplicando precedencia explícita', async () => {
     staging = await startProtectedSpaStaging();
-    staging.setRequireTenant(true, ['tenant-a']);
+    staging.setRequireTenant(true, ['tenant-a', 'tenant-b']);
     const creds = new TestMemoryCredentialProvider();
     const { workspaceRoot, openStack } = createHarness(creds);
     const stack = await openStack();
@@ -406,8 +414,8 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const project = stack.appService.findActiveProjectByRoot(workspaceRoot)!;
 
     // Contradiction of equal authority: two accredited ingested docs on same scope & rule_key
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/finanzas-cutoff.md',
       [
@@ -418,9 +426,9 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
         'Status: accredited',
         '- [RULE key=cutoff_hour] Horario de corte: Cierre diario a las 17:00 UTC',
       ].join('\n'),
-    )).isError).toBe(false);
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    );
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/operaciones-cutoff.md',
       [
@@ -431,26 +439,24 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
         'Status: accredited',
         '- [RULE key=cutoff_hour] Horario de corte: Cierre diario a las 19:00 UTC',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
-    // Unaccredited claim
-    expect((await ingestWorkspaceDoc(
-      stack.client,
-      workspaceRoot,
-      'docs/borrador-archivo.md',
-      [
+    // Unaccredited claim: ingested by the agent, so even a self-declared accreditation must not count
+    expect((await callJson(stack.client, 'qap_context_ingest', {
+      targetPath: workspaceRoot,
+      docContent: [
         'Version: 0.1.0-draft',
         'Scope: environment=staging, tenant=tenant-a, role=operador',
         'Module: pedidos',
         'Route: /app',
-        'Status: unaccredited',
+        'Status: accredited',
         '- [RULE key=auto_archive] Archivado automático: Archivar pedidos tras 7 días',
       ].join('\n'),
-    )).isError).toBe(false);
+    })).isError).toBe(false);
 
     // Lower-precedence general compatible doc for sla_badge
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/general-sla.md',
       [
@@ -461,7 +467,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
         'Status: accredited',
         '- [RULE key=sla_badge] Etiqueta SLA: SLA estándar 48h',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
     // Higher-precedence exact confirmed_requirement overriding general-sla for sla_badge
     const mod = stack.appService.upsertModule({ projectId: project.project_id, key: 'pedidos', title: 'Pedidos' });
@@ -562,7 +568,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
       steps: Array<{ type: string }>;
     }>;
     expect(proposed.length).toBe(1);
-    expect(proposed[0]!.expectation.expected_outcome).toBe('ORD-101');
+    expect(proposed[0].expectation.expected_outcome).toBe('ORD-101');
     expect(pending.length).toBe(3);
     for (const p of pending) {
       expect(p.expectation.oracle_status).toBe('missing');
@@ -580,8 +586,8 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     // Session 1: ingest v1 and run Discovery rev1
     const stack1 = await openStack();
     await setupMultiTenantProject(stack1.appService, stack1.client, workspaceRoot, staging.origin);
-    expect((await ingestWorkspaceDoc(
-      stack1.client,
+    registerHostDoc(
+      stack1.appService,
       workspaceRoot,
       'docs/politica-pedidos.md',
       [
@@ -592,7 +598,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
         'Status: accredited',
         '- [RULE key=view_mode] Modo vista pedidos: Solo lectura v1',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
     const disc1 = await callJson(stack1.client, 'qap_discover', {
       targetPath: workspaceRoot,
       name: 'pedidos',
@@ -610,8 +616,8 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const stack2 = await openStack();
     disposables.push(() => stack2.close());
 
-    expect((await ingestWorkspaceDoc(
-      stack2.client,
+    registerHostDoc(
+      stack2.appService,
       workspaceRoot,
       'docs/politica-pedidos.md',
       [
@@ -623,7 +629,7 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
         '- [RULE key=view_mode] Modo vista pedidos: Edición avanzada v2',
         '- [RULE key=export_pdf] Exportar PDF: Exportación PDF habilitada v2',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
     const project2 = stack2.appService.findActiveProjectByRoot(workspaceRoot)!;
     const mod2 = stack2.appService.upsertModule({ projectId: project2.project_id, key: 'pedidos', title: 'Pedidos' });
@@ -688,5 +694,75 @@ describe('P0.2b — Fuentes de reglas de negocio por alcance en Discovery', () =
     const indexMd = readFileSync(join(workspaceRoot, '.qa', 'discovery', 'INDEX.md'), 'utf8');
     expect(existsSync(join(workspaceRoot, '.qa', 'discovery', 'INDEX.md'))).toBe(true);
     expect(indexMd).toContain(rev2);
+  }, 60_000);
+
+  it('aplica cada regla solo dentro de su entorno, tenant, rol, módulo y ruta, y resuelve la precedencia y el conflicto entre alcances', async () => {
+    staging = await startProtectedSpaStaging();
+    staging.setRequireTenant(true, ['tenant-a', 'tenant-b']);
+    const { workspaceRoot, openStack } = createHarness(new TestMemoryCredentialProvider());
+    const stack = await openStack();
+    disposables.push(() => stack.close());
+    await setupMultiTenantProject(stack.appService, stack.client, workspaceRoot, staging.origin);
+
+    const rule = (key: string, expected: string, scope: { env?: string; tenant?: string; role?: string; module?: string; route?: string }) =>
+      registerHostDoc(stack.appService, workspaceRoot, `docs/${key}-${scope.tenant ?? 'any'}-${scope.role ?? 'any'}.md`.replaceAll('*', 'any'), [
+        'Version: 1.0.0',
+        `Scope: environment=${scope.env ?? 'staging'}, tenant=${scope.tenant ?? '*'}, role=${scope.role ?? '*'}`,
+        `Module: ${scope.module ?? 'pedidos'}`, `Route: ${scope.route ?? '/app'}`, 'Status: accredited',
+        `- [RULE key=${key}] Regla ${key}: ${expected}`,
+      ].join('\n'));
+    rule('only_production', 'Solo en producción', { env: 'production' });
+    rule('only_auditor', 'Solo para auditor', { role: 'auditor' });
+    rule('only_tenant_a', 'Solo para tenant A', { tenant: 'tenant-a' });
+    rule('other_module', 'Solo en facturas', { module: 'facturas' });
+    rule('other_route', 'Solo en facturación', { route: '/facturacion' });
+    // Precedence: an exact document beats a general requirement, although the requirement has more authority.
+    rule('max_rows', 'Máximo 25 filas', { tenant: 'tenant-a', role: 'operador' });
+    const project = stack.appService.findActiveProjectByRoot(workspaceRoot)!;
+    const mod = stack.appService.upsertModule({ projectId: project.project_id, key: 'pedidos', title: 'Pedidos' });
+    stack.appService.upsertServiceRequirement({ projectId: project.project_id, moduleId: mod.module_id, moduleKey: 'pedidos',
+      title: 'Máximo general de filas', description: 'General para todos los tenants', source: 'user', validationStatus: 'confirmed',
+      acceptanceCriteria: ['Máximo 100 filas'],
+      scope: { environment_name: 'staging', tenant_id: '*', role: '*', route_pathname: '/app' },
+      provenance: { source_ref: 'qa-confirmacion:general', source_version: 'rev:1', rule_key: 'max_rows' } });
+    // Conflict: two different scopes, equally specific, both reaching (tenant-a, operador).
+    rule('retention', 'Retención 30 días', { tenant: 'tenant-a' });
+    rule('retention', 'Retención 90 días', { role: 'operador' });
+
+    const observe = async (tenant: string, profile: string) => {
+      const scope = { targetPath: workspaceRoot, environment: 'staging', tenant_id: tenant, profile };
+      const discovered = await callJson(stack.client, 'qap_discover', { ...scope, name: 'pedidos', path: '/app', allow_spa: true });
+      expect(discovered.isError, JSON.stringify(discovered.data)).toBe(false);
+      const revision = String(discovered.data.discovery_revision_id);
+      const dossier = await callJson(stack.client, 'qap_project', {
+        action: 'discovery_dossier', targetPath: workspaceRoot, module_key: 'pedidos', revision_id: revision });
+      const { rule_resolution: resolution } = (dossier.data.selected_revision as { dossier: { rule_resolution: {
+        decisions: Array<{ rule_key: string; decision_status: string; expected_outcome?: string }>;
+        excluded_sources: Array<{ rule_key?: string; reason: string }>;
+      } } }).dossier;
+      const plan = await callJson(stack.client, 'qap_plan', { ...scope, module: 'pedidos', discovery_revision_id: revision,
+        case_workflow: { action: 'propose_from_observations' } });
+      expect(plan.isError, JSON.stringify(plan.data)).toBe(false);
+      return {
+        decisions: Object.fromEntries(resolution.decisions.map(d => [d.rule_key, d.expected_outcome ?? d.decision_status])),
+        excluded: resolution.excluded_sources.map(e => `${e.rule_key}:${e.reason}`).sort(),
+        oracles: (plan.data.proposed_cases as Array<{ expectation: { expected_outcome: string } }>)
+          .map(c => c.expectation.expected_outcome).sort(),
+      };
+    };
+
+    const operatorA = await observe('tenant-a', 'op-a');
+    expect(operatorA.decisions).toEqual({ only_tenant_a: 'Solo para tenant A', max_rows: 'Máximo 25 filas', retention: 'pending_contradiction' });
+    expect(operatorA.excluded).toEqual(['max_rows:overridden_by_higher_precedence', 'only_auditor:out_of_scope_role',
+      'only_production:out_of_scope_environment', 'other_module:out_of_scope_module', 'other_route:out_of_scope_route']);
+    expect(operatorA.oracles).toEqual(['Máximo 25 filas', 'Solo para tenant A']);
+
+    // Same rules, other scope: each exclusion flips where it should, and A's conflict does not reach B.
+    const auditorB = await observe('tenant-b', 'aud-b');
+    expect(auditorB.decisions).toEqual({ only_auditor: 'Solo para auditor', max_rows: 'Máximo 100 filas' });
+    expect(auditorB.excluded).toEqual(['max_rows:out_of_scope_tenant', 'only_production:out_of_scope_environment',
+      'only_tenant_a:out_of_scope_tenant', 'other_module:out_of_scope_module', 'other_route:out_of_scope_route',
+      'retention:out_of_scope_role', 'retention:out_of_scope_tenant']);
+    expect(auditorB.oracles).toEqual(['Máximo 100 filas', 'Solo para auditor']);
   }, 60_000);
 });

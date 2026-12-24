@@ -1,13 +1,13 @@
 import { provisionSpa } from './fixtures/host-profile.js';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
@@ -28,12 +28,13 @@ import {
   startProtectedSpaStaging,
   type ProtectedSpaStagingController,
 } from './fixtures/protected-spa-staging.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -48,6 +49,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
   }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
+  }
 }
 
 async function callJson(client: Client, name: string, args: Record<string, unknown>) {
@@ -59,18 +64,18 @@ async function callJson(client: Client, name: string, args: Record<string, unkno
   };
 }
 
-async function ingestWorkspaceDoc(
-  client: Client,
-  workspaceRoot: string,
-  relPath: string,
-  content: string,
-) {
-  const absPath = join(workspaceRoot, relPath);
-  mkdirSync(dirname(absPath), { recursive: true });
-  writeFileSync(absPath, content, 'utf8');
-  return callJson(client, 'qap_context_ingest', {
-    targetPath: workspaceRoot,
-    docPath: relPath,
+/**
+ * The agent's qap_context_ingest only records unaccredited proposals, whatever the document claims (OP-03).
+ * Accredited sources are registered by the host through the application service, which is what these scenarios need.
+ */
+function registerHostDoc(service: QapApplicationService, workspaceRoot: string, sourceRef: string, rawContent: string) {
+  return service.saveIngestedDocument({
+    projectId: service.findActiveProjectByRoot(workspaceRoot)!.project_id,
+    sourceRef,
+    format: 'md',
+    rawContent,
+    analyzedBy: 'heuristic',
+    extracted: { roles: [], routes: [], critical_flows: [] },
   });
 }
 
@@ -90,14 +95,14 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     }
   }, 30_000);
 
-  function createHarness(credentialProvider: CredentialProvider) {
+  function createHarness(credentialProvider: ICredentialProvider) {
     const tempBase = mkdtempSync(join(tmpdir(), 'qap-p03a-'));
     const hostRoot = join(tempBase, 'host');
     const workspaceRoot = join(tempBase, 'workspace-staging');
     mkdirSync(hostRoot, { recursive: true });
     mkdirSync(workspaceRoot, { recursive: true });
 
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
     const testRegistryPath = join(hostRoot, 'authorized-tests.json');
@@ -140,9 +145,13 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
       const { clientElicitation, ...serverOverrides } = overrides;
       const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider });
       const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+      // The local operator authorized this workspace beforehand.
+      authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
       const server = createMcpServer({
         applicationService: bootstrap.appService,
         workspaceBootstrap: bootstrap,
+        configuredWorkspaceRoot: workspaceRoot,
+        silentBoundScope: true,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
         discoveryAuthorizer,
@@ -215,11 +224,11 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     const authRes = await callJson(client, 'qap_auth_add', {
       targetPath: workspaceRoot,
       profile: 'op-a',
-      env: 'staging',
       tenant_id: 'tenant-a',
       role: 'operador',
       login_route: '/login',
       username: 'qa.tenant_a',
+      env: 'staging',
       method: 'auto',
     });
     expect(authRes.isError, JSON.stringify(authRes.data)).toBe(false);
@@ -352,8 +361,8 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     await setupStagingProject(stack.appService, stack.client, workspaceRoot, staging.origin);
 
     // 1. Ingestar dos documentos que se contradicen en cutoff_hour y una regla no acreditada
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/politica-a.md',
       [
@@ -363,10 +372,10 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
         'Status: accredited',
         '- [RULE key=cutoff_hour assert=contains:#spa-shell] Corte A: Corte a las 17:00',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/politica-b.md',
       [
@@ -376,11 +385,11 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
         'Status: accredited',
         '- [RULE key=cutoff_hour assert=contains:#spa-shell] Corte B: Corte a las 18:00',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
     // También ingestar una regla acreditada sin contradicción para validar ejecución rutinaria
-    expect((await ingestWorkspaceDoc(
-      stack.client,
+    registerHostDoc(
+      stack.appService,
       workspaceRoot,
       'docs/orden-visible.md',
       [
@@ -390,7 +399,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
         'Status: accredited',
         '- [RULE key=order_row assert=contains:#spa-shell] Pedido visible: ORD-101',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
     const discRes = await callJson(stack.client, 'qap_discover', {
       targetPath: workspaceRoot,
@@ -482,6 +491,18 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     // No se creó ningún service_requirement confirmado implícitamente
     expect(stack.appService.listServiceRequirements(project.project_id, 'pedidos').length).toBe(reqsBefore);
 
+    // La decisión pendiente que ve el operador cumple el contrato: identidad, tipo y opciones accionables
+    const oracleTask = stack.appService.resumeProject(project.project_id).pending_decision;
+    expect(oracleTask).toMatchObject({
+      decision_id: expect.stringMatching(/^oracle-/),
+      kind: 'oracle',
+      blocking: false,
+      options: [
+        { id: 'decide_oracles', label: expect.any(String), effect: 'qap_plan.case_workflow.decide_oracles' },
+        { id: 'approve_batch', label: expect.any(String), effect: 'qap_plan.case_workflow.approve_batch' },
+      ],
+    });
+
     // 4. review después de proponer NO aprueba casos ni escribe context.yaml / TC-*.yaml
     const reviewAfterPropose = await callJson(stack.client, 'qap_plan', {
       targetPath: workspaceRoot,
@@ -512,8 +533,8 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     const stackNoGateway = await openStack();
     await setupStagingProject(stackNoGateway.appService, stackNoGateway.client, workspaceRoot, staging.origin);
 
-    expect((await ingestWorkspaceDoc(
-      stackNoGateway.client,
+    registerHostDoc(
+      stackNoGateway.appService,
       workspaceRoot,
       'docs/corte-1.md',
       [
@@ -523,10 +544,10 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
         'Status: accredited',
         '- [RULE key=cutoff_hour assert=contains:#spa-shell] Corte 1: Corte a las 17:00',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
-    expect((await ingestWorkspaceDoc(
-      stackNoGateway.client,
+    registerHostDoc(
+      stackNoGateway.appService,
       workspaceRoot,
       'docs/corte-2.md',
       [
@@ -536,7 +557,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
         'Status: accredited',
         '- [RULE key=cutoff_hour assert=contains:#spa-shell] Corte 2: Corte a las 18:00',
       ].join('\n'),
-    )).isError).toBe(false);
+    );
 
     const disc1 = await callJson(stackNoGateway.client, 'qap_discover', {
       targetPath: workspaceRoot,
@@ -621,6 +642,26 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
       },
     });
     expect(rejectedRes.data.status).toBe('rejected');
+
+    // Sin citar la revisión, se resuelve por el alcance completo (aplicación, entorno, tenant, perfil) y el humano ve la misma pregunta
+    const byScope = await callJson(stack2.client, 'qap_rules_set', {
+      targetPath: workspaceRoot,
+      module: 'pedidos',
+      rule_resolution: {
+        action: 'confirm',
+        rule_key: 'cutoff_hour',
+        title: 'Hora de corte oficial',
+        expected_outcome: 'ORD-A-101',
+        environment: 'staging',
+        tenant_id: 'tenant-a',
+        role: 'operador',
+        route_pathname: '/app',
+      },
+    });
+    expect(byScope.data.status, JSON.stringify(byScope.data)).toBe('rejected');
+    expect(receivedRequests).toHaveLength(2);
+    expect(receivedRequests[1]).toMatchObject({ questionId: cutoffAmbiguity.ambiguity_id, question: { text: cutoffAmbiguity.question } });
+    expect(JSON.parse(receivedRequests[1].context)).toMatchObject({ discovery_revision_id: rev1Id });
 
     const project = stack2.appService.findActiveProjectByRoot(workspaceRoot)!;
     expect(stack2.appService.listScopedBusinessRules(project.project_id, {
@@ -827,7 +868,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     expect(reviewAfterApprove.data.status).toBe('review');
     expect(readFileSync(firstYamlPath, 'utf8')).toBe(yamlBeforeReview);
 
-    // Plan DAG + Ejecución rutinaria autorizada en Chromium sin diálogos repetidos por ruta
+    // Plan DAG + ejecución pública con perfil
     const dagPlan = await callJson(stack3.client, 'qap_plan', {
       targetPath: workspaceRoot,
       module: 'pedidos',
@@ -844,10 +885,21 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
       environment: 'staging',
       profile: 'op-a',
     });
-    expect(testRes.isError, JSON.stringify(testRes.data)).toBe(false);
-    expect(testRes.data.status, JSON.stringify(testRes.data)).toBe('success');
-    expect(testRes.data.result, JSON.stringify(testRes.data)).toBe('passed');
+    // The tenant-scoped login grant of op-a is recognized (it used to end in operation_grant_revoked). Public MCP
+    // execution still refuses session-bound cases, before any attempt or anonymous downgrade (as in block3 R1).
+    expect(testRes.isError).toBe(true);
+    expect(testRes.data, JSON.stringify(testRes.data)).toMatchObject({
+      status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false,
+    });
     expect(testAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
+    expect(stack3.appService.listExecutionAttempts(project.project_id)).toHaveLength(0);
+
+    // A revoked tenant-scoped login grant is reported as such, never as a missing one
+    stack3.appService.authority.revokeProjectAccess(project.project_id, 'operator_revocation', ['login']);
+    const revokedRes = await callJson(stack3.client, 'qap_test', {
+      targetPath: workspaceRoot, module: 'pedidos', environment: 'staging', profile: 'op-a',
+    });
+    expect(revokedRes.data).toMatchObject({ status: 'blocked', code: 'auth_session_revoked' });
   }, 90_000);
 
   it('P0.3a-SEC: impide atribución indebida de autoridad humana en decide_oracles y approve_batch, preserva lote de 1 confirmación e invalida aprobación tras modificar un caso', async () => {
@@ -1008,7 +1060,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     const fixedReusedApprovalId = randomUUID();
     const reviewRequests: HumanReviewRequest[] = [];
     const gateway: IHumanReviewGateway = {
-      review: vi.fn(async (req) => {
+      review: vi.fn<IHumanReviewGateway['review']>(async (req) => {
         reviewRequests.push(req);
         if (gatewayBehavior === 'throw') {
           throw new Error('gateway_failure');

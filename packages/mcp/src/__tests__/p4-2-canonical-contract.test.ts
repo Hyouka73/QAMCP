@@ -5,7 +5,8 @@ import { createLifecycleFixture, type LifecycleFixture } from './fixtures/lifecy
 
 // Isolated from the legacy suite's hoisted adapter mocks. Retains exact
 // historical fullNames while exercising the canonical MCP SDK and host gateway.
-describe('P4.2 Suite: Contrato Canónico de Pregunta y Verificación E2E (Criterio 4 y Criterio 6)', () => {
+// Multi-step E2E with real Chrome and SQLite: every MCP call revalidates host paths (~0.2 s on Windows).
+describe('P4.2 Suite: Contrato Canónico de Pregunta y Verificación E2E (Criterio 4 y Criterio 6)', { timeout: 30_000 }, () => {
   let f: LifecycleFixture;
   const cleanup: Array<() => Promise<void>> = [];
   beforeEach(async () => { f = await createLifecycleFixture(close => cleanup.push(close)); });

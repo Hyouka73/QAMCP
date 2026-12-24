@@ -1,0 +1,66 @@
+const nested = (url: string): string => encodeURIComponent(url);
+
+/** Cuerpos y salidas de proceso con un secreto que solo delata el nombre que lo acompaña. */
+export const LEAKY_TEXTS: readonly (readonly [name: string, text: (secret: string) => string])[] = [
+  ['url= con consulta', (s) => `redirigiendo a url=https://app.test/cb?access_token=${s}`],
+  ['next= con fragmento', (s) => `next=https://app.test/cb#access_token=${s}`],
+  ['meta refresh', (s) => `<meta http-equiv="refresh" content="0;url=https://app.test/cb?access_token=${s}">`],
+  ['meta refresh con entidades', (s) => `<meta http-equiv="refresh" content="0;url=https://app.test/cb?a=1&amp;access_token&#61;${s}">`],
+  ['JSON dentro de JSON', (s) => JSON.stringify({ raw: JSON.stringify({ access_token: s }) })],
+  ['JSON triple', (s) => JSON.stringify([JSON.stringify({ raw: JSON.stringify({ access_token: s }) })])],
+  ['objeto bajo clave sensible', (s) => JSON.stringify({ token: { value: s } })],
+  ['lista bajo clave sensible', (s) => JSON.stringify({ tokens: [s] })],
+  ['clave repetida', (s) => `{"a":{"token":"${s}"},"a":1}`],
+  ['par nombre/valor', (s) => JSON.stringify({ campos: [{ value: s, name: 'access_token' }] })],
+  ['URL escapada en JSON', (s) => `{"next":"https:\\/\\/a.test\\/cb?a=1\\u0026access_token\\u003d${s}"}`],
+  ['elemento XML', (s) => `<r><access_token>${s}</access_token></r>`],
+  ['elemento XML con espacio de nombres', (s) => `<r><ns:Password Type="x"><![CDATA[${s}]]></ns:Password></r>`],
+  ['atributo XML', (s) => `<login user="ana" password='${s}'/>`],
+  ['campo oculto HTML', (s) => `<form><input value="${s}" type="hidden" name="SAMLResponse"></form>`],
+  ['formulario codificado', (s) => `data=a%3D1%26access_token%3D${s}`],
+  ['codificación porcentual anidada', (s) => `r=${nested(nested(`https://b.test/?u=${nested(`https://c.test/#access_token=${s}`)}`))}`],
+  ['CLI con URL', (s) => `login ok url=https://a/?access_token=${s}`],
+  ['JSON incrustado en un registro', (s) => `12:00 INFO respuesta {"user":{"refreshToken":{"v":"${s}"}}} fin`],
+  ['JSON cortado', (s) => `{"a":[{"token":["x","${s}`],
+  ['comilla suelta antes del JSON', (s) => `5" {"access_token":"${s}"}`],
+  ['diccionario de Python', (s) => `{'access_token': '${s}'}`],
+  ['cabecera en un registro', (s) => `> Authorization: Bearer ${s}`],
+  ['cookie en un registro', (s) => `Set-Cookie: a=1; sid=${s}; Path=/`],
+  ['opción separada', (s) => `ejecutando login --password ${s}`],
+  ['asignación entrecomillada', (s) => `export DB_PASSWORD="${s} con espacios"`],
+  ['contraseña en español', (s) => `contraseña: ${s}`],
+  ['firma SAS', (s) => `https://x.blob.core.windows.net/c/z?sv=1&sig=${s}`],
+  ['credenciales de URL con arroba', (s) => `postgres://ana:p@${s}@db.test/x`],
+];
+
+/** Destinos emitidos por el servidor. El llamador no puede marcar estos secretos. */
+export const LEAKY_LOCATIONS: readonly (readonly [name: string, location: (secret: string) => string])[] = [
+  ['firma SAS de Azure', (s) => `https://cuenta.blob.core.windows.net/c/z?sv=1&sig=${s}`],
+  ['código OAuth relativo', (s) => `/cb?code=${s}`],
+  ['fragmento', (s) => `https://app.test/cb#access_token=${s}`],
+  ['anidada', (s) => `https://a.test/?r=${nested(`https://b.test/?u=${nested(`https://c.test/#access_token=${s}`)}`)}`],
+  ...['jwt', 'ticket', 'SAMLResponse', 'key', 'auth', 'nombre_inocente'].map((name) => [name, (s: string) => `https://app.test/cb?${name}=${s}`] as const),
+  ['consulta sin nombre', (s) => `https://app.test/cb?${s}`],
+  ['nombre de parámetro', (s) => `https://app.test/cb?${s}=1`],
+  ['segmento de ruta', (s) => `https://app.test/restablecer/${s}`],
+  ['parámetro de ruta', (s) => `https://app.test/a;v=${s}/b`],
+  ['ruta con URL codificada', (s) => `https://app.test/r/${nested(`https://b.test/?x=${s}`)}`],
+  ['credenciales', (s) => `https://ana:${s}@app.test/`],
+  ['esquema sin jerarquía', (s) => `data:text/plain,${s}`],
+  ['esquema opaco', (s) => `${s}:x`],
+  ['URL inválida', (s) => `http://[${s}`],
+];
+
+export const LEAKY_HEADERS: readonly (readonly [name: string, headers: (secret: string) => Record<string, string>])[] = [
+  ['Refresh', (s) => ({ refresh: `0;url=https://app.test/cb#access_token=${s}` })],
+  ['Refresh entrecomillada', (s) => ({ refresh: `0; URL='https://app.test/cb?x=${s}'` })],
+  ['Link', (s) => ({ link: `<https://app.test/p?cursor=${s}>; rel="next"; title="${s}"` })],
+  ['Content-Location', (s) => ({ 'content-location': `/doc?x=${s}` })],
+  ['cabecera libre', (s) => ({ 'x-libre': s })],
+  ['nombre de cabecera', (s) => ({ [`x-${s}`]: '1' })],
+  ['WWW-Authenticate', (s) => ({ 'www-authenticate': `Negotiate ${s}` })],
+  ['Set-Cookie', (s) => ({ 'set-cookie': `sid=${s}` })],
+  ['Content-Type con parámetro', (s) => ({ 'content-type': `text/plain; x=${s}` })],
+  ['Cache-Control con extensión', (s) => ({ 'cache-control': `no-cache, ext="${s}"` })],
+  ['Date sin formato', (s) => ({ date: s })],
+];

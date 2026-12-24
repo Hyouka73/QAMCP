@@ -8,7 +8,7 @@ import { SchemaValidator } from '@qap/shared';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 vi.mock('playwright-core', () => ({
   chromium: {
@@ -89,8 +89,8 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
     originalCwd = process.cwd;
     process.cwd = () => tempDir;
 
-    server = createMcpServer();
-    // @ts-expect-error accessing internal handler
+    server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
+    // accessing internal handler (server is typed any)
     handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
   });
 
@@ -122,7 +122,7 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
       objective: 'Validar suite completa de pruebas P3 para QAMCP',
       roles: [{ name: 'admin', description: 'Administrador del sistema' }],
       critical_flows: [{ name: 'auth_flow', description: 'Flujo de autenticación' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
     });
     await callTool('qap_session_plan', {
       modules,
@@ -211,7 +211,7 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
     await callTool('qap_context_set', {
       roles: [{ name: 'user', description: 'Usuario regular' }],
       critical_flows: [{ name: 'login', description: 'Login' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
     });
 
     // 7. qap_session_plan -> llega a WORKING
@@ -283,7 +283,7 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
       objective: 'Probar validación de schema en cada paso',
       roles: [{ name: 'qa', description: 'Tester' }],
       critical_flows: [{ name: 'smoke', description: 'Smoke test' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd' },
     });
     assertLifecycleValid();
 
@@ -363,7 +363,7 @@ describe('P3 Suite de Verificación MCP (T3 - T15)', () => {
       objective: 'Probar bloqueos de qap_rules_set',
       roles: [{ name: 'admin', description: 'Admin' }],
       critical_flows: [{ name: 'flow', description: 'Flow' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd' },
     });
     await callTool('qap_session_plan', {
       modules: [

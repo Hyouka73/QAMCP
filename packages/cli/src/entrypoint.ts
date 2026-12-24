@@ -19,30 +19,36 @@ import { realpathSync } from 'node:fs';
 import { acknowledgeProjectInitialization, acquireProjectOperation, readProjectResetState, resetHostDirectory } from '@qap/mcp';
 
 import { CliError, handleFatalError } from './errors.js';
+import { closeProjectGate, openProjectGate } from './lib/project-gate.js';
 import { createProgram } from './program.js';
 
 async function main(): Promise<void> {
   const program = createProgram();
-  let release: (() => void) | undefined;
   let initialized: (() => void) | undefined;
   program.hook('preAction', (_program, command) => {
     // The MCP invocation acquires its own project authority.
     if (command.name() === 'discover' && (command.opts().amend || command.opts().phase === 'repo-map')) return;
     if (['mcp', 'clean', 'register', 'test', 'run'].includes(command.name())) return;
     const host = resetHostDirectory();
-    release = acquireProjectOperation(host);
     const root = realpathSync(process.cwd());
-    const state = readProjectResetState(host, root);
-    if (state?.state === 'pending') throw new CliError('project_reset_incomplete');
-    if (state?.state === 'complete') {
-      if (command.name() === 'init') initialized = () => acknowledgeProjectInitialization(host, root, state);
-      else if (command.name() !== 'status') throw new CliError('project_not_initialized');
-    }
+    // Commands backed by an MCP tool yield this gate during the call (see lib/project-gate.ts).
+    openProjectGate(() => {
+      const release = acquireProjectOperation(host);
+      try {
+        const state = readProjectResetState(host, root);
+        if (state?.state === 'pending') throw new CliError('project_reset_incomplete');
+        if (state?.state === 'complete') {
+          if (command.name() === 'init') initialized = () => acknowledgeProjectInitialization(host, root, state);
+          else if (command.name() !== 'status') throw new CliError('project_not_initialized');
+        }
+        return release;
+      } catch (error) { release(); throw error; }
+    });
   });
   try {
     await program.parseAsync(process.argv);
     initialized?.();
-  } finally { release?.(); }
+  } finally { closeProjectGate(); }
 }
 
 main().catch(handleFatalError);
