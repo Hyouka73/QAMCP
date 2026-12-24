@@ -8,7 +8,8 @@ import { createLifecycleFixture, type LifecycleFixture } from './fixtures/lifecy
 // Keep original fullNames for the 55-case historical matrix. These cases
 // exercise canonical Discovery (MCP SDK, host binding, real SQLite) instead of
 // the removed YAML module-view validation path.
-describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
+// Multi-step E2E with real Chrome and SQLite: every MCP call revalidates host paths (~0.2 s on Windows).
+describe('Suite MCP Server QAP v2.1 / v2.1.2', { timeout: 30_000 }, () => {
   let f: LifecycleFixture;
   const cleanup: Array<() => Promise<void>> = [];
   beforeEach(async () => { f = await createLifecycleFixture(close => cleanup.push(close)); });
@@ -57,7 +58,7 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(await f.call('qap_discover', { name: 'not-in-plan', path: '/catalog' }))
       .toMatchObject({ status: 'blocked', code: 'module_restricted', persistence: 'not_attempted' });
     expect(await f.call('qap_discover', { name: 'catalog', path: '/catalog', credentials: 'never-use-arguments' }))
-      .toMatchObject({ status: 'blocked', code: 'authentication_not_supported', persistence: 'not_attempted' });
+      .toEqual({ status: 'error', code: 'invalid_auth_arguments' }); // Refused at the server boundary (23450738).
     expect(readFileSync(f.lifecyclePath, 'utf8')).toBe(snapshot);
     expect((await f.knowledge.query(f.scope.applicationId, 'observation')).items).toHaveLength(0);
     expect((await f.knowledge.query(f.scope.applicationId, 'requirement')).items).toHaveLength(0);

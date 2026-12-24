@@ -10,16 +10,17 @@ import { sanitizeDomString } from '@qap/engine';
 import { parsePrdContent, detectarDocumentosProyecto } from '@qap/knowledge';
 
 import { QAP_CORE_DIRECTIVES, getPhaseGuidance } from '../guidance.js';
-import { createMcpServer } from '../server.js';
+import type { ProjectPhase } from '@qap/shared';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 describe('P4.3.1 Bloque B - Verificación y Cobertura de Correcciones', () => {
   let tempDir: string;
-  let server: ReturnType<typeof createMcpServer>;
+  let server: ReturnType<typeof createAuthorizedMcpServer>;
   let handler: (req: any, extra: any) => Promise<any>;
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'qap-b-block-'));
-    server = createMcpServer({ projectRoots: [tempDir] });
+    server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
   }, 15000);
@@ -84,9 +85,10 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     expect(rInit.parsed.status).toBe('success');
     expect(rInit.parsed.fase).toBe('ONBOARDING');
 
-    // 3. qap_context_set con ref libre
+    // 3. El agente envía el contenido leído (las rutas ya no se leen) y se declara la fuente
+    expect((await call('qap_context_ingest', { docContent: prdContent })).parsed.status).toBe('success');
     const rSet = await call('qap_context_set', {
-      source_of_truth: { type: 'prd', ref: 'PRD_diff.md' },
+      source_of_truth: { type: 'prd', notes: 'PRD de estudios socioeconómicos', declared: true, source: 'user' },
     });
     expect(rSet.parsed.status).toBe('success');
 
@@ -95,6 +97,10 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     expect(nextAction).toBeDefined();
     // La tarjeta de resumen NO debe ofrecer "Confirmo todo" porque la URL está sin definir
     const preg = nextAction.pregunta;
+    if (['onboarding.objetivo', 'onboarding.roles', 'onboarding.flujos_criticos'].includes(preg?.id)) {
+      const proposed = { 'onboarding.objetivo': true, 'onboarding.roles': true, 'onboarding.flujos_criticos': false } as Record<string, boolean>;
+      if (proposed[preg.id]) expect(preg.formato).not.toBe('abierta');
+    }
     if (preg?.id === 'onboarding.confirmar_resumen') {
       expect(preg.texto).toContain('URL base: (sin definir)');
       const ids = preg.opciones.map((o: any) => o.id);
@@ -113,7 +119,8 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
 
   // Criterio 3 & B4: Estado de análisis ingest.analyzed_by sin contaminar notes
   it('Criterio 3 & B4: la ingesta no modifica notes de source_of_truth y escribe ingest.analyzed_by', async () => {
-    writeFileSync(join(tempDir, 'spec.md'), '# Mi Documento\n## Objetivo\nSistema de control escolar para universidades\n## Roles\n- Docente\n- Alumno', 'utf-8');
+    const spec = '# Mi Documento\n## Objetivo\nSistema de control escolar para universidades\n## Roles\n- Docente\n- Alumno';
+    writeFileSync(join(tempDir, 'spec.md'), spec, 'utf-8');
 
     await call('qap_init', { projectName: 'control-escolar', baseUrl: 'http://localhost:3000' });
 
@@ -121,7 +128,6 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     await call('qap_context_set', {
       source_of_truth: {
         type: 'prd',
-        ref: 'spec.md',
         notes: 'Notas declaradas explícitamente por el usuario para la auditoría',
         declared: true,
         source: 'user',
@@ -129,7 +135,7 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     });
 
     // Ingesta heurística
-    const rIngest = await call('qap_context_ingest', { docPath: 'spec.md' });
+    const rIngest = await call('qap_context_ingest', { docContent: spec });
     expect(rIngest.parsed.status).toBe('success');
 
     const ctx = YAML.parse(readFileSync(join(tempDir, '.qa', 'project', 'context.yaml'), 'utf-8'));
@@ -140,7 +146,7 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     // ingest.analyzed_by está presente
     expect(ctx.ingest).toBeDefined();
     expect(ctx.ingest.analyzed_by).toBe('heuristic');
-    expect(ctx.ingest.doc_ref).toBe('spec.md');
+    expect(ctx.ingest.doc_ref).toBe('inline_docContent');
     expect(ctx.ingest.analyzed_at).toBeDefined();
   });
 
@@ -203,13 +209,18 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     const fases: Array<'INIT' | 'ONBOARDING' | 'SCOPING' | 'WORKING' | 'WRAP_UP'> = ['INIT', 'ONBOARDING', 'SCOPING', 'WORKING', 'WRAP_UP'];
     const forbiddenTools = ['qap_module_close', 'qap_session_close'];
 
+    // Con el módulo del plan en cada estado: por explorar, listo para cerrar y ya cerrado
+    const plan = [{ module: 'auth', path: '/login', priority: 'high', status: 'planned' }];
     for (const f of fases) {
-      const guidance = getPhaseGuidance(f, {
-        nextPlannedModule: 'auth',
-        nextPlannedPath: '/login',
-      });
-      if (guidance.siguiente_accion?.tipo === 'trabajo' && guidance.siguiente_accion.tool) {
-        expect(forbiddenTools).not.toContain(guidance.siguiente_accion.tool);
+      for (const state of ['planned', 'consolidated', 'confirmed']) {
+        const guidance = getPhaseGuidance(f as ProjectPhase, { plan, modules: { auth: { state } } }); // 'INIT' está fuera de ProjectPhase a propósito
+        if (guidance.siguiente_accion?.tipo === 'trabajo' && guidance.siguiente_accion.tool) {
+          expect(forbiddenTools).not.toContain(guidance.siguiente_accion.tool);
+        }
+        if (f === 'WORKING' && state === 'planned') {
+          expect(guidance.siguiente_accion).toMatchObject({ tipo: 'trabajo', tool: 'qap_discover', parametros: { name: 'auth', path: '/login' } });
+        }
+        if (f === 'WORKING' && state === 'consolidated') expect(guidance.siguiente_accion?.tipo).not.toBe('trabajo');
       }
     }
 
@@ -253,7 +264,7 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
       objective: 'Objetivo propuesto preliminarmente',
       roles: [{ name: 'Operador Inferred' }],
       critical_flows: [{ name: 'Flujo Inferred' }],
-      source_of_truth: { type: 'prd', ref: 'doc.md', declared: true, source: 'user' },
+      source_of_truth: { type: 'prd', notes: 'Documento del usuario', declared: true, source: 'user' },
     });
 
     // 1. Iniciar corrección de objective y roles
@@ -320,6 +331,11 @@ Plataforma SaaS B2B que digitaliza y centraliza el ciclo de vida del reclutamien
     const subApp = join(rootRepo, 'packages', 'web-app');
     mkdirSync(join(rootRepo, '.git'), { recursive: true });
     mkdirSync(subApp, { recursive: true });
+
+    // Authority is exact per root: the operator authorized the subfolder itself.
+    const subServer = createAuthorizedMcpServer({ projectRoots: [subApp] });
+    // @ts-expect-error accessing internal request handler
+    const handler = subServer._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
     // qap_init sobre subApp
     const resInit = await handler(

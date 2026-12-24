@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { QapApplicationService } from '../application/application-service.js';
 import { createMcpServer } from '../server.js';
 import { ReportHandler } from '../handlers/report.handler.js';
+import { toolText } from './helpers/tool-result.js';
 
 const roots: string[] = [];
 function workspace(): string {
@@ -62,7 +63,7 @@ function evidence(
   };
 }
 function parse(response: Awaited<ReturnType<ReportHandler['execute']>>) {
-  return JSON.parse(response.content[0].text as string) as Record<string, unknown>;
+  return JSON.parse(toolText(response)) as Record<string, unknown>;
 }
 
 describe('VNEXT-014-D declarative ReportHandler — persisted evidence only', () => {

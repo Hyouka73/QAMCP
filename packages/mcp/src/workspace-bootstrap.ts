@@ -9,6 +9,17 @@ import { ApplicationServiceError, type QapApplicationService, type RootAuthoriza
 import type { ProjectKnowledgeBinding } from './handlers/state-services.js';
 import { readProjectResetState, withProjectOperation, workspaceStorageKey } from './project-reset.js';
 
+const scaffoldContext = (root: string) => ({ _version: '1', project_name: basename(root), description: '', tech_stack: [], manually_edited: false });
+const scaffoldEnvironments = () => ({ _version: '1', default: 'local', environments: {} });
+
+/** True only for a file still byte-for-byte equal to the empty scaffold, i.e. it holds no user or detected data. */
+export function isUntouchedScaffold(root: string, file: 'context.yaml' | 'environments.yaml'): boolean {
+  try {
+    return readFileSync(join(root, '.qa', 'project', file), 'utf8') ===
+      YAML.stringify(file === 'context.yaml' ? scaffoldContext(root) : scaffoldEnvironments());
+  } catch { return false; }
+}
+
 /** Host-owned capability. Never constructed from tool arguments or project files.
  * No review keys/gateways or navigation policies are created by this component. */
 export class WorkspaceBootstrap {
@@ -187,9 +198,12 @@ export class WorkspaceBootstrap {
       const path = join(qa, relative); safe(path);
       if (!existsSync(path)) { try { writeFileSync(path, content, { flag: 'wx', mode: 0o600 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; } }
     };
-    put('project/context.yaml', YAML.stringify({ _version: '1', project_name: basename(root), description: '', tech_stack: [], manually_edited: false }));
-    put('project/environments.yaml', YAML.stringify({ _version: '1', default: 'local', environments: {} }));
-    put('project/lifecycle.json', JSON.stringify({ _version: '1', phase: 'ONBOARDING', session: { id: '', started_at: new Date().toISOString(), plan: [] }, modules: {}, history: [] }));
+    // A legacy project without lifecycle.json derives its phase from its own files; an
+    // ONBOARDING scaffold would silently discard that state.
+    const legacy = existsSync(join(qa, 'project/context.yaml')) && !existsSync(join(qa, 'project/lifecycle.json'));
+    put('project/context.yaml', YAML.stringify(scaffoldContext(root)));
+    put('project/environments.yaml', YAML.stringify(scaffoldEnvironments()));
+    if (!legacy) put('project/lifecycle.json', JSON.stringify({ _version: '1', phase: 'ONBOARDING', session: { id: '', started_at: new Date().toISOString(), plan: [] }, modules: {}, history: [] }));
     put('.gitignore', 'cache/\nexecutions/\n');
     if (this.appService) {
       let project = this.appService.findActiveProjectByRoot(root);
@@ -200,7 +214,7 @@ export class WorkspaceBootstrap {
           baseUrl: url,
         });
         project = snapshot.project;
-      } else if (url && project.active_env_id) {
+      } else if (url && project.active_env_id && this.appService.resumeProject(project.project_id, { readOnly: true }).environment?.base_url !== url) {
         this.appService.upsertEnvironment({
           projectId: project.project_id,
           name: 'local',

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,8 @@ import { createLifecycleFixture, type LifecycleFixture } from './fixtures/lifecy
 
 // Original Server MCP fullNames are retained for identity-based R3 comparison.
 // These tests use the real MCP SDK, loopback/Chromium, SQLite and filesystem.
-describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
+// Multi-step E2E with real Chrome and SQLite: every MCP call revalidates host paths (~0.2 s on Windows).
+describe('Suite MCP Server QAP v2.1 / v2.1.2', { timeout: 30_000 }, () => {
   const cleanup: Array<() => Promise<void>> = [];
   async function fixture(testNavigation = false): Promise<LifecycleFixture> {
     return createLifecycleFixture(close => cleanup.push(close), undefined, testNavigation);
@@ -95,6 +96,8 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     const legacyDir = join(modulesDir, 'legacy_screen');
     mkdirSync(projectDir, { recursive: true });
     mkdirSync(legacyDir, { recursive: true });
+    // A legacy project predates lifecycle.json; drop the one scaffolded by the fixture's own bootstrap.
+    rmSync(f.lifecyclePath);
     writeFileSync(join(projectDir, 'context.yaml'), YAML.stringify({
       _version: '1', project_name: 'legacy-system',
       description: 'Sistema heredado existente', tech_stack: ['react'],

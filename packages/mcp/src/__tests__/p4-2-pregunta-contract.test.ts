@@ -6,7 +6,7 @@ import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { validarPregunta, type Pregunta } from '@qap/engine';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 vi.mock('playwright-core', () => ({
   chromium: {
@@ -64,13 +64,13 @@ interface McpToolResult {
 
 describe('P4.2 Suite: Contrato Canónico de Pregunta y Verificación E2E (Criterio 4 y Criterio 6)', () => {
   let tempDir: string;
-  let server: ReturnType<typeof createMcpServer>;
+  let server: ReturnType<typeof createAuthorizedMcpServer>;
   let handler: (request: unknown, extra: unknown) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'qap-p4-2-test-'));
     process.env.QAP_TARGET_DIR = tempDir;
-    server = createMcpServer({ projectRoots: [tempDir] });
+    server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler
     handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
   });
@@ -146,7 +146,8 @@ describe('P4.2 Suite: Contrato Canónico de Pregunta y Verificación E2E (Criter
 
     // Resolver fuente_de_verdad
     const r1 = await callTool('qap_context_set', {
-      source_of_truth: { type: 'prd', ref: 'specs/prd.md', declared: true, source: 'user' },
+      // Sources are declared by notes or ingested doc_id, never by path.
+      source_of_truth: { type: 'prd', notes: 'PRD del equipo de pagos', declared: true, source: 'user' },
     });
     // qap_context_set devuelve directamente la siguiente pregunta
     expect(r1.parsed.siguiente_accion!.pregunta!.id).toBe('onboarding.objetivo');

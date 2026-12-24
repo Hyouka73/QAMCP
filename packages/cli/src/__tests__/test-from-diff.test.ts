@@ -110,11 +110,10 @@ describe('qap test --from-diff (S75-002)', () => {
     await handleTest('auth', { fromDiff: true });
 
     const logs: string[] = logSpy.mock.calls.map((call: unknown[]) => String(call[0]));
-    const noAffectedLog = logs.find(
-      (line: string) => line.includes('Nada que ejecutar') || line.includes('no hay módulos afectados')
-    );
-
-    expect(noAffectedLog).toBeDefined();
+    expect(logs.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { code: 'empty_selection', count: 0, message: 'Nada que ejecutar.' },
+    ]);
+    expect(mcp.connect).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(17);
   });
   it('propaga un fallo real de Git sin invocar MCP', async () => {

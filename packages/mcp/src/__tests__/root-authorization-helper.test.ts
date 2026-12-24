@@ -230,6 +230,12 @@ it('serializes competing helper processes and rejects both against a newer pendi
 
 it('rejects helper publication after deletion has started and preserves the neighboring registry entry', async () => {
   const f = fixture();
+  // A deletion interrupted by a crash leaves no gate behind, only its durable status: that alone stops the helper.
+  const status = f.db.prepare('UPDATE projects SET status = ? WHERE project_id = ?');
+  status.run('deleting', f.projectA.project_id);
+  expect(() => runHelper(sourceHelper, f.a, f.env)).toThrow(/borrado de la raíz/i);
+  expect(roots(f.registry)).toEqual([f.b]);
+  status.run('active', f.projectA.project_id);
   let finish!: () => void;
   const draining = new Promise<void>(resolvePromise => { finish = resolvePromise; });
   const controller = { abort: vi.fn() } as unknown as Parameters<QapApplicationService['registerActiveWork']>[2];
@@ -240,12 +246,13 @@ it('rejects helper publication after deletion has started and preserves the neig
   const deletion = f.service.confirmDelete(f.projectA.project_id, preview.confirmation_token, 'confirm_delete');
   try {
     await expect(other.confirmDelete(f.projectA.project_id, competingPreview.confirmation_token, 'confirm_delete')).rejects.toThrow();
-    expect(() => runHelper(sourceHelper, f.a, f.env)).toThrow(/root_authorization_deletion_in_progress|borrado de la raíz/i);
+    // A live deletion keeps the host gate until it ends, drain included, so startup reconciliation cannot purge under it.
+    expect(() => runHelper(sourceHelper, f.a, f.env)).toThrow(/project_storage_busy/);
     expect(roots(f.registry)).toEqual([f.b]);
   } finally { finish(); await deletion; }
   expect(state(f.service, f.a).cleanup_status).toBe('pending');
   expect(f.service.findActiveProjectByRoot(f.b)?.project_id).toBe(f.projectB.project_id);
-});
+}, 20000);
 
 it('serializes deletion cleanup of A with publication of neighboring B', async () => {
   const f = fixture(); writeFileSync(f.registry, JSON.stringify([f.a]));
@@ -257,28 +264,36 @@ it('serializes deletion cleanup of A with publication of neighboring B', async (
   deleting.registerActiveWork(f.projectA.project_id, 'held',
     { abort: vi.fn() } as unknown as Parameters<QapApplicationService['registerActiveWork']>[2], draining);
   const preview = deleting.previewDelete(f.projectA.project_id);
-  const deletion = deleting.confirmDelete(f.projectA.project_id, preview.confirmation_token, 'confirm_delete');
+  const confirmA = () => deleting.confirmDelete(f.projectA.project_id, preview.confirmation_token, 'confirm_delete');
+  let deletion: Promise<unknown> | undefined;
   const ready = join(f.dir, 'neighbor-ready'), resume = join(f.dir, 'neighbor-resume'), preload = join(f.dir, 'neighbor-pause.cjs');
   writeFileSync(preload, `const fs = require('node:fs'); const {syncBuiltinESMExports} = require('node:module'); const rename = fs.renameSync; fs.renameSync = function(a,b) { const result = rename.apply(this, arguments); if (String(b).endsWith('authorized-roots.json')) { fs.writeFileSync(process.env.QAP_TEST_READY, '1'); const wait = new Int32Array(new SharedArrayBuffer(4)); while (!fs.existsSync(process.env.QAP_TEST_RESUME)) Atomics.wait(wait, 0, 0, 20); } return result; }; syncBuiltinESMExports();`);
   const child = spawn(nodeExecutable, [sourceHelper, f.b], { env: { ...f.env, NODE_OPTIONS: `--require="${preload.replaceAll('\\', '/')}"`, QAP_TEST_READY: ready, QAP_TEST_RESUME: resume }, windowsHide: true, stdio: 'ignore', timeout: 15000 });
   const exited = new Promise<number | null>((resolvePromise, reject) => { child.on('error', reject); child.on('exit', resolvePromise); });
-  let releaser: ReturnType<typeof spawn> | undefined;
   try {
     const deadline = Date.now() + 10000;
     while (!existsSync(ready) && Date.now() < deadline) await delay(25);
     expect(existsSync(ready)).toBe(true);
-    releaser = spawn(nodeExecutable, ['-e', "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], '1'), 1000)", resume], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+    // B is being published: the deletion of A cannot interleave, consumes nothing and can be retried.
+    await expect(confirmA()).rejects.toMatchObject({ code: 'project_storage_busy' });
+    expect(f.service.findActiveProjectByRoot(f.a)?.project_id).toBe(f.projectA.project_id);
+    writeFileSync(resume, '1');
+    expect(await exited).toBe(0);
+    expect(roots(f.registry)).toEqual([f.a, f.b]);
+    // And the other way round: while A drains, nobody rewrites the registry its cleanup will read.
+    deletion = confirmA();
+    expect(() => runHelper(sourceHelper, f.b, f.env)).toThrow(/project_storage_busy/);
+    expect(roots(f.registry)).toEqual([f.a, f.b]);
     finish();
     await deletion;
-    expect(await exited).toBe(0);
     expect(roots(f.registry)).toEqual([f.b]);
     expect(f.service.findActiveProjectByRoot(f.b)?.project_id).toBe(f.projectB.project_id);
   } finally {
     finish();
     if (!existsSync(resume)) writeFileSync(resume, '1');
-    child.kill(); releaser?.kill();
+    child.kill();
     await exited.catch(() => undefined);
-    await deletion.catch(() => undefined);
+    await deletion?.catch(() => undefined);
   }
 }, 30000);
 

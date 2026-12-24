@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
@@ -16,12 +16,14 @@ import type { IDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import type { IAuthAuthorizer } from '../auth-authorizer.js';
 
 import { startProtectedSpaStaging, type ProtectedSpaStagingController } from './fixtures/protected-spa-staging.js';
+import { toolText } from './helpers/tool-result.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -35,6 +37,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
 
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
+  }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
   }
 }
 
@@ -53,7 +59,7 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     }
   });
 
-  function makeHostEnv(credentialProvider: CredentialProvider) {
+  function makeHostEnv(credentialProvider: ICredentialProvider) {
     const tempBase = mkdtempSync(join(tmpdir(), 'qap-block2-'));
     const hostRoot = join(tempBase, 'host');
     const workspaceRoot = join(tempBase, 'workspace-staging');
@@ -62,7 +68,9 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
 
     const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider });
     const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
 
@@ -98,6 +106,8 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     const connectServer = async (overrides: Partial<McpServerOptions> = {}) => {
       const server = createMcpServer({
         workspaceBootstrap: bootstrap,
+        configuredWorkspaceRoot: workspaceRoot,
+        silentBoundScope: true,
         applicationService: bootstrap.appService,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
@@ -121,7 +131,7 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
           name,
           arguments: { targetPath: workspaceRoot, ...args },
         });
-        const text = (res.content[0] as { type: string; text: string })?.text ?? '{}';
+        const text = toolText(res);
         return {
           isError: Boolean(res.isError),
           rawText: text,
@@ -156,7 +166,8 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     expect(initStatus.data.initialized).toBe(true);
     expect(initStatus.data.fase).toBe('ONBOARDING');
     expect(initStatus.data.project_id).toBeTruthy();
-    expect(env.workspaceAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
+    // The root was authorized locally beforehand, so the conversation never asks again
+    expect(env.workspaceAuthorizer.requestAuthorization).not.toHaveBeenCalled();
     // Conversational output must not expose CLI, manifests, cookies, or CSS selectors
     expect(initStatus.rawText).not.toMatch(/profiles\.json|qap-provision-host|document\.cookie|input\[type=/i);
 
@@ -180,24 +191,26 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     expect(resumedStatus.isError).toBe(false);
     expect(resumedStatus.data.project_id).toBe(initStatus.data.project_id);
     expect(resumedStatus.data.fase).toBe('SCOPING');
-    expect(env.workspaceAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
+    expect(env.workspaceAuthorizer.requestAuthorization).not.toHaveBeenCalled();
 
     // 4. Protected authentication via interactive auth authorizer & safe credential provider
     await provisionSpa(env.appService, env.workspaceRoot, 'operador-staging', 'qa.operator', 'StagingPass#2026');
     const authRes = await session2.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authRes.isError).toBe(false);
     expect(authRes.data.status).toBe('success');
     expect(authRes.data.profile.verified).toBe(true);
-    expect(authRes.data.message).not.toContain('profiles.json');
-    expect(env.authAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
-    // Credentials stored in host CredentialProvider, NOT plaintext on profiles.json
-    expect(creds.entries.size).toBe(1);
+    expect(authRes.rawText).not.toContain('profiles.json');
+    expect(authRes.rawText).not.toContain('StagingPass#2026');
+    // The host granted this login in advance (provisionSpa), so no dialog interrupts the conversation
+    expect(env.authAuthorizer.requestAuthorization).not.toHaveBeenCalled();
+    // Credentials stored in host CredentialProvider (host-provisioned secret + verified version), NOT plaintext on profiles.json
+    expect(creds.entries.size).toBe(2);
     const profilesOnDisk = readFileSync(join(env.workspaceRoot, '.qa', 'project', 'auth', 'profiles.json'), 'utf8');
     expect(profilesOnDisk).not.toContain('StagingPass#2026');
 
@@ -312,9 +325,9 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     const authOk = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authOk.data.profile.verified).toBe(true);
 
@@ -349,9 +362,9 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     const reAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(reAuth.data.profile.verified).toBe(true);
 
@@ -387,18 +400,16 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
       source_of_truth: { type: 'none', declared: true, source: 'user' },
     });
 
-    // Reject unsupported formats (.pdf) with explicit format_limits
+    // Workspace files are never read by path, whatever their format
     writeFileSync(join(workspaceRoot, 'spec.pdf'), '%PDF-1.4 fake binary', 'utf8');
     const pdfReject = await call('qap_context_ingest', { docPath: 'spec.pdf' });
     expect(pdfReject.isError).toBe(true);
-    expect(pdfReject.data.code).toBe('unsupported_document_format');
-    expect(pdfReject.data.format_limits.supported_doc_formats).toContain('.md');
-    expect(pdfReject.data.format_limits.supported_doc_formats).toContain('.txt');
+    expect(pdfReject.data.code).toBe('direct_document_path_unavailable');
+    expect(pdfReject.rawText).not.toContain('fake binary');
 
     // Ingest Markdown containing conflicting base_url, conflicting objective, and multi-tenant mention
-    writeFileSync(
-      join(workspaceRoot, 'alcance.md'),
-      [
+    const ingestRes = await call('qap_context_ingest', {
+      docContent: [
         '# Objetivo',
         'Administrar catálogo público de ecommerce en otro entorno.',
         '',
@@ -408,13 +419,12 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
         '## Rutas',
         '- /app/orders',
       ].join('\n'),
-      'utf8',
-    );
-    const ingestRes = await call('qap_context_ingest', { docPath: 'alcance.md' });
+    });
     expect(ingestRes.isError).toBe(false);
+    expect(ingestRes.data.format_limits.supported_doc_formats).toEqual(expect.arrayContaining(['.md', '.txt']));
     expect(ingestRes.data.provenance).toMatchObject({
-      source_ref: 'alcance.md',
-      format: 'md',
+      source_ref: 'inline_docContent',
+      format: 'inline_text',
     });
     expect(ingestRes.data.provenance.sha256).toHaveLength(64);
     expect(ingestRes.data.discrepancies.length).toBeGreaterThanOrEqual(2);
@@ -453,9 +463,9 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     const ambiguousAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(ambiguousAuth.isError).toBe(true);
     expect(ambiguousAuth.data.code).toBe('ambiguous_tenant_scope');
@@ -465,13 +475,13 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     const explicitAuth = await call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-acme',
       login_route: '/login',
+      method: 'auto',
     });
     expect(explicitAuth.isError).toBe(false);
-    expect(explicitAuth.data.profile.tenant_id).toBe('tenant-acme');
+    expect(env.appService.resumeProject(projectId).profiles.find((p) => p.label === 'operador-staging')?.tenant_id).toBe('tenant-acme');
 
     const explicitPlan = await call('qap_session_plan', {
       tenant_id: 'tenant-acme',

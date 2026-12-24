@@ -20,6 +20,7 @@ import { getPhaseGuidance } from '../guidance.js';
 import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
 
 // In-memory keychain mock para pruebas sin dependencias externas
 const inMemoryKeychain = new Map<string, string>();
@@ -35,7 +36,7 @@ vi.mock('keytar', () => ({
   },
 }));
 
-type CallToolHandler = (request: unknown, extra: unknown) => Promise<{ content: Array<{ text: string }> }>;
+type CallToolHandler = (request: unknown, extra: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 
 describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, C10)', { timeout: 45000 }, () => {
   let fixtureServer: AuthFixtureServerInstance;
@@ -76,6 +77,8 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
 
     appService = new QapApplicationService({ hostRootDir: hostDir });
     bootstrap = new WorkspaceBootstrap(hostDir, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostDir, 'authorized-roots.json'), tempDir);
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
       requestAuthorization: vi.fn(async ({ canonicalPath }) => ({
         decision: 'approved' as const,
@@ -97,7 +100,7 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
       workspaceBootstrap: bootstrap,
       applicationService: bootstrap.appService,
       workspaceAuthorizer,
-      hostRegistryPath: join(hostDir, 'authorized-workspaces.json'),
+      hostRegistryPath: join(hostDir, 'authorized-roots.json'),
       discoveryAuthorizer,
       hostDiscoveryRegistryPath: join(hostDir, 'authorized-discoveries.json'),
       interactiveAccessAuthorizer: {
@@ -165,7 +168,7 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
       objective: 'Plataforma empresarial agnóstica para verificación de integridad',
       critical_flows: [{ name: 'flujo_principal', description: 'Flujo principal del sistema' }],
       roles,
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
     });
     expect(updated.res.isError).not.toBe(true);
     expect(updated.parsed.status).toBe('success');
@@ -425,10 +428,8 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
 | operador | Parcial |
 ---
 `;
-      const docPath = join(tempDir, 'prd_test.md');
-      writeFileSync(docPath, contaminatedDoc, 'utf-8');
 
-      const rIngest = await callTool('qap_context_ingest', { docPath });
+      const rIngest = await callTool('qap_context_ingest', { docContent: contaminatedDoc });
       expect(rIngest.parsed.status).toBe('success');
 
       // Comprobar que en roles_descartados aparecen las entradas de tabla
@@ -459,7 +460,7 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
           { name: '---', description: 'Separador horizontal' },
           { name: 'operador', description: 'Otro rol legítimo' },
         ],
-        source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+        source_of_truth: { type: 'prd' as const, declared: true, ref: 'prd-inline' },
       };
       writeFileSync(ctxFile, YAML.stringify(contaminatedCtx), 'utf-8');
 
@@ -483,6 +484,10 @@ describe('P4.5-A.2 Suite de Integridad y Verificación (C1, C2, C3, C4, C6, C9, 
 
       // Lector 3: Lector del reporte de brechas (roles_totales)
       const gapSummary = computeSessionGapSummary({
+        sessionId: 'c9-b',
+        startedAt: new Date().toISOString(),
+        closedAt: new Date().toISOString(),
+        modules: {},
         plan: [],
         moduleRules: {},
         projectContext: contaminatedCtx,

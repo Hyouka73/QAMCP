@@ -1,5 +1,5 @@
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, linkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -9,13 +9,17 @@ import { FileSystemStorage, SemanticHasher } from '@qap/knowledge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 
+import { ApplicationServiceError } from '../application/application-service.js';
 import { McpToolError } from '../dispatcher.js';
 import { PlanHandler } from '../handlers/plan.handler.js';
 import { projectRoot } from '../handlers/state-services.js';
-import { createMcpServer, type McpServerOptions } from '../server.js';
+import { ProjectOperationError } from '../project-reset.js';
+import { createAuthorizedMcpServer, testHost } from './fixtures/authorized-host.js';
+import type { McpServerOptions } from '../server.js';
+import { toolText } from './helpers/tool-result.js';
 
 const directories: string[] = [];
-const connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }> = [];
+const connections: Array<{ client: Client; server: ReturnType<typeof createAuthorizedMcpServer> }> = [];
 
 function directory(): string {
   const path = mkdtempSync(join(tmpdir(), 'qap-plan-test-'));
@@ -100,7 +104,7 @@ function seedTestCase(
 }
 
 async function connect(options: McpServerOptions = {}): Promise<Client> {
-  const server = createMcpServer(options);
+  const server = createAuthorizedMcpServer(options);
   const client = new Client({ name: 'plan-test-client', version: '1.0' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   connections.push({ client, server });
@@ -152,7 +156,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(false);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('success');
     expect(data.module).toBe('checkout');
     expect(data.environment).toBe('staging');
@@ -185,7 +189,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(true);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('error');
     expect(data.code).toBe('missing_dependencies');
     expect(data.missing_dependencies).toEqual([
@@ -216,7 +220,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(true);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('error');
     expect(data.code).toBe('duplicate_case_ids');
     expect(data.duplicate_ids).toContain('TC-001');
@@ -238,7 +242,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(true);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('error');
     expect(data.code).toBe('cyclic_dependency');
     expect(data.has_cycles).toBe(true);
@@ -260,7 +264,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(false);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('empty');
     expect(data.code).toBe('no_test_cases');
     expect(data.cases).toEqual([]);
@@ -281,7 +285,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(false);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('empty');
     expect(data.code).toBe('no_executable_test_cases');
     expect(data.cases).toEqual([]);
@@ -359,7 +363,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(true);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('blocked');
     expect(data.code).toBe('module_not_found');
     expect(data.desbloquear_con).toBe('qap_status');
@@ -381,13 +385,13 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     );
 
     expect(res.isError).toBe(false);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.preserved_cases).toContain('TC-MANUAL');
     expect(data.preserved_cases).not.toContain('TC-AUTO');
   });
 
   // Criterion 8: Real MCP integration via ToolDispatcher and InMemoryTransport
-  it('integrates completely with createMcpServer, exposes exactly 21 tools and dispatches qap_plan cleanly', async () => {
+  it('integrates completely with createMcpServer, exposes exactly 19 tools and dispatches qap_plan cleanly', async () => {
     const root = initProject();
     seedModule(root, 'orders');
     seedTestCase(root, 'orders', 'TC-001', { depends_on: [] });
@@ -395,11 +399,11 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
 
     const client = await connect({ projectRoots: [root] });
 
-    // 1. Verify exact 21 unique tools exposed
+    // 1. Verify exact 19 unique tools exposed
     const toolsResult = await client.listTools();
-    expect(toolsResult.tools.length).toBe(21);
+    expect(toolsResult.tools.length).toBe(19);
     const toolNames = toolsResult.tools.map(t => t.name);
-    expect(new Set(toolNames).size).toBe(21);
+    expect(new Set(toolNames).size).toBe(19);
     expect(toolNames).toContain('qap_plan');
     expect(toolNames).toContain('qap_test');
     expect(toolNames).toContain('qap_status');
@@ -422,7 +426,8 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     // 3. Verify qap_test is dispatched to real TestHandler (migrated from legacy stub)
     const testToolRes = await callTool(client, 'qap_test', { module: 'orders', targetPath: root });
     expect(testToolRes.data.status).toBe('blocked');
-    expect(['navigation_not_authorized', 'plan_missing']).toContain(testToolRes.data.code);
+    // With a host application service the real handler first demands a registered project (test.handler.ts).
+    expect(testToolRes.data.code).toBe('execution_project_required');
   });
 
   // Criterion 9: Absence of synthetic plans
@@ -464,7 +469,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
       { module: 'billing', targetPath: root },
       { requestId: 'r1', signal: new AbortController().signal }
     );
-    const data1 = JSON.parse(res1.content[0].text as string);
+    const data1 = JSON.parse(toolText(res1));
 
     // Initial plan on disk
     const planPath = join(root, '.qa', 'modules', 'billing', 'tests', 'plan.json');
@@ -496,7 +501,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
       { module: 'billing', targetPath: root },
       { requestId: 'r2', signal: new AbortController().signal }
     );
-    const data2 = JSON.parse(res2.content[0].text as string);
+    const data2 = JSON.parse(toolText(res2));
     const planAfter = JSON.parse(readFileSync(planPath, 'utf8'));
 
     expect(planAfter.cases_fingerprint).toBeDefined();
@@ -559,7 +564,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
     // FAIL BEFORE: res.isError was false, status was 'success', persisted was false (simulating success)
     // PASS AFTER: res.isError is true, status is 'error', code is 'persistence_failed', persisted is false
     expect(res.isError).toBe(true);
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('error');
     expect(data.code).toBe('persistence_failed');
     expect(data.persisted).toBe(false);
@@ -631,7 +636,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
       { requestId: 'test-manual-preserve', signal: new AbortController().signal }
     );
 
-    const data = JSON.parse(res.content[0].text as string);
+    const data = JSON.parse(toolText(res));
     expect(data.status).toBe('success');
     expect(data.preserved_cases).toContain('TC-MANUAL');
     expect(data.ordered_nodes).toContain('TC-MANUAL');
@@ -1001,5 +1006,148 @@ describe('R1 Deterministic Regressions — Plan Integrity & DAG Validation (VNEX
     expect(check.verified_cases).toBeDefined();
     expect(check.verified_cases?.length).toBe(2);
     expect(check.verified_cases?.map(c => c.id)).toEqual(['TC-001', 'TC-002']);
+  });
+});
+
+describe('qap_plan termina siempre con un resultado o un bloqueo con código', () => {
+  type Payload = Record<string, unknown> & { code?: string; status: string };
+  type Dependencies = ConstructorParameters<typeof PlanHandler>[0];
+  const plan = async (root: string, dependencies: Partial<Dependencies> = {}): Promise<{ isError: boolean; data: Payload }> => {
+    const response = await new PlanHandler({ projectRoots: [root], ...dependencies }).execute({ targetPath: root, module: 'checkout' }, { requestId: 1, signal: new AbortController().signal });
+    const [item] = response.content;
+    return { isError: response.isError ?? false, data: JSON.parse(item.type === 'text' ? item.text : '') as Payload };
+  };
+  const project = (): string => { const root = initProject(); seedModule(root, 'checkout'); return root; };
+  const write = (root: string, name: string, content: string): void => {
+    const tests = join(root, '.qa', 'modules', 'checkout', 'tests');
+    mkdirSync(tests, { recursive: true });
+    writeFileSync(join(tests, name), content);
+  };
+  const testCase = (fields: Record<string, unknown>): string => JSON.stringify({ id: 'TC-1', name: 'x', steps: [{ type: 'navigate', url: '/' }], ...fields });
+
+  /** Un módulo con esos casos sin escribir miles de archivos: se simulan el listado y la lectura. */
+  const virtual = (cases: ReadonlyArray<{ id: string; depends_on?: string[] }>): void => {
+    const real = FileSystemStorage.prototype.read;
+    const byPath = new Map(cases.map(({ id, depends_on }) => [`${id}.yaml`, testCase({ id, depends_on })]));
+    vi.spyOn(FileSystemStorage.prototype, 'listTestCases').mockResolvedValue(cases.map(({ id }) => id));
+    vi.spyOn(FileSystemStorage.prototype, 'read').mockImplementation(function (this: FileSystemStorage, path: string) {
+      const content = byPath.get(path.split(/[\\/]/).at(-1) ?? '');
+      return content === undefined ? real.call(this, path) : Promise.resolve(content);
+    });
+  };
+  const chain = (length: number) => Array.from({ length }, (_, index) => ({ id: `k${index}`, depends_on: index < length - 1 ? [`k${index + 1}`] : [] }));
+  afterEach(() => vi.restoreAllMocks());
+
+  const HOSTILE: readonly unknown[] = [null, 5, true, 'texto', '', [], {}, [null], { a: 1 }, { toString: 5 }, { toString: null, valueOf: null }, { valueOf: 5 },
+    { toJSON: 5 }, { length: -1 }, [[{ toString: null }]], [[[['a']]]], { constructor: { prototype: 5 } }, { then: 5 }];
+  it.each(['tags', 'depends_on'])('mutación de cada elemento de %s', async (field) => {
+    const root = project();
+    const allowed = field === 'tags' ? ['string', 'number', 'boolean'] : ['string'];
+    for (const value of HOSTILE) {
+      for (const list of [[value], ['a', value], [value, value], [value, { a: 1 }]]) {
+        write(root, 'TC-1.yaml', testCase({ [field]: list }));
+        const { data } = await plan(root);
+        const valid = list.every(item => allowed.includes(typeof item));
+        const expected = !valid ? 'corrupt_test_case' : field === 'depends_on' && list.some(item => item !== '') ? 'missing_dependencies' : undefined;
+        expect([list, data.code]).toEqual([list, expected]);
+      }
+    }
+  }, 60_000);
+
+  it.each(HOSTILE.filter(value => value !== null && typeof value !== 'string'))('id de otro tipo (%#)', async (id) => {
+    const root = project();
+    write(root, 'TC-1.yaml', testCase({ id }));
+    expect((await plan(root)).data).toMatchObject({ status: 'error', code: 'corrupt_test_case' });
+  });
+
+  it('una cadena de dependencias se ordena hasta el límite y termina con código por encima', async () => {
+    const root = project();
+    virtual(chain(3_000));
+    const { data } = await plan(root);
+    expect(data).toMatchObject({ status: 'success', total_cases: 3_000 });
+    expect((data.order as string[]).slice(0, 2)).toEqual(['k2999', 'k2998']);
+    vi.restoreAllMocks();
+    virtual(chain(3_001));
+    expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
+  }, 60_000);
+
+  it('más de 5000 casos terminan con código sin leer ninguno', async () => {
+    const root = project();
+    virtual(chain(5_001));
+    const read = vi.spyOn(FileSystemStorage.prototype, 'read');
+    expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('un grafo con una cantidad cuadrática de ciclos nombra uno', async () => {
+    const root = project();
+    const ids = Array.from({ length: 600 }, (_, index) => `k${index}`);
+    virtual(ids.map(id => ({ id, depends_on: ids })));
+    const { data } = await plan(root);
+    expect(data).toMatchObject({ status: 'error', code: 'cyclic_dependency', has_cycles: true });
+    const [cycle, ...others] = data.cycles as string[][];
+    expect([others.length, cycle[0] === cycle.at(-1), cycle.length > 1]).toEqual([0, true, true]);
+  }, 30_000);
+
+  it.each(['a: ' + '}'.repeat(262_141), `z: "${'\\x'.repeat(131_069)}"`])('un caso o un contexto de 256 KB costoso de analizar termina (%#)', async (content) => {
+    const root = project();
+    writeFileSync(join(root, '.qa', 'modules', 'checkout', 'context.yaml'), content);
+    write(root, 'TC-1.yaml', testCase({}));
+    expect((await plan(root)).data).toMatchObject({ status: 'success' });
+    write(root, 'TC-2.yaml', content);
+    expect((await plan(root)).data).toMatchObject({ status: 'error', code: 'corrupt_test_case', case_id: 'TC-2' });
+  }, 60_000);
+
+  it.each([
+    ['tests/TC-2.yaml', 256 * 1024, '256 KB'], ['context.yaml', 256 * 1024, '256 KB'], ['selectors.json', 8 * 1024 * 1024, '8 MB'],
+  ])('%s se comprueba antes de leerlo', async (name, limit, text) => {
+    const root = project();
+    write(root, 'TC-1.yaml', testCase({}));
+    const path = join(root, '.qa', 'modules', 'checkout', name);
+    const content = name.startsWith('tests') ? testCase({ id: 'TC-2' }) : '{}';
+    writeFileSync(path, content.padEnd(limit));
+    expect((await plan(root)).data).toMatchObject({ status: 'success' });
+    writeFileSync(path, content.padEnd(limit + 1));
+    const read = vi.spyOn(FileSystemStorage.prototype, 'read');
+    expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'project_file_too_large',
+      message: `.qa/modules/checkout/${name} supera el tamaño máximo admitido (${text}).` } });
+    expect(read.mock.calls.map(([file]) => file).filter(file => file.endsWith(name))).toEqual([]);
+  });
+
+  it('los casos de un módulo suman 32 MB como mucho', async () => {
+    const root = project();
+    for (let index = 0; index < 129; index += 1) write(root, `TC-${index}.yaml`, testCase({ id: `TC-${index}` }).padEnd(256 * 1024));
+    expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
+    rmSync(join(root, '.qa', 'modules', 'checkout', 'tests', 'TC-0.yaml'));
+    expect((await plan(root)).data).toMatchObject({ status: 'success', total_cases: 128 });
+  }, 60_000);
+
+  describe('envoltura de último nivel', () => {
+    const failing = (error: unknown): Partial<Dependencies> => {
+      const { service } = testHost();
+      vi.spyOn(service, 'findActiveProjectByRoot').mockImplementation(() => { throw error; });
+      return { applicationService: service };
+    };
+    it.each([
+      [new RangeError('Maximum call stack size exceeded'), 'error inesperado (RangeError)'], [new TypeError("Cannot create property 'x' on string 'SECRETO'"), 'error inesperado (TypeError)'],
+      [new Error('SECRETO'), 'error inesperado (Error)'],
+      [Object.assign(new Error('EPERM: denied, scandir'), { code: 'EPERM', syscall: 'scandir' }), 'EPERM'],
+    ])('%s se convierte en un bloqueo con código y sin valores', async (error, razon) => {
+      const { isError, data } = await plan(project(), failing(error));
+      expect({ isError, data }).toMatchObject({ isError: true, data: { status: 'blocked', code: 'project_state_unreadable', razon } });
+      // Solo un error del sistema se explica por los permisos.
+      expect(JSON.stringify(data.desbloquear_con).includes('permiso')).toBe(razon === 'EPERM');
+      const log = readFileSync(join(process.env.QAP_MCP_HOST_DATA_DIR ?? join(homedir(), '.qap'), 'diagnostics', 'technical_errors.log'), 'utf8').trim().split('\n').at(-1) ?? '';
+      expect(JSON.parse(log)).toMatchObject({ event: 'project_state_unreadable', tool: 'qap_plan', error: { name: error.name } });
+      expect(log + JSON.stringify(data)).not.toContain('SECRETO');
+    });
+    it('no reetiqueta los bloqueos del host', async () => {
+      const root = project();
+      for (const error of [new ProjectOperationError('project_storage_busy'), new ApplicationServiceError('capability_access_revoked', 'x')]) {
+        expect(await plan(root, failing(error))).toMatchObject({ isError: true, data: { status: 'blocked', code: error.code } });
+      }
+      const own = new McpToolError('invalid_arguments');
+      await expect(plan(root, failing(own))).rejects.toBe(own);
+    });
   });
 });

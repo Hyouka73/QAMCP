@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { expect, it } from 'vitest';
+import { toolText } from './helpers/tool-result.js';
 
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
 function authorize(workspace: string, host: string) {
@@ -39,7 +40,7 @@ it.runIf(process.platform === 'win32')('persists the scoped login across Stdio r
       request.on('data', chunk => chunks.push(chunk as Buffer));
       request.on('end', () => {
         const fields = new URLSearchParams(Buffer.concat(chunks).toString());
-        if (fields.get('user') !== username || fields.get('password') !== password) return response.writeHead(403).end();
+        if (fields.get('user') !== username || fields.get('password') !== password) { response.writeHead(403).end(); return; }
         validCookie = 'session=authenticated-' + posts;
         response.writeHead(302, { location: '/workspace/home', 'set-cookie': validCookie + '; Path=/; HttpOnly' }).end();
       });
@@ -63,7 +64,7 @@ it.runIf(process.platform === 'win32')('persists the scoped login across Stdio r
   }
   async function call(name: string, args = {}) {
     const response = await client!.callTool({ name, arguments: { targetPath: workspace, ...args } });
-    return JSON.parse((response.content[0] as { text: string }).text) as Record<string, unknown>;
+    return JSON.parse(toolText(response)) as Record<string, unknown>;
   }
   try {
     await connect();
@@ -250,7 +251,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
       req.on('end', () => {
         const fields = new URLSearchParams(body);
         const role = fields.get('user');
-        if (fields.get('password') !== fixturePassword || (role !== 'operator' && role !== 'reader')) return send(403, '');
+        if (fields.get('password') !== fixturePassword || (role !== 'operator' && role !== 'reader')) { send(403, ''); return; }
         const cookie = 'fixture=' + randomBytes(20).toString('hex');
         session.set(cookie, role);
         res.writeHead(303, { location: '/portal', 'set-cookie': cookie + '; Path=/; HttpOnly' }).end();
@@ -266,7 +267,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     if (!role) return res.writeHead(302, { location: '/login' }).end();
     if (path === redirectToLoginOn) return res.writeHead(302, { location: '/login' }).end();
     if (path === '/missing') return send(404, '');
-    if (path === '/restricted' || (path === '/billing' && role === 'reader')) return send(403, '');
+    if (path === '/restricted' || (path === '/billing' && role === 'reader')) { send(403, ''); return; }
     if (path === '/portal') {
       const link = (route: string) => '<a href="' + route + '">Open</a>';
       const menu = ['/', '/billing', '/missing', '/restricted', ...(role === 'operator' ? ['/feature', '/login'] : []), ...departments];
@@ -291,7 +292,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
   }
   async function call(name: string, args: Record<string, unknown> = {}) {
     const response = await client!.callTool({ name, arguments: { targetPath: workspace, ...args } });
-    return JSON.parse((response.content[0] as { text: string }).text);
+    return JSON.parse(toolText(response));
   }
   try {
     await connect();

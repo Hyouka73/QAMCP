@@ -87,7 +87,7 @@ import {
 } from '@qap/reporter';
 
 import { getPhaseGuidance, buildInterviewNextAction, requiredLoginGuidance, type SiguienteAccion } from './guidance.js';
-import type { WorkspaceBootstrap } from './workspace-bootstrap.js';
+import { isUntouchedScaffold, type WorkspaceBootstrap } from './workspace-bootstrap.js';
 import {
   validateCandidateWorkspace,
   syncAuthorizedRootsFromDisk,
@@ -120,6 +120,8 @@ import { renderCanonicalSessionReport } from './handlers/canonical-session-repor
 import { handleScopedRuleResolution } from './handlers/rule-resolution-handler.js';
 import { binding as knowledgeBinding, projectRoot as authorizedProjectRoot, readContext, result as canonicalResult } from './handlers/state-services.js';
 import { hasLegacyViewContext, legacyInterviewBlocked } from './handlers/legacy-discovery-contract.js';
+import { inventoryPlan, runCampaign, type ReviewedRead } from './handlers/campaign.js';
+import { indexReadme } from './handlers/onboarding.js';
 import { Continuity } from './handlers/continuity.js';
 import { ProjectHandler } from './handlers/project.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
@@ -127,6 +129,7 @@ import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
+import { purgeRootAuthorizations } from './application/root-authorization-cleanup.js';
 import { PlanHandler } from './handlers/plan.handler.js';
 import { TestHandler, type SyntheticFixture, type TestNavigationAuthorization } from './handlers/test.handler.js';
 import { ReportHandler } from './handlers/report.handler.js';
@@ -309,6 +312,7 @@ export interface McpServerOptions extends StateDependencies {
   readonly clientWorkspaceRoots?: boolean;
   readonly discoveryAuthorizations?: readonly DiscoveryAuthorization[];
   readonly syntheticFixture?: SyntheticFixture;
+  readonly syntheticReads?: ReviewedRead[];
   readonly continuityPolicy?: string;
   readonly fixtureVideo?: boolean;
   readonly testAuthorizations?: readonly TestNavigationAuthorization[];
@@ -684,6 +688,22 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       );
     });
   };
+  /** Memory first: a live grant map would otherwise rewrite the registry entries purged from disk. */
+  const forgetRootAuthorizations = (root: string): void => {
+    for (const access of [interactiveAccess, unauthenticatedInteractiveAccess, provisionAccess]) access?.forgetProject(root);
+    discoveryHandler.forgetProject(root);
+    const targetKey = normalizePathKey(root);
+    for (let i = authorizedTestAuths.length - 1; i >= 0; i -= 1) {
+      const owner = authorizedTestAuths[i].projectRoot;
+      if (owner && normalizePathKey(owner) === targetKey) authorizedTestAuths.splice(i, 1);
+    }
+    purgeRootAuthorizations(root, {
+      roots: registryPath,
+      records: [options.hostDiscoveryRegistryPath, options.hostAuthRegistryPath, options.hostTestRegistryPath],
+      sessionGrants: options.authorizationPersistencePath,
+      sessionKey: options.sessionPersistenceKey,
+    });
+  };
   const cleanupDeletedRoot = (root: string) => applicationService!.withProjectOperation(() => {
     if (!applicationService!.getTombstoneByRoot(root)) return;
     const targetKey = normalizePathKey(root);
@@ -700,15 +720,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     }
     for (const k of [...interviews.keys()]) if (normalizePathKey(k) === targetKey) interviews.delete(k);
     for (const k of [...closures.keys()]) if (normalizePathKey(k) === targetKey) closures.delete(k);
-    if (options.hostRegistryPath && existsSync(options.hostRegistryPath)) {
-      const roots: unknown = JSON.parse(readFileSync(options.hostRegistryPath, 'utf8'));
-      if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string')) throw new Error('Invalid root registry');
-      const retained = roots.filter(root => normalizePathKey(root) !== targetKey);
-      if (retained.length !== roots.length) atomicWritePrivateFile(options.hostRegistryPath, JSON.stringify(retained, null, 2));
-    }
+    forgetRootAuthorizations(root);
+    // Only now is this generation clean. It grants nothing: it lets the operator recover or authorize the root again.
+    const deletion = applicationService!.getRootDeletionState(root);
+    if (deletion?.version === 1) applicationService!.completeRootDeletionCleanup(root, deletion.generation);
   });
   dispatcher.register(new PlanHandler(dependencies));
-  dispatcher.register(new TestHandler(dependencies, {
+  const testOptions = {
     requireCanonicalExecution: true,
     restrictPublicExecution: true,
     syntheticFixture: options.syntheticFixture,
@@ -716,7 +734,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     testAuthorizations: authorizedTestAuths,
     testAuthorizer: options.testAuthorizer,
     hostTestRegistryPath: options.hostTestRegistryPath,
-  }));
+  };
+  dispatcher.register(new TestHandler(dependencies, testOptions));
   dispatcher.register(new ReportHandler(dependencies, true));
   for (const handler of options.handlers ?? []) dispatcher.register(handler);
   dispatcher.seal();
@@ -732,7 +751,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         prompts: {},
       },
       instructions: `DIRECTIVAS DE INTERACCIÓN OBLIGATORIAS (QAP v3.0):
-0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Usa qap_auth_add con un perfil autorizado o el inicio de sesión en el navegador. Los secretos se introducen en el host. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Pide alcance de pruebas cuando termine el inventario inicial y exista una solicitud de QA que lo requiera.
+0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Usa qap_auth_add con un perfil autorizado o el inicio de sesión en el navegador. Los secretos se introducen en el host. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Para «Quiero probar este sistema», cubre todos los módulos autorizados salvo restricción expresa. Investiga acceso en el inventario y documentos. Continúa con los casos independientes, sin confirmar hechos ordinarios ni repetir consultas sin cambios.
 1. RUTA OBJETIVO OBLIGATORIA (targetPath): En TODAS las llamadas a herramientas MCP, envía SIEMPRE la ruta absoluta del workspace activo o seleccionado por el usuario en el parámetro 'targetPath'. Nunca lo omitas ni inspecciones rutas globales (~/.qap) para elegir un proyecto.
 2. PROHIBIDO mostrar tablas markdown de estado, resúmenes de archivos o listas de próximos pasos (1, 2, 3...).
 3. Cuando siguiente_accion trae pregunta, presentala con la herramienta ask_question: UNA sola pregunta por llamada, usando texto, formato y opciones tal cual (no inventes, reordenes ni agregues opciones). Deja siempre disponible la respuesta libre. Si formato es abierta, haz esa unica pregunta en texto y espera. Nunca agrupes varias preguntas en un mensaje ni preguntes algo que siguiente_accion no pidio. Si ask_question no existe en tu cliente, haz la misma pregunta en texto con las opciones numeradas, una a la vez.
@@ -740,7 +759,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 5. Una sola pregunta al usuario por turno; los pasos de tipo trabajo no requieren preguntar: ejecútalos y sigue la nueva siguiente_accion. Antes de preguntar algo que pueda estar en el workspace, léelo (documentos, README, package.json).
 6. qap_rules_set legacy requiere datos confirmados por el usuario. Su ruta canonical_interview admite propuestas pendientes; solo un gateway independiente del host puede autorizar la confirmación canónica. source, status y from_option no acreditan autorización humana.
 7. Si una tool responde con status "blocked", sigue obligatoriamente 'desbloquear_con' y no intentes rodear el bloqueo.
-8. Para hipótesis DOM (source "dom", status "inferred"): CONFIRMA cada una con el usuario antes de marcarla como "confirmed". Presenta las hipótesis al usuario y pregunta cuáles son correctas.
+8. Para hipótesis DOM (source "dom", status "inferred"): CONFIRMA cada una con el usuario antes de marcarla como "confirmed". Conserva las hipótesis como inferencias mientras trabajas en casos evaluables.
 9. Presenta al usuario el resumen de cierre del módulo y llama qap_module_close solo con su confirmación explícita (user_confirmed: true).
 10. Declara un waiver únicamente cuando el usuario haya dicho que la categoría no aplica, citando su razón (mínimo 15 caracteres).
 11. Al cerrar la sesión, presenta al usuario el resumen del reporte de brechas generado.
@@ -901,7 +920,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     const { name, arguments: { conversation_id, ...argsWithoutConversation } = {} } = request.params;
     const rawArgs = request.params.arguments === undefined ? undefined : argsWithoutConversation;
     const sourceRef = rawArgs?.source_of_truth;
-    if (name === 'qap_context_set' && ((typeof sourceRef === 'string' && sourceRef.trim()) || (sourceRef && typeof sourceRef === 'object' && 'ref' in sourceRef && sourceRef.ref))) {
+    if (name === 'qap_context_set' && ((typeof sourceRef === 'string' && sourceRef.trim()) || (sourceRef && typeof sourceRef === 'object' && 'ref' in sourceRef && sourceRef.ref && !/^doc-[a-f0-9]{8}$/.test(String(sourceRef.ref))))) {
       return canonicalResult({ status: 'error', code: 'direct_document_path_unavailable', error: 'La lectura directa de documentos por ruta no está disponible en este corte. Proporciona el contenido mediante docContent.' }, true);
     }
     if (name === 'qap_context_ingest' && (rawArgs?.docPath || rawArgs?.path)) {
@@ -989,6 +1008,28 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       });
       if (!resolution.ok) {
         if (resolution.evictedRoot) evictWorkspaceState(resolution.evictedRoot);
+        // The interrupted deletion already dropped its own context, so nothing can select that root again.
+        // Resuming only removes permissions; it needs the exact project and stays inside the announced roots.
+        if (multiProjectRuntime && applicationService && name === 'qap_project' && rawArgs?.action === 'delete_confirm' &&
+            rawArgs.decision === 'confirm_delete' && typeof rawArgs.project_id === 'string') {
+          const projectId = rawArgs.project_id;
+          const failed = canonicalResult({ status: 'blocked', code: 'project_delete_registry_cleanup_failed' }, true);
+          try {
+            const root = applicationService.getDeletedProjectRoot(projectId);
+            const key = root && normalizePathKey(root);
+            const deletion = root ? applicationService.getRootDeletionState(root) : null;
+            if (root && key && deletion?.version === 1 && deletion.project_id === projectId && deletion.cleanup_status === 'pending' &&
+                (rawArgs.targetPath === undefined || (typeof rawArgs.targetPath === 'string' && normalizePathKey(rawArgs.targetPath) === key)) &&
+                (!resolution.hostRoots.advertised || resolution.hostRoots.validRoots.has(key))) {
+              const pending = pendingDeleteCleanup.get(projectId);
+              if (pending && rawArgs.confirmation_token !== pending.token) return failed;
+              cleanupDeletedRoot(root);
+              pendingDeleteCleanup.delete(projectId);
+              return canonicalResult(pending ? pending.receipt
+                : { status: 'deleted', project_id: projectId, cleanup_resumed: true }, false);
+            }
+          } catch { return failed; }
+        }
         return formatBlockedWorkspaceResolution(resolution);
       }
       resolvedWorkspace = resolution.canonicalRoot;
@@ -1042,7 +1083,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       }
     }
     if (name === 'qap_start' && (
-      Object.keys(rawArgs ?? {}).some(key => !['targetPath', 'base_url', 'refresh_discovery'].includes(key)) ||
+      Object.keys(rawArgs ?? {}).some(key => !['targetPath', 'base_url', 'refresh_discovery', 'modules'].includes(key)) ||
+      (rawArgs?.modules !== undefined && (!Array.isArray(rawArgs.modules) || !rawArgs.modules.length || rawArgs.modules.length > 32 ||
+        rawArgs.modules.some((m: unknown) => typeof m !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(m)))) ||
       (rawArgs?.refresh_discovery !== undefined && typeof rawArgs.refresh_discovery !== 'boolean') ||
       (rawArgs?.targetPath !== undefined && typeof rawArgs.targetPath !== 'string') ||
       !new ContextHandler(dependencies).validateArguments(
@@ -1073,11 +1116,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         authorizedProjectRoot({ targetPath }, { projectRoots: roots }, true);
         if (hostManagedMode && !applicationService?.getRootAuthorizationReference(resolvedWorkspace!, dependencies.isRegisteredProjectRoot!)) throw new Error('Workspace authorization required');
       }
-      catch {
+      catch (error) {
+        // Contention is retryable; it must not ask the operator to authorize the root again.
+        if (error instanceof ProjectOperationError) return canonicalResult({ status: 'blocked', code: error.code, retryable: error.retryable }, true);
         // A pending reset may already have removed its own root authorization.
         try {
           const root = validateCandidateWorkspace(targetPath, options.workspaceBootstrap!.directory);
-          if (readProjectResetState(options.workspaceBootstrap!.directory, root)?.state !== 'pending') throw new Error();
+          if (readProjectResetState(options.workspaceBootstrap!.directory, root)?.state !== 'pending') throw new Error('', { cause: error });
         } catch { return canonicalResult({ status: 'blocked', code: 'workspace_authorization_required' }, true); }
       }
       const outcome = phase === 'preview' ? reset.preview(targetPath) : await reset.confirm(targetPath, String(reset_id), context.signal);
@@ -1088,21 +1133,37 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         }
       }
       if (phase === 'confirm' && outcome.status === 'success' && applicationService) {
-        const activeProject = applicationService.findActiveProjectByRoot(targetPath);
-        if (activeProject) {
-          const delPreview = applicationService.previewDelete(activeProject.project_id);
-          let deletionGeneration: string | undefined;
-          const deletion = await applicationService.confirmDelete(
-            activeProject.project_id,
-            delPreview.confirmation_token,
-            'confirm_delete',
-            { purgeWorkspaceQa: false, onDeletionGeneration: generation => { deletionGeneration = generation; } },
-          );
-          if (!deletionGeneration) throw new Error('Deletion generation unavailable');
-          applicationService.clearResetTombstone(activeProject.canonical_root,
-            { projectId: deletion.project_id, deletedAt: deletion.deleted_at, generation: deletionGeneration });
-        }
-        evictWorkspaceState(targetPath);
+        const service = applicationService;
+        let deletedProjectId: string | undefined;
+        try {
+          // One coordinator section from the deletion to its closure: no other process sees a gap between them.
+          await service.withProjectOperation(async context => {
+            const activeProject = service.findActiveProjectByRoot(targetPath);
+            if (!activeProject) { forgetRootAuthorizations(targetPath); return; }
+            const root = activeProject.canonical_root;
+            const delPreview = service.previewDelete(activeProject.project_id);
+            let deletionGeneration: string | undefined;
+            const deletion = await service.confirmDelete(
+              activeProject.project_id,
+              delPreview.confirmation_token,
+              'confirm_delete',
+              { context, purgeWorkspaceQa: false, onDeletionGeneration: generation => { deletionGeneration = generation; } },
+            );
+            deletedProjectId = deletion.project_id;
+            if (!deletionGeneration) throw new Error('Deletion generation unavailable');
+            // Files first, then the single SQLite commit: a failure leaves the root tombstoned and pending.
+            forgetRootAuthorizations(root);
+            // The reset already removed the root from the registry; a new operator grant is still required.
+            service.completeResetDeletion(root,
+              { projectId: deletion.project_id, deletedAt: deletion.deleted_at, generation: deletionGeneration });
+          });
+        } catch (error) {
+          if (!deletedProjectId) throw error;
+          return canonicalResult({ status: 'blocked', code: 'project_delete_registry_cleanup_failed',
+            deleted_project_id: deletedProjectId, receipt_id: outcome.receipt_id,
+            desbloquear_con: { mecanismo: 'qap_project', tool: 'qap_project',
+              descripcion: 'El reset borró los datos, pero la limpieza de permisos quedó pendiente y la raíz sigue bloqueada. Repite la limpieza con qap_project(action="delete_confirm") y este deleted_project_id.' } }, true);
+        } finally { evictWorkspaceState(targetPath); }
       }
       return canonicalResult(outcome, outcome.status !== 'preview' && outcome.status !== 'success');
     }
@@ -1435,9 +1496,18 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           Boolean(applicationService?.findActiveProjectByRoot(targetPath) || existsSync(join(targetPath, '.qa')));
         if (isBootstrapTrigger || shouldRehydrateWorkspace) {
           try {
-            const suppliedUrl = rawArgs?.base_url ?? rawArgs?.environments;
-            const contextArgs = name === 'qap_start' ? { targetPath, base_url: suppliedUrl } : request.params.arguments;
-            const url = (name === 'qap_context_set' || name === 'qap_start') && typeof suppliedUrl === 'string'
+            const prior = name === 'qap_start' && !rawArgs?.base_url && applicationService?.findActiveProjectByRoot(targetPath);
+            const registered = prior && applicationService?.resumeProject(prior.project_id, { readOnly: true }).environment;
+            const knownUrl = registered && registered.name === 'local' && !registered.is_production &&
+              registered.base_url !== 'http://localhost' ? registered.base_url : undefined;
+            // qap_init locates the application only while no location is registered; it never relocates a project.
+            const initProject = name === 'qap_init' ? applicationService?.findActiveProjectByRoot(targetPath) : null;
+            const initUrl = name === 'qap_init' && (!initProject ||
+              applicationService?.resumeProject(initProject.project_id, { readOnly: true }).environment?.base_url === 'http://localhost')
+              ? rawArgs?.baseUrl : undefined;
+            const suppliedUrl = name === 'qap_init' ? initUrl : rawArgs?.base_url ?? rawArgs?.environments ?? knownUrl;
+            const contextArgs = name === 'qap_start' || name === 'qap_init' ? { targetPath, base_url: suppliedUrl } : request.params.arguments;
+            const url = (name === 'qap_context_set' || name === 'qap_start' || name === 'qap_init') && typeof suppliedUrl === 'string'
               && new ContextHandler(dependencies).validateArguments(contextArgs) ? suppliedUrl : undefined;
             // Validate before performing any canonical writes.
             await dependencies.prepareWorkspace!(
@@ -1471,6 +1541,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                 },
               }, true);
             }
+            if (error instanceof ApplicationServiceError && ['workspace_persistent_authority_required', 'capability_access_revoked'].includes(error.code))
+              return canonicalResult({ status: 'blocked', category: 'human_authorization', code: error.code,
+                desbloquear_con: { mecanismo: 'local_host', descripcion: 'Renueva el acceso del host a esta raíz.' } }, true);
             const errorMessage = error instanceof Error ? error.message : String(error);
             const errorStack = error instanceof Error ? error.stack : undefined;
             const diagnosticId = randomUUID();
@@ -1503,11 +1576,24 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       }
     }
     eventBinding = eventWorkspace ? workspaceBindings.find(item => normalizePathKey(item.projectRoot) === normalizePathKey(eventWorkspace!)) : undefined;
-    if (eventBinding && (name === 'qap_start' || name === 'qap_context_set') &&
-        await continuity.active(eventBinding)) {
-      if (name === 'qap_start') return continuity.read({ targetPath: eventWorkspace }, dependencies);
-      if (Object.keys(rawArgs ?? {}).some(k => !['targetPath', 'base_url'].includes(k)))
-        return canonicalResult({ status: 'blocked', code: 'continuity_host_intent' }, true);
+    if (eventWorkspace && options.workspaceBootstrap && !eventBinding &&
+        ['qap_rules_set', 'qap_discover', 'qap_test'].includes(name)) {
+      return canonicalResult({ status: 'blocked', code: 'application_location_required', category: 'missing_information',
+        desbloquear_con: { tool: 'qap_start', descripcion: 'Recupera la ubicación de la aplicación antes de consultar Knowledge.' } }, true);
+    }
+    if (eventBinding && (name === 'qap_start' || name === 'qap_context_set')) {
+      let continuityActive: boolean;
+      try { continuityActive = await continuity.active(eventBinding); }
+      catch (error) {
+        // Without a readable store the host intent is unknown: fail closed, never surface the port error.
+        captureFailure(error);
+        return canonicalResult({ status: 'blocked', code: 'knowledge_context_unavailable', knowledge: { state: 'unavailable' } }, true);
+      }
+      if (continuityActive) {
+        if (name === 'qap_start') return continuity.read({ targetPath: eventWorkspace }, dependencies);
+        if (Object.keys(rawArgs ?? {}).some(k => !['targetPath', 'base_url'].includes(k)))
+          return canonicalResult({ status: 'blocked', code: 'continuity_host_intent' }, true);
+      }
     }
     const scopedProject = allowScopedProfiles && eventWorkspace
       ? applicationService?.findActiveProjectByRoot(eventWorkspace) : undefined;
@@ -1550,10 +1636,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       if (!eventWorkspace || !options.workspaceBootstrap || !applicationService || !conversationId) {
         return canonicalResult({ status: 'blocked', code: 'workspace_not_bound' }, true);
       }
+      const startTime = performance.now();
       const invocation = { requestId: context.requestId, signal: context.signal };
-      if (typeof rawArgs?.base_url === 'string') {
+      const registeredLocation = eventBinding && await eventBinding.store.get(eventBinding.applicationId, 'environment', eventBinding.environmentId);
+      const configured = registeredLocation?.entity.base_url;
+      const restore = configured && !readContext(resolveContainedPath(eventWorkspace, '.qa/project/context.yaml'))?.base_url;
+      if (typeof rawArgs?.base_url === 'string' || restore) {
         const update = await dispatcher.dispatch({
-          name: 'qap_context_set', arguments: { targetPath: eventWorkspace, base_url: rawArgs.base_url, source: 'user' },
+          name: 'qap_context_set', arguments: { targetPath: eventWorkspace, base_url: rawArgs?.base_url ?? configured, source: rawArgs?.base_url ? 'user' : 'inferred' },
         }, invocation);
         if (update.isError) return update;
       }
@@ -1561,6 +1651,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       if (status.isError || status.content[0]?.type !== 'text') return status;
       let state = JSON.parse(status.content[0].text) as Record<string, unknown>;
       const project = applicationService?.findActiveProjectByRoot(eventWorkspace);
+      const document = project && eventBinding && applicationService.withProjectOperation(() =>
+        options.workspaceBootstrap!.validateBinding(eventBinding!) ? indexReadme(applicationService!, project.project_id, eventWorkspace!) : undefined);
       let snapshot = project && applicationService?.resumeProject(project.project_id);
       const environment = snapshot?.environment;
       const baseUrl = environment?.base_url;
@@ -1666,28 +1758,52 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       if (needsProfile && !auth && !authenticatedObservation) {
         auth = { status: 'blocked', code: 'auth_required', downgraded_to_anonymous: false };
       }
+      const inventoryTime = performance.now();
       const publicInventory = revisions.find(revision => revision.profile_id === null && revision.dossier.inventory &&
         revision.dossier.target_pathname === entryPath)?.dossier;
+      let publicBatches = 0;
       const needsEntryObservation = !publicInventory || initialInventoryCoverage(publicInventory).resumable_routes > 0 ||
         rawArgs?.refresh_discovery === true;
       if (project && environment && applicationService && entryUrl && !environment.is_production &&
-          needsEntryObservation && !needsProfile &&
+          !rawArgs?.modules && needsEntryObservation && !needsProfile &&
           !authenticatedObservation && !auth && !context.signal?.aborted) {
-        const args = { targetPath: eventWorkspace, name: inventoryName, path: entryUrl.href,
-          description: 'Inventario inicial del sistema',
-          ...(rawArgs?.refresh_discovery === true ? { restart_inventory: true } : {}) };
-        const started = Date.now();
-        const discovery = await dispatcher.dispatch({ name: 'qap_discover', arguments: args }, invocation);
-        if (discovery.content[0]?.type === 'text') discoveryAttempt = JSON.parse(discovery.content[0].text) as Record<string, unknown>;
-        applicationService.withProjectOperation(() => { if (eventBinding && options.workspaceBootstrap!.validateBinding(eventBinding)) qapEventLog.record({ workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':discovery',
-          tool: 'qap_discover', args, result: discovery, durationMs: Date.now() - started }); });
-        revisions = readRevisions();
+        let previousVisits = rawArgs?.refresh_discovery ? 0 : publicInventory?.route_counts.visited ?? 0;
+        // Advance only a server-issued frontier. Every additional batch must add a visited route.
+        do {
+          const args = { targetPath: eventWorkspace, name: inventoryName, path: entryUrl.href,
+            description: 'Inventario inicial del sistema',
+            ...(publicBatches === 0 && rawArgs?.refresh_discovery === true ? { restart_inventory: true } : {}) };
+          const started = Date.now();
+          const discovery = await dispatcher.dispatch({ name: 'qap_discover', arguments: args }, invocation);
+          publicBatches++;
+          discoveryAttempt = discovery.content[0]?.type === 'text' ? JSON.parse(discovery.content[0].text) : {};
+          applicationService.withProjectOperation(() => {
+            if (eventBinding && options.workspaceBootstrap!.validateBinding(eventBinding)) qapEventLog.record({
+              workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':discovery:' + publicBatches,
+              tool: 'qap_discover', args, result: discovery, durationMs: Date.now() - started });
+          });
+          revisions = readRevisions();
+          const batch = revisions.find(r => r.revision_id === discoveryAttempt.discovery_revision_id);
+          if (!batch?.dossier.inventory || discovery.isError || discoveryAttempt.code || discoveryAttempt.discovery_reused ||
+              batch.dossier.route_counts.visited <= previousVisits || !initialInventoryCoverage(batch.dossier).resumable_routes) break;
+          previousVisits = batch.dossier.route_counts.visited;
+        } while (!context.signal.aborted);
       }
       if (discoveryAttempt.discovery_revision_id || inventoryTaskStarted ||
           ['auth_session_invalid', 'auth_session_expired'].includes(String(discoveryAttempt.code))) {
         const refreshed = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);
         if (!refreshed.isError && refreshed.content[0]?.type === 'text') state = JSON.parse(refreshed.content[0].text) as Record<string, unknown>;
       }
+      const scope = rawArgs?.modules as string[] | undefined;
+      const inventory = !auth && !needsProfile && !discoveryAttempt.code && revisions.find(r =>
+        r.profile_id === null && r.dossier.inventory && r.dossier.target_pathname === entryPath &&
+        initialInventoryCoverage(r.dossier).can_scope);
+      const designed = inventory ? inventoryPlan(inventory, scope) : [];
+      const reduced = scope && !inventory && !needsProfile;
+      const plannedTime = performance.now();
+      const campaign = inventory && options.syntheticReads && eventBinding
+        ? await runCampaign(inventory, options.syntheticReads, scope, designed, eventBinding, dependencies, invocation, testOptions)
+        : undefined;
       const startWorkspace = eventWorkspace;
       return applicationService!.withProjectOperation(() => {
       if (!eventBinding || !options.workspaceBootstrap!.validateBinding(eventBinding)) return canonicalResult({ status: 'blocked', code: 'workspace_persistent_authority_required' }, true);
@@ -1786,6 +1902,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           _guidance_for_assistant: `Siguiente acción: ${accessAction.descripcion}` } : {}),
         ...(auth ? { autenticacion: auth } : {}),
         ...(discoveryFailed && discoveryAttempt.desbloquear_con ? { desbloquear_con: discoveryAttempt.desbloquear_con } : {}),
+        ...(document ? { documentation: document } : {}),
+        ...(reduced ? { status: 'partial', code: 'scoped_inventory_required', siguiente_accion: null,
+          _guidance_for_assistant: 'Falta inventario autorizado para el subconjunto. No amplíes el alcance.' } : {}),
+        ...(inventory ? { inventory_plan: designed, ...(campaign ? { work: campaign.outcomes,
+          siguiente_accion: null, _guidance_for_assistant: 'Informa resultados y bloqueos concretos. No repitas la campaña sin cambios.' } : state.fase === 'ONBOARDING' && designed.length ? {
+            siguiente_accion: null, _guidance_for_assistant: 'Usa inventory_plan para investigar requisitos y reglas ya acreditados. Conserva las propuestas no acreditadas y comunica solo las decisiones de autoridad pendientes.' } : {}),
+          metrics: { ...campaign?.metrics, stage_ms: { onboarding: Math.round(inventoryTime - startTime),
+            inventory: Math.round(plannedTime - inventoryTime), ...campaign?.metrics.stage_ms },
+            discovery_batches: publicBatches, discovery_reused: !discoveryAttempt.discovery_revision_id } } : {}),
         discovery_inicial: { ...discoverySummary, notes_path: notesPath },
         conversation_log: conversationLogPath(startWorkspace, conversationId!) });
       });
@@ -1920,9 +2045,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           const gitignorePath = join(qaDir, '.gitignore');
           const lifecyclePath = join(qaDir, 'project', 'lifecycle.json');
 
-          const yaExistia = existsSync(contextPath) || existsSync(envsPath);
+          // The workspace bootstrap may have just written an empty scaffold: it holds no
+          // data, so the explicit arguments of the first qap_init must still apply.
+          const createContext = !existsSync(contextPath) || isUntouchedScaffold(rootDir, 'context.yaml');
+          const createEnvironments = !existsSync(envsPath) || isUntouchedScaffold(rootDir, 'environments.yaml');
+          const yaExistia = !createContext || !createEnvironments;
 
-          if (!existsSync(envsPath)) {
+          if (createEnvironments) {
             const envsMap: Record<string, { url: string; browser_mode: 'auto' | 'headless' | 'headed' }> = {};
             if (resolvedBaseUrl) {
               for (const env of envList) {
@@ -1943,7 +2072,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             .filter((r) => !isValidRoleName(typeof r === 'string' ? r : (r as any)?.name))
             .map((r) => (typeof r === 'string' ? r : (r as any)?.name));
 
-          if (!existsSync(contextPath)) {
+          if (createContext) {
             const contextYaml: Record<string, any> = {
               _version: '1',
               project_name: projectName,
@@ -2257,6 +2386,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
           let inputDocPath = args.docPath || args.path;
           if (!inputDocPath && !args.docContent && !args.propuesta && currentContext.source_of_truth?.ref) {
+            const project = applicationService?.findActiveProjectByRoot(rootDir);
+            const known = project && applicationService?.listIngestedDocuments(project.project_id)
+              .find(d => d.doc_id === currentContext.source_of_truth?.ref);
+            if (known) return canonicalResult({ status: 'success', reused: true, provenance: known,
+              siguiente_accion: { tipo: 'trabajo', tool: 'qap_start', descripcion: 'Continúa con el inventario ya registrado.' } });
             inputDocPath = currentContext.source_of_truth.ref;
           }
           const hasDocPath = Boolean(inputDocPath);
@@ -2632,6 +2766,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             ingestedDocRecord = applicationService.saveIngestedDocument({
               projectId: activeProject.project_id,
               sourceRef: docSourceLabel,
+              proposalOnly: true,
               format: ingestFormat,
               rawContent: rawContent || JSON.stringify(propuesta ?? {}),
               analyzedBy: propuesta ? 'agent' : 'heuristic',
@@ -2674,17 +2809,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             persistedCandidates = applicationService.listModuleCandidates(activeProject.project_id);
           }
 
-          if (
-            lifecycleState.phase === 'SCOPING' &&
-            currentContext.critical_flows &&
-            currentContext.critical_flows.length > 0 &&
-            (!Array.isArray(rawProposedCandidates) || rawProposedCandidates.length === 0)
-          ) {
-            guidance.siguiente_accion = {
-              tipo: 'trabajo',
-              descripcion: 'Proponer módulos candidatos con evidencia del documento a partir de los flujos críticos detectados.',
-              tool: 'qap_context_ingest',
-            };
+          if (ingestedDocRecord && lifecycleState.phase === 'ONBOARDING') {
+            guidance.siguiente_accion = { tipo: 'trabajo', tool: 'qap_start',
+              descripcion: 'Continúa con el inventario. La propuesta documental ya está registrada.' };
           }
 
           return {

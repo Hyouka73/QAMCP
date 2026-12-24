@@ -1,17 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createMcpServer } from '../server.js';
-import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 import {
   type IDiscoveryAuthorizer,
   type DiscoveryAuthorizationRequest,
-  type DiscoveryAuthorizationResult,
   atomicRecordDiscoveryAuthorization,
   loadDiscoveryAuthorizationsFromDisk,
   syncDiscoveryAuthorizationsFromDisk,
@@ -27,6 +26,13 @@ function makeTemp(prefix = 'qap-disc-auth-test-'): string {
   return dir;
 }
 
+/** Host whose operator already authorized the listed roots; each permission under test is still requested. */
+function authorizedHost(directory: string, ...roots: string[]): AuthorizedTestHost {
+  const host = new AuthorizedTestHost(directory);
+  for (const root of roots) host.authorize(root);
+  return host;
+}
+
 afterEach(async () => {
   for (const fn of cleanupFns.splice(0)) await fn();
   for (const dir of tempDirs.splice(0)) {
@@ -38,7 +44,8 @@ afterEach(async () => {
   }
 });
 
-describe('Interactive Discovery Authorization Suite', () => {
+// Approved requests reach the real crawler, which launches Chrome.
+describe('Interactive Discovery Authorization Suite', { timeout: 30_000 }, () => {
   it('unit: records, loads, and merges discovery authorizations atomically', () => {
     const dir = makeTemp('disc-reg-');
     const registryPath = join(dir, 'discovery-authorizations.json');
@@ -94,8 +101,7 @@ describe('Interactive Discovery Authorization Suite', () => {
   it('qap_discover: reuses one observation approval across routes and server reconnects, scoped to the same origin', async () => {
     const hostDir = makeTemp('host-');
     const ws = makeTemp('ws-');
-    const bootstrap = new WorkspaceBootstrap(hostDir);
-    const registryPath = join(hostDir, 'authorized-roots.json');
+    const bootstrap = authorizedHost(hostDir, ws);
     const discoveryRegistryPath = join(hostDir, 'discovery-authorizations.json');
 
     const authRequests: DiscoveryAuthorizationRequest[] = [];
@@ -115,7 +121,8 @@ describe('Interactive Discovery Authorization Suite', () => {
     const connectClient = async () => {
       const server = createMcpServer({
         projectRoots: [ws],
-        workspaceBootstrap: bootstrap,
+        workspaceBootstrap: bootstrap.bootstrap,
+        hostRegistryPath: bootstrap.registryPath,
         clientWorkspaceRoots: false,
         discoveryAuthorizer: mockAuthorizer,
         hostDiscoveryRegistryPath: discoveryRegistryPath,
@@ -146,7 +153,7 @@ describe('Interactive Discovery Authorization Suite', () => {
     // 3. Invoke qap_discover with provisional inventory
     // BlackBoxCrawler will be invoked; in this mock test without real network it may return blocked network
     // but the authorization prompt must be triggered first!
-    const discoverRes = await client.callTool({
+    await client.callTool({
       name: 'qap_discover',
       arguments: {
         targetPath: ws,
@@ -182,7 +189,7 @@ describe('Interactive Discovery Authorization Suite', () => {
   it('qap_discover: operator rejection returns blocked discovery_authorization_rejected and writes no permissions', async () => {
     const hostDir = makeTemp('host-');
     const ws = makeTemp('ws-');
-    const bootstrap = new WorkspaceBootstrap(hostDir);
+    const bootstrap = authorizedHost(hostDir, ws);
     const discoveryRegistryPath = join(hostDir, 'discovery-authorizations.json');
 
     const mockAuthorizer: IDiscoveryAuthorizer = {
@@ -193,7 +200,8 @@ describe('Interactive Discovery Authorization Suite', () => {
 
     const server = createMcpServer({
       projectRoots: [ws],
-      workspaceBootstrap: bootstrap,
+      workspaceBootstrap: bootstrap.bootstrap,
+      hostRegistryPath: bootstrap.registryPath,
       clientWorkspaceRoots: false,
       discoveryAuthorizer: mockAuthorizer,
       hostDiscoveryRegistryPath: discoveryRegistryPath,
@@ -240,7 +248,7 @@ describe('Interactive Discovery Authorization Suite', () => {
   it('qap_discover: cancellation / timeout returns blocked discovery_authorization_cancelled', async () => {
     const hostDir = makeTemp('host-');
     const ws = makeTemp('ws-');
-    const bootstrap = new WorkspaceBootstrap(hostDir);
+    const bootstrap = authorizedHost(hostDir, ws);
     const discoveryRegistryPath = join(hostDir, 'discovery-authorizations.json');
 
     const mockAuthorizer: IDiscoveryAuthorizer = {
@@ -251,7 +259,8 @@ describe('Interactive Discovery Authorization Suite', () => {
 
     const server = createMcpServer({
       projectRoots: [ws],
-      workspaceBootstrap: bootstrap,
+      workspaceBootstrap: bootstrap.bootstrap,
+      hostRegistryPath: bootstrap.registryPath,
       clientWorkspaceRoots: false,
       discoveryAuthorizer: mockAuthorizer,
       hostDiscoveryRegistryPath: discoveryRegistryPath,
@@ -293,7 +302,7 @@ describe('Interactive Discovery Authorization Suite', () => {
     const hostDir = makeTemp('host-');
     const wsA = makeTemp('ws-a-');
     const wsB = makeTemp('ws-b-');
-    const bootstrap = new WorkspaceBootstrap(hostDir);
+    const bootstrap = authorizedHost(hostDir, wsA, wsB);
     const discoveryRegistryPath = join(hostDir, 'discovery-authorizations.json');
 
     let promptCount = 0;
@@ -310,7 +319,8 @@ describe('Interactive Discovery Authorization Suite', () => {
 
     const server = createMcpServer({
       projectRoots: [wsA, wsB],
-      workspaceBootstrap: bootstrap,
+      workspaceBootstrap: bootstrap.bootstrap,
+      hostRegistryPath: bootstrap.registryPath,
       clientWorkspaceRoots: false,
       discoveryAuthorizer: mockAuthorizer,
       hostDiscoveryRegistryPath: discoveryRegistryPath,

@@ -7,7 +7,8 @@ import { createLifecycleFixture, type LifecycleFixture } from './fixtures/lifecy
 
 // Historical P4.5-A identities retain full names. No hoisted adapter mocks:
 // canonical interview and closure are verified against MCP SDK + SQLite.
-describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a)', () => {
+// Multi-step E2E with real Chrome and SQLite: every MCP call revalidates host paths (~0.2 s on Windows).
+describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a)', { timeout: 30_000 }, () => {
   let f: LifecycleFixture;
   const cleanup: Array<() => Promise<void>> = [];
   beforeEach(async () => { f = await createLifecycleFixture(close => cleanup.push(close)); });

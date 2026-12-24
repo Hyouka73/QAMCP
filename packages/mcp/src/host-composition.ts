@@ -100,11 +100,12 @@ function preflightExistingKnowledge(path: string): void {
 
 function secret(env: NodeJS.ProcessEnv, name: unknown): Buffer {
   const key = requiredText(name, 'keyEnv');
+  const hex = env[key];
   if (!/^QAP_MCP_[A-Z0-9_]+_KEY_HEX$/.test(key) ||
-      !/^[0-9a-fA-F]{64}$/.test(env[key] ?? '')) {
+      hex === undefined || !/^[0-9a-fA-F]{64}$/.test(hex)) {
     throw new Error('Missing or invalid host-managed 32-byte key.');
   }
-  return Buffer.from(env[key], 'hex');
+  return Buffer.from(hex, 'hex');
 }
 
 function declaredModules(value: unknown): ModuleBinding[] {
@@ -229,6 +230,26 @@ function fixturePolicy(raw: string): SyntheticFixture | undefined {
     }
   } catch { /* Invalid host policy never grants a functional run. */ }
   return undefined;
+}
+
+function campaignPolicy(raw: string) {
+  try {
+    if (raw.length > 16384) return;
+    const items: unknown = JSON.parse(raw);
+    if (!Array.isArray(items) || !items.length || items.length > 16) return;
+    const keys = new Set<string>();
+    const reads = [];
+    for (const item of items) {
+      if (!object(item) || Object.keys(item).length !== 3) return;
+      const { requirement, selector } = item;
+      const pin = fixturePolicy(JSON.stringify(item.pin));
+      if (!pin || typeof requirement !== 'string' || !/^[\w-]{1,80}$/.test(requirement) ||
+          typeof selector !== 'string' || !/^#[a-zA-Z][\w-]{0,63}$/.test(selector) || keys.has(requirement)) return;
+      keys.add(requirement);
+      reads.push({ pin, requirement, selector });
+    }
+    return reads;
+  } catch { return; }
 }
 
 function testPolicy(input: unknown, projectRoot: string): TestNavigationAuthorization | undefined {
@@ -421,6 +442,8 @@ export async function loadHostComposition(
         testAuthorizations: persistedTestAuthorizations,
         ...(workspaceRoot && env.QAP_MCP_CONTINUITY !== undefined
           ? { continuityPolicy: env.QAP_MCP_CONTINUITY } : {}),
+        ...(workspaceRoot && env.NODE_ENV === 'test' && !env.QAP_MCP_CONTINUITY && !env.QAP_MCP_SYNTHETIC_FIXTURE &&
+          env.QAP_MCP_SYNTHETIC_READS ? { syntheticReads: campaignPolicy(env.QAP_MCP_SYNTHETIC_READS) } : {}),
         // Host configuration only. No fixture grants from MCP or workspace files.
         ...(workspaceRoot && env.NODE_ENV === 'test' && env.QAP_MCP_SYNTHETIC_FIXTURE
           ? { syntheticFixture: fixturePolicy(env.QAP_MCP_SYNTHETIC_FIXTURE) } : {}),

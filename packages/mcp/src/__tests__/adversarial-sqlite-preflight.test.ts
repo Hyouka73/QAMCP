@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logTechnicalDiagnostic } from '../technical-diagnostics.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { QapApplicationService } from '../application/application-service.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 
 const REPO_ROOT = resolve(__dirname, '../../../..');
 // Publishing real authority starts a helper process for each temporary root.
@@ -360,8 +361,10 @@ describe('Milestone M1 Adversarial Challenger: SQLite Preflight, Corruption & Re
       const hostDir = createTemp('repeat-host');
       const projDir = createTemp('repeat-proj');
 
-      const bootstrap = new WorkspaceBootstrap(hostDir);
-      closers.push(() => bootstrap.close());
+      const host = new AuthorizedTestHost(hostDir);
+      closers.push(() => host.close());
+      host.authorize(projDir);
+      const bootstrap = host.bootstrap;
 
       const firstBinding = await bootstrap.prepare(projDir, 'http://localhost:3000');
       expect(firstBinding).toBeDefined();

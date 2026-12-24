@@ -56,9 +56,10 @@ function saveModule(discoveredModule: Module): void {
 }
 
 async function loadModule(name: string): Promise<Module> {
+  const targetPath = realpathSync(process.cwd());
   const { payload, isError } = await withLocalQapClient(client => callLocalQapTool(client, 'qap_project', {
-    action: 'discovery_dossier', targetPath: realpathSync(process.cwd()), module_key: name,
-  }));
+    action: 'discovery_dossier', targetPath, module_key: name,
+  }), { workspaceRoot: targetPath });
   if (isError || payload.status !== 'success' || !payload.read_only) {
     throw new Error(payload.code ?? 'discovery_dossier_unavailable');
   }

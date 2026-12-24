@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -24,6 +24,8 @@ import YAML from 'yaml';
 import { QapApplicationService } from '../application/application-service.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
+import { toolText } from './helpers/tool-result.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -34,19 +36,53 @@ function mkTemp(prefix: string): string {
   return dir;
 }
 
+/** The local operator authorizes a root (published grant + registry entry) and the access of its project. */
+function operatorAuthorize(service: QapApplicationService, registry: string, root: string): void {
+  authorizeRoot(service, registry, root);
+  const project = service.findActiveProjectByRoot(root);
+  if (project && !service.authority.check(project.project_id, 'access', { root_path: root }).allowed) {
+    service.authority.grant({ project_id: project.project_id, capability: 'access', scope: { root_path: root }, granted_by: 'host_operator' });
+  }
+}
+
+/** MCP never recovers a project: the administrator does it on the host, as scripts/qap-recover-project.mjs, once the server finished the cleanup. */
+function operatorRecover(service: QapApplicationService, projectId: string, root: string): void {
+  const state = service.getRootDeletionState(root);
+  if (state?.version !== 1) throw new Error('expected deletion generation');
+  expect(state.cleanup_status).toBe('completed');
+  expect(service.recoverDeletedProject(projectId, { expectedDeletionGeneration: state.generation }).status).toBe('recovered');
+}
+
+/** A host binding only counts with the exact root and project grants that authorize it. */
+function admittedBinding(service: QapApplicationService, registry: string, root: string) {
+  operatorAuthorize(service, registry, root);
+  const project = service.findActiveProjectByRoot(root)!;
+  const access = service.authority.check(project.project_id, 'access', { root_path: root });
+  return { projectRoot: root, applicationId: project.application_id, environmentId: project.active_env_id!,
+    store: service.openKnowledgeStore(project.project_id),
+    rootAuthorization: service.getRootAuthorizationReference(root, () => true)!,
+    projectAccess: { projectId: project.project_id, grantId: access.grant!.grant_id } };
+}
+
 async function openMcpClient(options: {
   service: QapApplicationService;
   projectRoots: string[];
   bootstrap?: WorkspaceBootstrap;
   knowledgeBindings?: McpServerOptions['knowledgeBindings'];
   hostRegistryPath?: string;
+  /** Roots the operator authorizes before connecting; defaults to projectRoots. */
+  operatorRoots?: string[];
 }) {
+  const registry = options.hostRegistryPath ??
+    join(options.bootstrap?.directory ?? mkTemp('qap-b1-registry-'), 'authorized-roots.json');
+  if (!options.bootstrap && options.operatorRoots === undefined) options.service.bindProjectOperationDirectory(dirname(registry));
+  for (const root of options.operatorRoots ?? options.projectRoots) operatorAuthorize(options.service, registry, root);
   const server = createMcpServer({
     projectRoots: options.projectRoots,
     applicationService: options.service,
     workspaceBootstrap: options.bootstrap,
     knowledgeBindings: options.knowledgeBindings,
-    hostRegistryPath: options.hostRegistryPath,
+    hostRegistryPath: registry,
   });
   const client = new Client({ name: 'block1-test-client', version: '1.0.0' }, {});
   const [t1, t2] = InMemoryTransport.createLinkedPair();
@@ -63,7 +99,7 @@ async function openMcpClient(options: {
   cleanups.push(close);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await client.callTool({ name, arguments: args });
-    const text = (res.content[0] as { text: string }).text;
+    const text = toolText(res);
     let parsed: Record<string, any> = { message: text };
     try {
       parsed = JSON.parse(text) as Record<string, any>;
@@ -162,7 +198,7 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     const toolNames = await mcp.listTools();
     expect(toolNames).toContain('qap_project');
     expect(toolNames).not.toContain('qap_clean');
-    expect(toolNames).toHaveLength(21);
+    expect(toolNames).toHaveLength(19);
 
     const legacyClean = await mcp.call('qap_clean', { targetPath: ws, force: true });
     expect(legacyClean.isError).toBe(true);
@@ -444,13 +480,13 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
 
   it('removes deleted roots from the persistent registry across subsequent calls', async () => {
     const host = mkTemp('qap-enc-reg-host-'), rootA = mkTemp('qap-enc-reg-a-'), rootB = mkTemp('qap-enc-reg-b-');
-    const registry = join(host, 'roots.json');
+    const registry = join(host, 'authorized-roots.json');
     writeFileSync(registry, JSON.stringify([rootA, rootB]));
     const service = new QapApplicationService({ hostRootDir: host });
     cleanups.push(() => service.close());
     const a = service.createProject({ name: 'A', canonicalRoot: rootA });
     service.createProject({ name: 'B', canonicalRoot: rootB });
-    const mcp = await openMcpClient({ service, projectRoots: [], hostRegistryPath: registry });
+    const mcp = await openMcpClient({ service, projectRoots: [rootA, rootB], hostRegistryPath: registry });
     const preview = await mcp.call('qap_project', { action: 'delete_preview', project_id: a.project.project_id, targetPath: rootA });
     const deleted = await mcp.call('qap_project', { action: 'delete_confirm', project_id: a.project.project_id, targetPath: rootA,
       confirmation_token: preview.data.preview.confirmation_token, decision: 'confirm_delete' });
@@ -462,17 +498,16 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
 
   it('reconciles a failed registry write while keeping A blocked and B intact', async () => {
     const host = mkTemp('qap-reconcile-host-'), rootA = mkTemp('qap-reconcile-a-'), rootB = mkTemp('qap-reconcile-b-');
-    const registry = join(host, 'roots.json');
+    const registry = join(host, 'authorized-roots.json');
     writeFileSync(registry, JSON.stringify([rootA, rootB]));
     const service = new QapApplicationService({ hostRootDir: host });
     cleanups.push(() => service.close());
+    const bootstrap = new WorkspaceBootstrap(dirname(registry), service);
+    cleanups.push(() => bootstrap.close());
     const a = service.createProject({ name: 'A', canonicalRoot: rootA });
-    const b = service.createProject({ name: 'B', canonicalRoot: rootB });
-    const mcp = await openMcpClient({ service, projectRoots: [rootA, rootB], hostRegistryPath: registry,
-      knowledgeBindings: [
-        { projectRoot: rootA, applicationId: a.project.application_id, environmentId: a.environment!.env_id, store: service.openKnowledgeStore(a.project.project_id) },
-        { projectRoot: rootB, applicationId: b.project.application_id, environmentId: b.environment!.env_id, store: service.openKnowledgeStore(b.project.project_id) },
-      ] });
+    service.createProject({ name: 'B', canonicalRoot: rootB });
+    const mcp = await openMcpClient({ service, bootstrap, projectRoots: [rootA, rootB], hostRegistryPath: registry,
+      knowledgeBindings: [admittedBinding(service, registry, rootA), admittedBinding(service, registry, rootB)] });
     const preview = await mcp.call('qap_project', { action: 'delete_preview', project_id: a.project.project_id });
     const args = { action: 'delete_confirm', project_id: a.project.project_id, confirmation_token: preview.data.preview.confirmation_token, decision: 'confirm_delete' };
     registryFault.path = registry;
@@ -484,28 +519,32 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
       expect((await mcp.call('qap_project', { ...args, confirmation_token: 'invalid' })).data.status).toBe('blocked');
       expect((await mcp.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
     } finally { registryFault.path = ''; }
-    // A later request reconciles the durable tombstone after the registry is repaired.
+    // Another workspace's status never cleans up; repeating the confirmed deletion reconciles the durable tombstone.
     expect((await mcp.call('qap_status', { targetPath: rootA })).isError).toBe(true);
+    expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootA, rootB]);
+    expect((await mcp.call('qap_project', args)).data.status).toBe('deleted');
     expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB]);
-    expect((await mcp.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.status).toBe('recovered');
-    writeFileSync(registry, JSON.stringify([rootA, rootB]));
-    expect((await mcp.call('qap_status', { targetPath: rootA })).data.knowledge.state).toBe('unbound');
+    expect((await mcp.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('administrative_recovery_unavailable');
+    operatorRecover(service, a.project.project_id, rootA);
+    expect((await mcp.call('qap_status', { targetPath: rootA })).data.status).toBe('blocked');
+    operatorAuthorize(service, registry, rootA);
+    expect((await mcp.call('qap_status', { targetPath: rootA })).data.knowledge.state).not.toBe('incompatible');
     expect((await mcp.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
   });
 
   it.each(['before-binding-removal', 'registry-still-present', 'registry-already-updated'])(
     'reconciles tombstones and bindings across independent server instances: %s', async stage => {
       const host = mkTemp('qap-restart-host-'), rootA = mkTemp('qap-restart-a-'), rootB = mkTemp('qap-restart-b-');
-      const registry = join(host, 'roots.json');
+      const registry = join(host, 'authorized-roots.json');
       writeFileSync(registry, JSON.stringify([rootA, rootB]));
       let service = new QapApplicationService({ hostRootDir: host });
+      let bootstrap = new WorkspaceBootstrap(host, service);
+      cleanups.push(() => { bootstrap.close(); service.close(); });
       const a = service.createProject({ name: 'A', canonicalRoot: rootA });
-      const b = service.createProject({ name: 'B', canonicalRoot: rootB });
-      const bindings = (current: QapApplicationService) => [
-        { projectRoot: rootA, applicationId: a.project.application_id, environmentId: a.environment!.env_id, store: current.openKnowledgeStore(a.project.project_id) },
-        { projectRoot: rootB, applicationId: b.project.application_id, environmentId: b.environment!.env_id, store: current.openKnowledgeStore(b.project.project_id) },
-      ];
-      const first = await openMcpClient({ service, projectRoots: [rootA, rootB], hostRegistryPath: registry, knowledgeBindings: bindings(service) });
+      service.createProject({ name: 'B', canonicalRoot: rootB });
+      const bindingA = admittedBinding(service, registry, rootA);
+      const first = await openMcpClient({ service, bootstrap, projectRoots: [rootA, rootB], hostRegistryPath: registry,
+        knowledgeBindings: [bindingA, admittedBinding(service, registry, rootB)] });
       const preview = await first.call('qap_project', { action: 'delete_preview', project_id: a.project.project_id });
       const args = { action: 'delete_confirm', project_id: a.project.project_id, confirmation_token: preview.data.preview.confirmation_token, decision: 'confirm_delete' };
       const lookupFault = stage === 'before-binding-removal'
@@ -516,37 +555,38 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
         expect((await first.call('qap_project', args)).data.code).toBe('project_delete_registry_cleanup_failed');
       } finally { registryFault.path = ''; lookupFault?.mockRestore(); }
       expect(service.getDeletedProjectRoot(a.project.project_id)).toBe(rootA);
-      await first.close(); service.close();
+      await first.close(); bootstrap.close(); service.close();
       if (stage === 'registry-already-updated') writeFileSync(registry, JSON.stringify([rootB]));
       service = new QapApplicationService({ hostRootDir: host });
-      cleanups.push(() => service.close());
+      bootstrap = new WorkspaceBootstrap(host, service);
       // The host can reconstruct stale bindings even when the previous process removed them.
       const staleStore = { } as any;
-      const next = await openMcpClient({ service, projectRoots: [rootA, rootB], hostRegistryPath: registry,
-        knowledgeBindings: [
-          { projectRoot: rootA, applicationId: a.project.application_id, environmentId: a.environment!.env_id, store: staleStore },
-          { projectRoot: rootB, applicationId: b.project.application_id, environmentId: b.environment!.env_id, store: service.openKnowledgeStore(b.project.project_id) },
-        ] });
+      const next = await openMcpClient({ service, bootstrap, projectRoots: [rootA, rootB], operatorRoots: [], hostRegistryPath: registry,
+        knowledgeBindings: [{ ...bindingA, store: staleStore }, admittedBinding(service, registry, rootB)] });
       if (stage === 'registry-still-present') registryFault.path = registry;
       try {
         const blocked = await next.call('qap_status', { targetPath: rootA });
         expect(blocked.isError).toBe(true);
+        expect(blocked.data.code).toBe('workspace_persistent_authority_required');
         if (stage === 'registry-still-present') {
-          expect(blocked.data.code).toBe('project_delete_registry_cleanup_failed');
-          expect((await next.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('project_delete_registry_cleanup_failed');
+          expect((await next.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('administrative_recovery_unavailable');
+          await next.call('qap_project', args);
+          expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootA, rootB]);
           expect(service.getDeletedProjectRoot(a.project.project_id)).toBe(rootA);
         }
         expect((await next.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
       } finally { registryFault.path = ''; }
-      expect((await next.call('qap_status', { targetPath: rootA })).isError).toBe(true);
+      // Reads never reconcile. A new process no longer knows the confirmation, yet the retried deletion still cleans the registry.
+      await next.call('qap_project', args);
       expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB]);
       expect((await next.call('qap_status', { targetPath: rootA })).isError).toBe(true);
       expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB]);
-      expect((await next.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.status).toBe('recovered');
+      expect((await next.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('administrative_recovery_unavailable');
+      operatorRecover(service, a.project.project_id, rootA);
       const afterRecovery = await next.call('qap_status', { targetPath: rootA });
       expect(afterRecovery.data.status).toBe('blocked');
-      writeFileSync(registry, JSON.stringify([rootA, rootB]));
-      expect((await next.call('qap_status', { targetPath: rootA })).data.knowledge.state).toBe('unbound');
+      operatorAuthorize(service, registry, rootA);
+      expect((await next.call('qap_status', { targetPath: rootA })).data.knowledge.state).not.toBe('incompatible');
       expect((await next.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
     });
 
@@ -556,9 +596,10 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     mkdirSync(workspaceHost);
     const registry = join(workspaceHost, 'authorized-roots.json');
     writeFileSync(registry, JSON.stringify([rootA, rootB]));
-    let service = new QapApplicationService({ hostRootDir: appHost });
+    let service = new QapApplicationService({ hostRootDir: appHost, projectOperationDirectory: workspaceHost });
     const a = service.createProject({ name: 'A', canonicalRoot: rootA });
-    service.createProject({ name: 'B', canonicalRoot: rootB });
+    const b = service.createProject({ name: 'B', canonicalRoot: rootB });
+    for (const root of [rootA, rootB]) operatorAuthorize(service, registry, root);
     service.close();
     const connect = async () => {
       const client = new Client({ name: 'restart-stdio-test', version: '1' }, {});
@@ -572,38 +613,50 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
       };
       return { client, call };
     };
+    const select = (server: { call: typeof first.call }, projectId: string) => server.call('qap_project', { action: 'select', project_id: projectId });
     const first = await connect();
+    let args: Record<string, unknown>;
     try {
+      expect((await select(first, a.project.project_id)).status).toBe('success');
       const preview = await first.call('qap_project', { action: 'delete_preview', project_id: a.project.project_id });
+      args = { action: 'delete_confirm', project_id: a.project.project_id,
+        confirmation_token: preview.preview.confirmation_token, decision: 'confirm_delete' };
       writeFileSync(registry, '{');
-      expect((await first.call('qap_project', { action: 'delete_confirm', project_id: a.project.project_id,
-        confirmation_token: preview.preview.confirmation_token, decision: 'confirm_delete' })).code).toBe('project_delete_registry_cleanup_failed');
+      expect((await first.call('qap_project', args)).status).toBe('blocked');
     } catch (error) { await first.client.close(); throw error; }
-    service = new QapApplicationService({ hostRootDir: appHost });
-    expect(service.getDeletedProjectRoot(a.project.project_id)).toBe(rootA);
-    service.close();
+    service = new QapApplicationService({ hostRootDir: appHost, projectOperationDirectory: workspaceHost });
+    cleanups.push(() => service.close());
+    // A registry nobody can read stops the deletion before it starts.
+    expect(service.getDeletedProjectRoot(a.project.project_id)).toBeNull();
     writeFileSync(registry, JSON.stringify([rootA, rootB]));
-    expect((await first.call('qap_status', { targetPath: rootA })).code).toBe('project_deleted_tombstone');
+    // Another host process deletes A and dies before cleaning the registry.
+    const interrupted = service.previewDelete(a.project.project_id);
+    expect((await service.confirmDelete(a.project.project_id, interrupted.confirmation_token, 'confirm_delete')).status).toBe('deleted');
     const second = await connect();
     try {
-      expect((await second.call('qap_status', { targetPath: rootA })).code).toBe('project_deleted_tombstone');
-      expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB]);
-      expect((await second.call('qap_status', { targetPath: rootA })).code).toBe('project_deleted_tombstone');
-      expect((await second.call('qap_status', { targetPath: rootB })).status).not.toBe('blocked');
-      expect((await second.call('qap_project', { action: 'recover', project_id: a.project.project_id })).status).toBe('recovered');
+      expect((await first.call('qap_status', { targetPath: rootA })).status).toBe('blocked');
+      expect((await select(second, a.project.project_id)).status).toBe('blocked');
       expect((await second.call('qap_status', { targetPath: rootA })).status).toBe('blocked');
-      const cleanupService = new QapApplicationService({ hostRootDir: appHost });
-      try {
-        const state = cleanupService.getRootDeletionState(rootA);
-        if (!state || state.version !== 1) throw new Error('expected deletion generation');
-        expect(cleanupService.completeRootDeletionCleanup(rootA, state.generation)).toBe(true);
-      } finally { cleanupService.close(); }
+      expect((await select(second, b.project.project_id)).status).toBe('success');
+      expect((await second.call('qap_status', { targetPath: rootB })).status).not.toBe('blocked');
+      expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootA, rootB]);
+      // The process that held the deletion reconciles the registry; reads never do.
+      await first.call('qap_project', args);
+      expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB]);
+      expect((await second.call('qap_project', { action: 'recover', project_id: a.project.project_id })).code).toBe('administrative_recovery_unavailable');
+      operatorRecover(service, a.project.project_id, rootA);
+      expect((await first.call('qap_status', { targetPath: rootA })).status).toBe('blocked');
+      expect((await select(second, a.project.project_id)).status).toBe('blocked');
       execFileSync(process.execPath, [join(process.cwd(), '..', '..', 'scripts', 'qap-authorize-workspace.mjs'), rootA],
         { env: { ...process.env, QAP_MCP_WORKSPACE_HOST_DIR: workspaceHost, QAP_MCP_APP_SERVICE_DIR: appHost } });
-      expect((await second.call('qap_status', { targetPath: rootA })).status).not.toBe('blocked');
-      expect((await first.call('qap_status', { targetPath: rootA })).status).not.toBe('blocked');
       expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([rootB, rootA]);
-      expect((await first.call('qap_status', { targetPath: rootB })).status).not.toBe('blocked');
+      service.authority.grant({ project_id: a.project.project_id, capability: 'access', scope: { root_path: rootA }, granted_by: 'host_operator' });
+      for (const server of [first, second]) {
+        expect((await select(server, a.project.project_id)).status).toBe('success');
+        expect((await server.call('qap_status', { targetPath: rootA })).status).not.toBe('blocked');
+        expect((await select(server, b.project.project_id)).status).toBe('success');
+        expect((await server.call('qap_status', { targetPath: rootB })).status).not.toBe('blocked');
+      }
     } finally { await second.client.close(); await first.client.close(); }
   }, 30000);
 
@@ -613,9 +666,10 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     mkdirSync(workspaceHost);
     const registry = join(workspaceHost, 'authorized-roots.json');
     writeFileSync(registry, JSON.stringify([aRoot, bRoot]));
-    const service = new QapApplicationService({ hostRootDir: appHost });
+    const service = new QapApplicationService({ hostRootDir: appHost, projectOperationDirectory: workspaceHost });
     const a = service.createProject({ name: 'A', canonicalRoot: aRoot });
-    service.createProject({ name: 'B', canonicalRoot: bRoot });
+    const b = service.createProject({ name: 'B', canonicalRoot: bRoot });
+    for (const root of [aRoot, bRoot]) operatorAuthorize(service, registry, root);
     service.close();
     const client = new Client({ name: 'stdio-delete-test', version: '1' }, {});
     const transport = new StdioClientTransport({ command: process.execPath, args: [join(process.cwd(), 'dist', 'server.js')],
@@ -627,17 +681,29 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
         const response = await client.callTool({ name, arguments: args });
         return { isError: Boolean(response.isError), data: JSON.parse((response.content as Array<{text: string}>)[0].text) };
       };
+      const select = async (projectId: string) => (await call('qap_project', { action: 'select', project_id: projectId })).data.status;
+      expect(await select(a.project.project_id)).toBe('success');
       const preview = await call('qap_project', { action: 'delete_preview', project_id: a.project.project_id, targetPath: aRoot });
       const deleted = await call('qap_project', { action: 'delete_confirm', project_id: a.project.project_id, targetPath: aRoot,
         confirmation_token: preview.data.preview.confirmation_token, decision: 'confirm_delete' });
       expect(deleted.data.status).toBe('deleted');
       expect(JSON.parse(readFileSync(registry, 'utf8'))).toEqual([bRoot]);
       expect((await call('qap_status', { targetPath: aRoot })).isError).toBe(true);
+      expect(await select(b.project.project_id)).toBe('success');
       expect((await call('qap_status', { targetPath: bRoot })).isError).toBe(false);
-      expect((await call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.status).toBe('recovered');
-      expect((await call('qap_status', { targetPath: aRoot })).data.status).toBe('blocked');
-      writeFileSync(registry, JSON.stringify([aRoot, bRoot]));
+      expect((await call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('administrative_recovery_unavailable');
+      const operator = new QapApplicationService({ hostRootDir: appHost, projectOperationDirectory: workspaceHost });
+      try {
+        operatorRecover(operator, a.project.project_id, aRoot);
+        // Neither the recovery nor a hand-written registry entry restores the authority; only a new grant does.
+        writeFileSync(registry, JSON.stringify([aRoot, bRoot]));
+        expect((await call('qap_status', { targetPath: aRoot })).data.status).toBe('blocked');
+        expect(await select(a.project.project_id)).toBe('blocked');
+        operatorAuthorize(operator, registry, aRoot);
+      } finally { operator.close(); }
+      expect(await select(a.project.project_id)).toBe('success');
       expect((await call('qap_status', { targetPath: aRoot })).data.status).not.toBe('blocked');
+      expect(await select(b.project.project_id)).toBe('success');
       expect((await call('qap_status', { targetPath: bRoot })).data.status).not.toBe('blocked');
     } finally { await client.close(); }
   }, 20000);
@@ -646,17 +712,16 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     const host = mkTemp('qap-enc-bind-host-');
     const rootA = mkTemp('qap-enc-bind-a-');
     const rootB = mkTemp('qap-enc-bind-b-');
-    const registry = join(mkTemp('qap-enc-reg-'), 'roots.json');
+    const registry = join(mkTemp('qap-enc-reg-'), 'authorized-roots.json');
     writeFileSync(registry, '[]');
     const service = new QapApplicationService({ hostRootDir: host });
     cleanups.push(() => service.close());
+    const bootstrap = new WorkspaceBootstrap(dirname(registry), service);
+    cleanups.push(() => bootstrap.close());
     const a = service.createProject({ name: 'A', canonicalRoot: rootA });
-    const b = service.createProject({ name: 'B', canonicalRoot: rootB });
-    const mcp = await openMcpClient({ service, projectRoots: [rootA, rootB], hostRegistryPath: registry,
-      knowledgeBindings: [
-        { projectRoot: rootA, applicationId: a.project.application_id, environmentId: a.environment!.env_id, store: service.openKnowledgeStore(a.project.project_id) },
-        { projectRoot: rootB, applicationId: b.project.application_id, environmentId: b.environment!.env_id, store: service.openKnowledgeStore(b.project.project_id) },
-      ] });
+    service.createProject({ name: 'B', canonicalRoot: rootB });
+    const mcp = await openMcpClient({ service, bootstrap, projectRoots: [rootA, rootB], hostRegistryPath: registry,
+      knowledgeBindings: [admittedBinding(service, registry, rootA), admittedBinding(service, registry, rootB)] });
     expect((await mcp.call('qap_status', { targetPath: rootA })).data.knowledge.state).toBe('incompatible');
     expect((await mcp.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
     const preview = await mcp.call('qap_project', { action: 'delete_preview', project_id: a.project.project_id });
@@ -666,10 +731,11 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     expect(service.getDeletedProjectRoot(a.project.project_id)).toBe(rootA);
     expect((await mcp.call('qap_status', { targetPath: rootA })).isError).toBe(true);
     expect((await mcp.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
-    expect((await mcp.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.status).toBe('recovered');
+    expect((await mcp.call('qap_project', { action: 'recover', project_id: a.project.project_id })).data.code).toBe('administrative_recovery_unavailable');
+    operatorRecover(service, a.project.project_id, rootA);
     // The host explicitly authorizes the recovered root again. Its old binding must not return.
-    writeFileSync(registry, JSON.stringify([rootA]));
-    expect((await mcp.call('qap_status', { targetPath: rootA })).data.knowledge.state).toBe('unbound');
+    operatorAuthorize(service, registry, rootA);
+    expect((await mcp.call('qap_status', { targetPath: rootA })).data.knowledge.state).not.toBe('incompatible');
     expect((await mcp.call('qap_status', { targetPath: rootB })).data.knowledge.state).toBe('incompatible');
   });
 
@@ -805,10 +871,10 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     expect(await service.readProfileSecret(idB, profB.profile_id)).toMatchObject({ password: 'secretB' });
 
     // Auto-recreation prevention on A's root via WorkspaceBootstrap & MCP
-    await expect(bootstrap.prepare(wsA)).rejects.toMatchObject({ code: 'project_deleted_tombstone' });
+    await expect(bootstrap.prepare(wsA)).rejects.toMatchObject({ code: 'workspace_persistent_authority_required' });
     const statusAfterDelete = await mcp.call('qap_status', { targetPath: wsA });
     expect(statusAfterDelete.isError).toBe(true);
-    expect(statusAfterDelete.data.code).toBe('project_deleted_tombstone');
+    expect(statusAfterDelete.data.code).toBe('workspace_persistent_authority_required');
     expect(existsSync(join(wsA, '.qa'))).toBe(false);
 
     // Neighbor B still works cleanly
@@ -817,9 +883,9 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     expect(statusB.data.application.project_id).toBe(idB);
 
     // Recover A from verified recovery bundle; permissions start revoked cleanly
-    const recovered = await mcp.call('qap_project', { action: 'recover', project_id: idA });
-    expect(recovered.isError).toBe(false);
-    expect(recovered.data).toMatchObject({
+    const viaMcp = await mcp.call('qap_project', { action: 'recover', project_id: idA });
+    expect(viaMcp.data).toMatchObject({ status: 'blocked', code: 'administrative_recovery_unavailable' });
+    expect(service.recoverDeletedProject(idA)).toMatchObject({
       status: 'recovered',
       project_id: idA,
       capabilities_reset_to_revoked: true,

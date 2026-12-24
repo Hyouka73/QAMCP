@@ -1,0 +1,23 @@
+// @qap/mobile - librería interna consumida por @qap/mcp; no expone servidor propio.
+export * from './result.js';
+export * from './port.js';
+export type { Point, WaitOptions } from './validation.js';
+export { createAdbExecutor } from './adb/executor.js';
+export type { AdbExecResult, AdbExecutor, AdbExecutorConfig, AdbRunOptions } from './adb/executor.js';
+export type { MobileDevice, MobileDeviceState } from './adb/devices.js';
+export { AdbUiAutomator2Runner } from './adb/runner.js';
+export type { AdbUiAutomator2RunnerOptions, Clock } from './adb/runner.js';
+export { DEFAULT_XML_LIMITS, parseHierarchyXml } from './hierarchy/parser.js';
+export type { XmlLimits } from './hierarchy/parser.js';
+export { flattenHierarchy } from './hierarchy/types.js';
+export type { Bounds, UiHierarchy, UiNode } from './hierarchy/types.js';
+export { resolveSelector, validateSelector } from './selectors/selector.js';
+export type { MobileSelector, TextMatcher } from './selectors/selector.js';
+export { createDirectoryArtifactSink } from './artifacts/sink.js';
+export type { ArtifactInput, ArtifactKind, ArtifactRef, ArtifactSink } from './artifacts/sink.js';
+export * from './trace/types.js';
+export { compileTrace } from './trace/compiler.js';
+export type { CompileOptions } from './trace/compiler.js';
+export { parsePlan, serializePlan } from './trace/plan.js';
+export { runSteps } from './trace/run-steps.js';
+export type { MobileRunReport, MobileStepResult, MobileVerdict } from './trace/run-steps.js';

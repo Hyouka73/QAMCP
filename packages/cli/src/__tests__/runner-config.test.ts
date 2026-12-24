@@ -62,13 +62,10 @@ describe('Comandos CLI de Runner, Status y Config', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     await handleConfigShow();
     
-    // Si handleConfigShow aún no encuentra el archivo por la ruta del proceso,
-    // verificamos que la función ejecute sin arrojar excepciones no controladas.
+    // beforeEach siembra .qa/project/qa.config.json: solo puede mostrarse esa configuración.
     const loggedCalls = spy.mock.calls.map(call => call.join(' ')).join('\n');
-    const hasProjectName = loggedCalls.includes('TestProject');
-    const hasNoConfigWarning = loggedCalls.includes('No existe configuración activa');
-    
-    expect(hasProjectName || hasNoConfigWarning).toBe(true);
+    expect(loggedCalls).toContain('TestProject');
+    expect(loggedCalls).not.toContain('No existe configuración activa');
   });
 
   it('debe actualizar la configuración con handleConfigSet', async () => {

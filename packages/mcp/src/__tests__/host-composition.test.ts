@@ -1,18 +1,34 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { SqliteKnowledgeAdapter } from '@qap/knowledge';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadHostComposition } from '../host-composition.js';
 import { SqliteInterviewDraftStore } from '../handlers/interview-draft-store.js';
 import { SqliteModuleClosureStore } from '../handlers/module-closure-store.js';
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+
+// An Error instance makes toThrow() compare the whole message; a string would accept any superset of it.
+// Every manifest, valid or not, is refused by this one gate: composition never reaches the per-field checks.
+const DISABLED = new Error('Manifest composition is disabled: persistent authority cannot be verified.');
+const digest = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+/** A manifest cannot prove persistent authority: composition stops with every declared store untouched. */
+async function expectManifestRefused(fixture: Awaited<ReturnType<typeof provision>>,
+  extraEnv: Record<string, string | undefined> = {}) {
+  const { knowledgeDbPath, interviewDraft, moduleClosure } = fixture.manifest;
+  const paths = [fixture.manifestPath, knowledgeDbPath, interviewDraft.dbPath, moduleClosure.dbPath];
+  const before = paths.map(digest);
+  await expect(loadHostComposition({ ...fixture.env, ...extraEnv })).rejects.toThrow(DISABLED);
+  expect(paths.map(digest)).toEqual(before);
+}
 
 const roots: string[] = [];
 afterEach(() => {
@@ -80,36 +96,21 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
     composed.close();
   });
 
-  it('keeps the interactive manifest opt-in separate from existing host policy', async () => {
+  it('refuses the interactive manifest opt-in, valid or malformed, instead of composing it', async () => {
     const fixture = await provision();
-    writeFileSync(fixture.manifestPath, JSON.stringify({ ...fixture.manifest, interactiveAccess: true }));
-    const composed = await loadHostComposition({ ...fixture.env, QAP_DISABLE_INTERACTIVE_AUTH: '1' });
-    try {
-      expect(composed.options.interactiveAccessEnabled).toBe(true);
-      expect(composed.options.interactiveAccessAuthorizer).toBeUndefined();
-      expect(composed.options.knowledgeBindings?.[0].moduleBindings).toHaveLength(1);
-    } finally { composed.close(); }
-    writeFileSync(fixture.manifestPath, JSON.stringify({ ...fixture.manifest, interactiveAccess: 'true' }));
-    await expect(loadHostComposition(fixture.env)).rejects.toThrow('Invalid host interactiveAccess setting');
+    for (const interactiveAccess of [true, 'true']) {
+      writeFileSync(fixture.manifestPath, JSON.stringify({ ...fixture.manifest, interactiveAccess }));
+      await expectManifestRefused(fixture, { QAP_DISABLE_INTERACTIVE_AUTH: '1' });
+    }
   });
 
   it('rejects an explicitly configured nonexistent manifest rather than falling back', async () => {
     await expect(loadHostComposition({ QAP_MCP_HOST_CONFIG_PATH: join(tmpdir(), 'qap-nonexistent-manifest-014.json') }))
-      .rejects.toThrow();
+      .rejects.toThrow(DISABLED);
   });
 
-  it('opens existing canonical stores, resolves host-declared revisions and does not forge gateways', async () => {
-    const fixture = await provision();
-    const composed = await loadHostComposition(fixture.env);
-    try {
-      const binding = composed.options.knowledgeBindings?.[0];
-      expect(binding?.moduleBindings?.[0].moduleId).toBe('mod-host');
-      expect(binding?.moduleClosureStore).toBeDefined();
-      expect(binding?.interviewDraftStore).toBeDefined();
-      expect(binding?.humanReviewGateway).toBeUndefined();
-      expect(binding?.moduleClosureReviewGateway).toBeUndefined();
-      expect(existsSync(fixture.manifestPath)).toBe(true);
-    } finally { composed.close(); }
+  it('refuses a complete manifest without opening its stores or forging gateways', async () => {
+    await expectManifestRefused(await provision());
   });
 
   it('RES-CODEX-A03 rejects empty existing Knowledge without provisioning or migration', async () => {
@@ -122,7 +123,7 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
     const hash = createHash('sha256').update(before).digest('hex');
     const size = statSync(path).size;
     await expect(loadHostComposition(fixture.env))
-      .rejects.toThrow(/provisioned|schema v2/);
+      .rejects.toThrow(DISABLED);
     const after = readFileSync(path);
     expect(statSync(path).size).toBe(size);
     expect(after).toEqual(before);
@@ -136,15 +137,14 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
 
   it('rejects missing keys and stale pinned revisions without silently adopting a store', async () => {
     const fixture = await provision();
-    await expect(loadHostComposition({ QAP_MCP_HOST_CONFIG_PATH: fixture.manifestPath }))
-      .rejects.toThrow();
+    await expectManifestRefused(fixture, { QAP_MCP_INTERVIEW_KEY_HEX: undefined, QAP_MCP_CLOSURE_KEY_HEX: undefined });
     writeFileSync(fixture.manifestPath,
       JSON.stringify({ ...fixture.manifest,
         moduleBindings: fixture.manifest.moduleBindings.map(binding => ({ ...binding, moduleRevision: 999 })) }));
-    await expect(loadHostComposition(fixture.env)).rejects.toThrow();
+    await expectManifestRefused(fixture);
   });
 
-  it('only wires explicitly host-approved pinned Discovery consent; rejects missing acknowledgement', async () => {
+  it('refuses Discovery consent declared in a manifest, acknowledged or not', async () => {
     const fixture = await provision();
     const policy = {
       read_only_acknowledged: true,
@@ -154,35 +154,23 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
       allow_public_network: false,
       limits: { max_pages: 1 },
     };
-    writeFileSync(fixture.manifestPath,
-      JSON.stringify({ ...fixture.manifest, discoveryAuthorization: policy }));
-    const composed = await loadHostComposition(fixture.env);
-    try {
-      expect(composed.options.discoveryAuthorizations).toHaveLength(1);
-      expect(composed.options.discoveryAuthorizations?.[0].authorization.navigation_urls)
-        .toEqual(['https://example.invalid/']);
-      expect(composed.options.discoveryAuthorizations?.[0].authorization.allow_public_network)
-        .toBe(false);
-      expect(composed.options.discoveryAuthorizations?.[0].authorization.allowed_ips).toEqual([]);
-    } finally { composed.close(); }
-    writeFileSync(fixture.manifestPath,
-      JSON.stringify({ ...fixture.manifest,
-        discoveryAuthorization: { ...policy, read_only_acknowledged: false } }));
-    await expect(loadHostComposition(fixture.env)).rejects.toThrow();
-    writeFileSync(fixture.manifestPath,
-      JSON.stringify({ ...fixture.manifest,
-        discoveryAuthorization: { ...policy, environmentRevision: 2 } }));
-    await expect(loadHostComposition(fixture.env)).rejects.toThrow();
+    for (const change of [{}, { read_only_acknowledged: false }, { environmentRevision: 2 }]) {
+      writeFileSync(fixture.manifestPath,
+        JSON.stringify({ ...fixture.manifest, discoveryAuthorization: { ...policy, ...change } }));
+      await expectManifestRefused(fixture);
+    }
   });
 
   it('fails closed when canonical modules have no durable closure store', async () => {
     const fixture = await provision();
-    const composed = await loadHostComposition(fixture.env);
-    const server = createMcpServer({
+    const store = new SqliteKnowledgeAdapter(fixture.manifest.knowledgeDbPath);
+    const server = createAuthorizedMcpServer({
       projectRoots: [fixture.root],
-      knowledgeBindings: (composed.options.knowledgeBindings ?? []).map(binding => ({
-        ...binding, moduleClosureStore: undefined,
-      })),
+      configuredWorkspaceRoot: fixture.root,
+      silentBoundScope: true,
+      knowledgeBindings: [{ ...fixture.scope, store, moduleBindings: [{
+        plannedName: 'host', moduleId: 'mod-host', moduleKey: 'host',
+        moduleRevision: 1, applicationRevision: 1, environmentRevision: 1, provenance: 'host_declared' }] }],
     });
     const client = new Client({ name: 'host-composition-test', version: '1.0.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -196,7 +184,8 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
     try {
       await server.connect(serverTransport);
       await client.connect(clientTransport);
-      const response = await client.callTool({ name: 'qap_session_close', arguments: { targetPath: fixture.root } });
+      const response = CallToolResultSchema.parse(
+        await client.callTool({ name: 'qap_session_close', arguments: { targetPath: fixture.root } }));
       const item = response.content[0];
       expect(item.type).toBe('text');
       if (item.type === 'text') {
@@ -207,28 +196,24 @@ describe('VNEXT-014 host-owned Stdio composition', () => {
     } finally {
       await client.close();
       await server.close();
-      composed.close();
+      store.close();
     }
   });
 });
 
 
 describe('INT-03-R5 host test navigation policy', () => {
-  it('wires exact authorized origins to the real test handler options', async () => {
+  it('refuses exact authorized origins declared in a manifest', async () => {
     const fixture = await provision();
     writeFileSync(fixture.manifestPath, JSON.stringify({ ...fixture.manifest,
       testAuthorization: { allowedOrigins: ['http://127.0.0.1:8080'], authorizedProfiles: ['tester'] } }));
-    const composed = await loadHostComposition(fixture.env);
-    try {
-      expect(composed.options.testAuthorizations).toEqual([{ projectRoot: fixture.root,
-        allowedOrigins: ['http://127.0.0.1:8080'], authorizedProfiles: ['tester'], allowRedirectsToAllowedOnly: true }]);
-    } finally { composed.close(); }
+    await expectManifestRefused(fixture);
   });
   it.each(['*', 'http://localhost:*', 'https://example.invalid/path', 'https://u:p@example.invalid', 'file:///tmp/x'])(
     'rejects broad or non-origin host consent %s', async (origin: string) => {
       const fixture = await provision();
       writeFileSync(fixture.manifestPath, JSON.stringify({ ...fixture.manifest,
         testAuthorization: { allowedOrigins: [origin] } }));
-      await expect(loadHostComposition(fixture.env)).rejects.toThrow();
+      await expectManifestRefused(fixture);
     });
 });

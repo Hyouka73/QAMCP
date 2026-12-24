@@ -12,10 +12,12 @@ import {
   type RequirementCategory,
   type CategoryApplicabilityDecision,
   validateCoverageAssessmentInvariants,
+  type LifecycleState,
+  type SessionPlanItem,
 } from '@qap/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 import { CanonicalCoverageService } from '../handlers/canonical-coverage-service.js';
 import { CanonicalClosureService } from '../handlers/canonical-closure-service.js';
 import {
@@ -32,6 +34,7 @@ import type {
   ModuleClosureReviewDecision,
 } from '../handlers/module-closure-gateway.js';
 import type { BridgeContext } from '../handlers/module-observation-bridge.js';
+import { toolText } from './helpers/tool-result.js';
 
 const roots: string[] = [];
 const closers: Array<() => void | Promise<void>> = [];
@@ -938,7 +941,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         transaction: async <T>(scope: ClosureScope, operation: (snapshot: ModuleClosureSnapshot) => Promise<T>): Promise<T> => {
           pendingSave = trackPending(storage.saveLifecycleState({
             ...f.lifecycle, session: { ...f.lifecycle.session, id: 'after-commit-session' },
-          }).then(() => { saveCompleted = true; }));
+          } as unknown as LifecycleState).then /* fixture mínima */(() => { saveCompleted = true; }));
           const result = await f.closureStore.transaction(scope, operation);
           expect(saveCompleted).toBe(false);
           return result;
@@ -985,7 +988,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
               pendingWriter = trackPending(aliasStorage.saveLifecycleState({
                 ...f.lifecycle,
                 session: { ...f.lifecycle.session, id: 'new-session-after-commit' },
-              }).then(() => { writerCompleted = true; }));
+              } as unknown as LifecycleState).then /* fixture mínima */(() => { writerCompleted = true; }));
               await new Promise(resolve => setTimeout(resolve, 70));
               expect(writerCompleted).toBe(false);
               return result;
@@ -1217,7 +1220,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       gateway?: IModuleClosureReviewGateway,
       moduleBindings?: BridgeContext['moduleBindings']
     ) {
-      const server = createMcpServer({
+      const server = createAuthorizedMcpServer({
         projectRoots: [f.root],
         knowledgeBindings: [
           {
@@ -1268,7 +1271,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       expect(payload).toMatchObject({ status: 'error', code: 'internal_tool_error' });
       expect(payload.error_id).toMatch(/^[a-f0-9-]{36}$/);
       expect(diagnostic).toHaveBeenCalledWith('[QAP MCP] tool_execution_failed', {
-        error_id: payload.error_id, category: 'unexpected_error',
+        error_id: payload.error_id, cause: { kind: 'error' },
       });
       expect(JSON.stringify(diagnostic.mock.calls)).not.toContain(canary);
       expect(f.closureStore.read(f.context)).toEqual(before);
@@ -1295,7 +1298,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       });
 
       expect(evalCall.isError).toBeFalsy();
-      const payload = JSON.parse((evalCall.content[0] as { text: string }).text);
+      const payload = JSON.parse(toolText(evalCall));
       expect(payload.status).toBe('evaluated');
       expect(payload.assessment.module_key).toBe('catalog');
     });
@@ -1316,7 +1319,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       });
 
       expect(legacyCall.isError).toBe(true);
-      const payload = JSON.parse((legacyCall.content[0] as { text: string }).text);
+      const payload = JSON.parse(toolText(legacyCall));
       expect(payload.code).toBe('canonical_closure_required');
       expect(payload.razon).toContain('canonical_closure');
     });
@@ -1330,7 +1333,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         arguments: { targetPath: f.root },
       });
 
-      const payload = JSON.parse((sessionCall.content[0] as { text: string }).text);
+      const payload = JSON.parse(toolText(sessionCall));
       expect(payload.status).toBe('blocked');
       expect(payload.code).toBe('canonical_module_closure_required');
       expect(payload.unclosed_modules).toContain('catalog');
@@ -1400,7 +1403,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       const statusReply = await client.callTool({
         name: 'qap_status', arguments: { targetPath: f.root },
       });
-      const statusData = JSON.parse((statusReply.content[0] as { text: string }).text) as {
+      const statusData = JSON.parse(toolText(statusReply)) as {
         canonical_modules: Array<{ plannedName: string; closure: { state: string; ready_for_closure: boolean } }>;
         siguiente_accion?: { tool?: string; descripcion: string };
         canonical_pending_closure_modules?: string[];
@@ -1419,7 +1422,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       const reply = await client.callTool({
         name: 'qap_session_close', arguments: { targetPath: f.root },
       });
-      const data = JSON.parse((reply.content[0] as { text: string }).text) as Record<string, unknown>;
+      const data = JSON.parse(toolText(reply)) as Record<string, unknown>;
       expect(data).toMatchObject({
         status: 'blocked', code: 'canonical_module_closure_required', fase: 'WORKING',
       });
@@ -1504,7 +1507,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         reviewClosure: async () => { throw new Error('unexpected_approval_for_seeded_durable_closure'); },
       }, bindings);
       const statusReply = await client.callTool({ name: 'qap_status', arguments: { targetPath: f.root } });
-      const status = JSON.parse((statusReply.content[0] as { text: string }).text) as {
+      const status = JSON.parse(toolText(statusReply)) as {
         canonical_modules: Array<{ plannedName: string; closure: { state: string } }>;
         siguiente_accion: { tool: string };
         canonical_pending_closure_modules?: string[];
@@ -1522,7 +1525,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       }
 
       const closeReply = await client.callTool({ name: 'qap_session_close', arguments: { targetPath: f.root } });
-      const close = JSON.parse((closeReply.content[0] as { text: string }).text) as {
+      const close = JSON.parse(toolText(closeReply)) as {
         status: string; fase: string; code?: string; report_path?: string; unclosed_modules?: string[];
       };
       if (scenario.invalidLast) {
@@ -1551,7 +1554,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       const reply = await client.callTool({
         name: 'qap_status', arguments: { targetPath: f.root },
       });
-      const data = JSON.parse((reply.content[0] as { text: string }).text) as {
+      const data = JSON.parse(toolText(reply)) as {
         canonical_modules: Array<{ plannedName: string; closure: { state: string } }>;
         siguiente_accion: { tool: string };
         canonical_pending_closure_modules?: string[];
@@ -1603,7 +1606,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         name: 'qap_session_close', arguments: { targetPath: f.root },
       });
       expect(first.isError).not.toBe(true);
-      const payload = JSON.parse((first.content[0] as { text: string }).text) as {
+      const payload = JSON.parse(toolText(first)) as {
         status: string; fase: string; report_path: string;
       };
       expect(payload).toMatchObject({ status: 'success', fase: 'WRAP_UP' });
@@ -1653,7 +1656,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       const result = await client.callTool({
         name: 'qap_session_close', arguments: { targetPath: f.root },
       });
-      const payload = JSON.parse((result.content[0] as { text: string }).text) as {
+      const payload = JSON.parse(toolText(result)) as {
         status: string; fase: string; report_path: string;
         brechas_detectadas: number | null;
         cierre_canonico: { modulos_waived: number; requisitos_confirmados_actuales: number; cobertura_ejecucion: string };
@@ -1712,7 +1715,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
                 await storage.updateLifecycleState(current => {
                   if (scenario === 'planned') {
                     current.modules.late = { state: 'planned', updated_at: time };
-                    current.session.plan.push({ module: 'late', path: '/late' });
+                    current.session.plan.push({ module: 'late', path: '/late' } as SessionPlanItem); // plan mínimo a propósito
                   } else if (scenario === 'session') {
                     current.session.id = 'session-concurrent-new';
                   } else {
@@ -1729,7 +1732,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         const response = await client.callTool({
           name: 'qap_session_close', arguments: { targetPath: f.root },
         });
-        const result = JSON.parse((response.content[0] as { text: string }).text) as {
+        const result = JSON.parse(toolText(response)) as {
           status: string; code?: string; fase?: string; report_path?: string;
         };
         expect(injected).toBe(true);
@@ -1802,7 +1805,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         const response = await client.callTool({
           name: 'qap_session_close', arguments: { targetPath: f.root },
         });
-        const text = (response.content[0] as { text: string }).text;
+        const text = toolText(response);
         expect(changed).toBe(true);
         if (response.isError) {
           expect(text).toContain('canonical_report_receipt_missing_or_invalid');
@@ -1993,7 +1996,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
       const response = await client.callTool({
         name: 'qap_session_close', arguments: { targetPath: f.root },
       });
-      const payload = JSON.parse((response.content[0] as { text: string }).text) as {
+      const payload = JSON.parse(toolText(response)) as {
         status: string; fase: string; report_path: string;
         cierre_canonico: { modulos_cerrados: number; modulos_waived: number };
       };
@@ -2019,7 +2022,7 @@ describe('VNEXT-013-R5 Comprehensive Physical Test Matrix', () => {
         arguments: { targetPath: f.root },
       });
 
-      const payload = JSON.parse((statusCall.content[0] as { text: string }).text);
+      const payload = JSON.parse(toolText(statusCall));
       expect(payload.canonical_modules).toBeDefined();
       const catModule = payload.canonical_modules.find((m: { plannedName: string }) => m.plannedName === 'catalog');
       expect(catModule).toBeDefined();

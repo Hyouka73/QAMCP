@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CanonicalInterviewService, type HumanReviewDecision, type HumanReviewRequest, type IHumanReviewGateway } from '../handlers/canonical-interview-service.js';
 import { SqliteInterviewDraftStore, type SqliteInterviewDraftOptions } from '../handlers/interview-draft-store.js';
 import type { BridgeContext } from '../handlers/module-observation-bridge.js';
+import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 
 const roots: string[] = [], closers: Array<() => void> = [];
 const proposal = { title: 'Consultar catálogo privado', description: 'El catálogo debe conservar el dato PRIVADO_R4_72618 y permitir su consulta.', category: 'functional' as const };
@@ -212,18 +213,29 @@ describe('R4 encrypted durable interview state', () => {
   const DURABLE_CHILD_COUNT = 6;
   it('terminates Node processes between real MCP SDK operations and reopens both physical stores', async () => {
     const f = await fixture(); f.drafts.close(); f.store.close();
+    const hostBase = mkdtempSync(join(tmpdir(), 'qap-r4-host-')); closers.push(() => rmSync(hostBase, { recursive: true, force: true }));
+    const authority = new AuthorizedTestHost(join(hostBase, 'workspaces'));
+    const { rootAuthorization, projectAccess } = authority.admit({ ...f.context, store: f.store });
+    const host = { directory: authority.directory, registry: authority.registryPath, application: authority.service.artifacts.rootDir,
+      admission: { rootAuthorization, projectAccess } };
+    authority.close();
     const script = `
       import { Client } from '@modelcontextprotocol/sdk/client/index.js';
       import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
       import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
       import { SqliteKnowledgeAdapter } from '@qap/knowledge';
-      const { createMcpServer, SqliteInterviewDraftStore } = await import(process.env.QAP_R4_DIST);
+      const { createMcpServer, SqliteInterviewDraftStore, QapApplicationService, WorkspaceBootstrap } = await import(process.env.QAP_R4_DIST);
       let data=''; for await(const chunk of process.stdin) data+=chunk;
       const p=JSON.parse(data), store=new SqliteKnowledgeAdapter(p.knowledgePath);
       const drafts=new SqliteInterviewDraftStore({...p.options,key:Buffer.from(p.key,'hex')});
       let request;
       const gateway={ review: async r => { request=r; return p.decision ?? null; } };
-      const server=createMcpServer({projectRoots:[p.context.projectRoot],knowledgeBindings:[{...p.context,store,interviewDraftStore:drafts,humanReviewGateway:gateway}]});
+      // Each process attaches to the same durable host authority, already published for this root.
+      const service=new QapApplicationService({hostRootDir:p.host.application,projectOperationDirectory:p.host.directory});
+      const bootstrap=new WorkspaceBootstrap(p.host.directory,service), root=p.context.projectRoot;
+      const server=createMcpServer({projectRoots:[root],configuredWorkspaceRoot:root,silentBoundScope:true,applicationService:service,
+        workspaceBootstrap:bootstrap,hostRegistryPath:p.host.registry,provisionalInventory:false,allowSpaReadOnly:false,
+        knowledgeBindings:[{...p.context,...p.host.admission,store,interviewDraftStore:drafts,humanReviewGateway:gateway}]});
       const client=new Client({name:'r4-process',version:'1'}), [a,b]=InMemoryTransport.createLinkedPair();
       await server.connect(b); await client.connect(a);
       const results=[];
@@ -235,14 +247,14 @@ describe('R4 encrypted durable interview state', () => {
       }
       const snapshot=drafts.read(p.context);
       const exact=snapshot.questions.find(q=>q.proposal)?.proposal.description===p.expected;
-      await client.close(); await server.close(); drafts.close(); store.close();
+      await client.close(); await server.close(); drafts.close(); store.close(); bootstrap.close(); service.close();
       process.stdout.write(JSON.stringify({results,exact,request:request&&{requestDigest:request.requestDigest,statementDigest:request.statementDigest}}));
     `;
     // The test deadline must cover the sum of its own child-process budgets.
     const child = (commands: unknown[], d?: HumanReviewDecision) => {
       const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: resolve('.'), encoding: 'utf8',
         env: { ...process.env, QAP_R4_DIST: pathToFileURL(resolve('dist/index.js')).href },
-        input: JSON.stringify({ knowledgePath: f.knowledgePath, context: f.context, options: { ...f.options, key: undefined }, key: Buffer.from(f.options.key).toString('hex'), commands, decision: d, expected: proposal.description }), timeout: CHILD_BUDGET_MS });
+        input: JSON.stringify({ host, knowledgePath: f.knowledgePath, context: f.context, options: { ...f.options, key: undefined }, key: Buffer.from(f.options.key).toString('hex'), commands, decision: d, expected: proposal.description }), timeout: CHILD_BUDGET_MS });
       expect(r.status, r.stderr).toBe(0); expect(r.stdout).not.toContain(proposal.description);
       return JSON.parse(r.stdout) as { results: Array<Record<string, any>>; exact: boolean; request?: HumanReviewRequest };
     };

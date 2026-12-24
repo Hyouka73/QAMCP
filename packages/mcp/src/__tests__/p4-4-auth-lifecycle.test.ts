@@ -1,9 +1,10 @@
+import type { BrowserContext, Page } from 'playwright-core';
 import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { canExitScoping, validarPregunta, type Pregunta, generarRenderTexto } from '@qap/engine';
+import { CallToolRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { canExitScoping, validarPregunta, type CanExitOnboardingContext, type Pregunta, generarRenderTexto } from '@qap/engine';
 import { isAuthPath, type AuthProfile, type LifecycleState } from '@qap/shared';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
@@ -23,6 +24,7 @@ import { getPhaseGuidance } from '../guidance.js';
 import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { authorizeRoot, createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 // In-memory keychain mock para pruebas deterministas sin dependencias del llavero del SO
 const inMemoryKeychain = new Map<string, string>();
@@ -81,7 +83,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
     inMemoryKeychain.clear();
     tempDir = mkdtempSync(join(tmpdir(), 'qap-p4-4-test-'));
 
-    const server = createMcpServer();
+    const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });
     // @ts-expect-error accessing internal request handler for integration tests
     serverHandler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
 
@@ -145,7 +147,6 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
         rmSync(tempDir, { recursive: true, force: true });
       } catch { /* empty */ }
     }
-    delete (globalThis as Record<string, unknown>).__QAP_HANDOFF_TEST_HOOK__;
   });
 
   async function createHostFixture(credentialValue: string = TEST_CREDENTIALS.password, useAuthAuthorizer = false) {
@@ -157,6 +158,8 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
 
     const appService = new QapApplicationService({ hostRootDir: hostDir });
     const bootstrap = new WorkspaceBootstrap(hostDir, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostDir, 'authorized-roots.json'), workspaceDir);
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
       requestAuthorization: vi.fn(async ({ canonicalPath }) => ({
         decision: 'approved' as const,
@@ -183,7 +186,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       workspaceBootstrap: bootstrap,
       applicationService: bootstrap.appService,
       workspaceAuthorizer,
-      hostRegistryPath: join(hostDir, 'authorized-workspaces.json'),
+      hostRegistryPath: join(hostDir, 'authorized-roots.json'),
       discoveryAuthorizer,
       hostDiscoveryRegistryPath: join(hostDir, 'authorized-discoveries.json'),
       ...(useAuthAuthorizer
@@ -233,7 +236,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       objective: 'Probar flujo completo de autenticación y navegación',
       roles: [{ name: 'admin', description: 'Administrador del sistema', source: 'user' }],
       critical_flows: [{ name: 'Acceso seguro', source: 'user' }, { name: 'Dashboard protegido', source: 'user' }],
-      source_of_truth: { type: 'prd', ref: 'PRD.md', declared: true, source: 'user' },
+      source_of_truth: { type: 'prd', notes: 'PRD.md', declared: true, source: 'user' },
     });
 
     return { hostDir, workspaceDir, appService, bootstrap, callHostTool };
@@ -259,6 +262,25 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       : '';
     return { res, parsed, text: textVal };
   };
+
+  /** Stands in for the visible window only: it opens headless and `human` acts on its first page. */
+  async function simulateHumanWindow(human: (context: BrowserContext, page: Page) => Promise<void>) {
+    const { chromium } = await import('playwright-core');
+    const launch = chromium.launch.bind(chromium);
+    return vi.spyOn(chromium, 'launch').mockImplementation(async (options) => {
+      const browser = await launch({ ...options, headless: true });
+      if (options?.headless === false) {
+        const newContext = browser.newContext.bind(browser);
+        browser.newContext = async (contextOptions) => {
+          const context = await newContext(contextOptions);
+          browser.newContext = newContext;
+          context.once('page', page => { page.once('domcontentloaded', () => { void human(context, page).catch(() => undefined); }); });
+          return context;
+        };
+      }
+      return browser;
+    });
+  }
 
   it('1. qap_discover protegido sin perfil: blocked auth_required y cero escrituras en disco', async () => {
     const { workspaceDir, callHostTool } = await createHostFixture();
@@ -545,7 +567,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       context: {
         roles: [{ name: 'admin' }],
         critical_flows: [{ name: 'Flujo 1', path: '/flujo1' }, { name: 'Flujo 2', path: '/flujo2' }],
-      },
+      } as unknown as CanExitOnboardingContext,
     });
     expect(g1.siguiente_accion.tipo).toBe('decision');
     expect(g1.siguiente_accion.pregunta?.id).toBe('scoping.modulos_a_probar');
@@ -620,6 +642,8 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       username: 'admin',
       role: 'admin',
       verified: false,
+      credential_source: 'ephemeral',
+      login_mode: 'auto',
     };
     expect(canExitScoping({ session: sessionWithAuth } as unknown as LifecycleState, [unverifiedProfile]).passed).toBe(false);
 
@@ -630,6 +654,8 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       username: 'tester',
       role: 'tester',
       verified: true,
+      credential_source: 'ephemeral',
+      login_mode: 'auto',
     };
     expect(canExitScoping({ session: sessionWithAuth } as unknown as LifecycleState, [verifiedWrongRole]).passed).toBe(false);
 
@@ -640,6 +666,8 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       username: 'admin',
       role: 'admin',
       verified: true,
+      credential_source: 'ephemeral',
+      login_mode: 'auto',
     };
     expect(canExitScoping({ session: sessionWithAuth } as unknown as LifecycleState, [verifiedAdmin]).passed).toBe(true);
 
@@ -700,43 +728,14 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
   });
 
   it('10. qap_auth_add con handoff: probado con doble de prueba que sustituye SOLO la ventana humana (resto real)', async () => {
-    const { chromium } = await import('playwright-core');
-    const origLaunch = chromium.launch.bind(chromium);
-    const launchSpy = vi.spyOn(chromium, 'launch').mockImplementation(async (opts) => {
-      if (opts && !opts.channel) {
-        for (const channel of ['chrome', 'msedge', undefined] as const) {
-          try {
-            return await origLaunch({ ...opts, ...(channel ? { channel } : {}) });
-          } catch { /* try next channel */ }
-        }
-      }
-      return origLaunch(opts);
+    // Declaración explícita de la excepción: el doble de prueba sustituye únicamente la ventana visible y la
+    // acción física del humano en ella; captura, aislamiento y verificación de la sesión son los reales.
+    const launchSpy = await simulateHumanWindow(async (context, page) => {
+      await context.addCookies([{ name: AUTH_COOKIE_NAME, value: AUTH_COOKIE_VALID_VALUE, domain: '127.0.0.1', path: '/' }]);
+      await page.goto(`${fixtureServer.baseUrl}/protected`);
     });
     try {
       const { callHostTool } = await createHostFixture(TEST_CREDENTIALS.password, true);
-    // Declaración explícita de la excepción: el doble de prueba sustituye únicamente la acción
-    // física del humano navegando en la ventana, ejecutando la navegación asistida en el BrowserContext real.
-    (globalThis as Record<string, unknown>).__QAP_HANDOFF_TEST_HOOK__ = (bCtx: unknown, baseUrl: string) => {
-      const ctx = bCtx as {
-        once: (ev: string, fn: (page: { goto: (url: string) => Promise<unknown> }) => void) => void;
-        addCookies: (cookies: unknown[]) => Promise<void>;
-      };
-      ctx.once('page', (page) => {
-        setTimeout(() => {
-          void (async () => {
-            await ctx.addCookies([
-              {
-                name: AUTH_COOKIE_NAME,
-                value: AUTH_COOKIE_VALID_VALUE,
-                domain: '127.0.0.1',
-                path: '/',
-              },
-            ]);
-            await page.goto(`${baseUrl}/protected`).catch(() => {});
-          })();
-        }, 200);
-      });
-    };
 
     await callHostTool('qap_session_plan', {
       modules: [
@@ -753,12 +752,14 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       method: 'handoff',
       role: 'operador',
       login_route: '/login',
+      verification_route: '/protected',
       post_login_condition: { type: 'selector_present', value: 'a[href="/dashboard"]' },
     });
 
       expect(parsed.status, JSON.stringify(parsed)).toBe('success');
-      expect(parsed.profile?.verified).toBe(true);
-      expect(parsed.profile?.login_mode).toBe('handoff');
+      expect(parsed).toMatchObject({ code: 'authentication_verified', profile: 'operador-handoff', environment: 'local', verified: true });
+      expect(JSON.stringify(parsed)).not.toContain(AUTH_COOKIE_VALID_VALUE);
+      expect(launchSpy.mock.calls.some(([options]) => options?.headless === false)).toBe(true);
     } finally {
       launchSpy.mockRestore();
     }
@@ -808,7 +809,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       env: 'local',
       password: SENTINEL_PASSWORD,
     });
-    expect(errRes.parsed.status).toBe('blocked');
+    expect(errRes.parsed).toEqual({ status: 'error', code: 'invalid_auth_arguments' });
     expect(errRes.text).not.toContain(SENTINEL_PASSWORD);
 
     // 2. No en ningún archivo bajo .qa/ ni hostDir (revisar recursivamente)
@@ -852,7 +853,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
 
     expect(parsed.status, JSON.stringify(parsed)).toBe('success');
     const plan = parsed.plan;
-    expect(plan.length).toBe(4);
+    expect(plan?.length).toBe(4);
 
     // Módulos de acceso primero: login_app y acceso_sso al inicio
     expect(isAuthPath(String(plan?.[0]?.path)) || plan?.[0]?.acceso).toBe(true);
@@ -873,7 +874,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
           { name: 'Flujo 1', path: '/flujo1' },
           { name: 'Flujo 2', path: '/flujo2' },
         ],
-      },
+      } as unknown as CanExitOnboardingContext,
     });
     if (gModulesMulti.siguiente_accion.pregunta) questionsToTest.push(gModulesMulti.siguiente_accion.pregunta);
 
@@ -975,29 +976,33 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
     }
   });
 
-  it('14. Timeout de handoff (C4): qap_auth_add devuelve blocked con razon handoff_timeout y reintento idempotente', async () => {
-    await callTool('qap_session_plan', {
-      modules: [{ module: 'auth', path: '/login', priority: 'high' }],
-      auth: { required: true, method: 'handoff', roles: ['admin'] },
-    });
+  it('14. Timeout de handoff (C4): qap_auth_add devuelve blocked con código handoff_timeout y reintento idempotente', async () => {
+    const launchSpy = await simulateHumanWindow(async () => { /* Nobody signs in. */ });
+    try {
+      const { callHostTool } = await createHostFixture(TEST_CREDENTIALS.password, true);
+      await callHostTool('qap_session_plan', {
+        modules: [{ module: 'auth', path: '/login', priority: 'high' }],
+        auth: { required: true, method: 'handoff', roles: ['admin'] },
+      });
+      const attempt = () => callHostTool('qap_auth_add', {
+        profile: 'admin-timeout',
+        env: 'local',
+        role: 'admin',
+        method: 'handoff',
+        login_route: '/login',
+        verification_route: '/protected',
+        post_login_condition: { type: 'selector_present', value: 'a[href="/dashboard"]' },
+        timeout_ms: 1500,
+      });
 
-    const { parsed } = await callTool('qap_auth_add', {
-      profile: 'admin-timeout',
-      env: 'local',
-      role: 'admin',
-      method: 'handoff',
-      login_route: '/login',
-      timeout_ms: 100,
-    });
-
-    expect(parsed.status).toBe('blocked');
-    expect(parsed.razon).toBe('handoff_timeout');
-    expect(parsed.desbloquear_con?.tool).toBe('qap_auth_add');
-    expect(parsed.siguiente_accion?.tipo).toBe('trabajo');
-    expect(parsed.siguiente_accion?.tool).toBe('qap_auth_add');
-    expect(parsed.siguiente_accion?.parametros?.profile).toBe('admin-timeout');
-    expect(parsed.siguiente_accion?.parametros?.method).toBe('handoff');
-    expect(parsed.siguiente_accion?.parametros?.role).toBe('admin');
+      const { parsed } = await attempt();
+      expect(parsed).toMatchObject({ status: 'blocked', code: 'handoff_timeout', category: 'human_authorization',
+        desbloquear_con: { mecanismo: 'local_host' } });
+      // El reintento parte limpio: ni login en curso ni sesión a medias.
+      expect((await attempt()).parsed).toEqual(parsed);
+    } finally {
+      launchSpy.mockRestore();
+    }
   });
 
   it('15. Guard de cliente asíncrono lento (~1200ms) en qap_discover: responde blocked auth_required y cero escrituras en .qa/modules (C3c)', async () => {

@@ -901,6 +901,33 @@ export class QapApplicationService {
     });
   }
 
+  /**
+   * Closes the deletion epoch of a host-confirmed reset: removes its tombstone and completes the root
+   * cleanup in ONE transaction, so no failure can leave one without the other. Until it commits the root
+   * stays tombstoned with cleanup `pending`, which blocks any new authorization. The caller must have
+   * purged the host registries first, inside the same coordinator section.
+   * Returns false when this exact epoch was already closed (safe retry); throws on any other epoch.
+   */
+  completeResetDeletion(canonicalRoot: string, expected: { projectId: string; deletedAt: string; generation: string }): boolean {
+    return this.#operations.run(() => this.#store.transaction('IMMEDIATE', () => {
+      const state = this.getRootDeletionState(canonicalRoot);
+      if (!state || state.version !== 1 || state.generation !== expected.generation ||
+          state.project_id !== expected.projectId || state.deleted_at !== expected.deletedAt) {
+        throw new ApplicationServiceError('project_deletion_state_changed', 'El estado de borrado cambió; no se cierra la limpieza.');
+      }
+      const removed = Number(this.#store.run('DELETE FROM deletion_tombstones WHERE root_hash = ? AND project_id = ? AND deleted_at = ?',
+        state.root_hash, expected.projectId, expected.deletedAt).changes) === 1;
+      if (state.cleanup_status === 'completed') return removed;
+      // A recovery also consumes the tombstone; its project owns the root now, so this retry must not touch it.
+      if (!removed && (this.findActiveProjectByRoot(canonicalRoot) || this.isRootDeletionInProgress(canonicalRoot))) {
+        throw new ApplicationServiceError('project_deletion_state_changed', 'El proyecto fue recuperado; no se cierra la limpieza.');
+      }
+      this.#store.run('UPDATE host_session_state SET value = ?, updated_at = ? WHERE key = ?',
+        JSON.stringify({ ...state, cleanup_status: 'completed' }), new Date().toISOString(), deletionStateKey(state.root_hash));
+      return true;
+    }));
+  }
+
   isRootDeletionInProgress(canonicalRoot: string): boolean {
     return Boolean(this.#store.get("SELECT project_id FROM projects WHERE root_hash = ? AND status = 'deleting' LIMIT 1",
       hashCanonicalRoot(assertSafeHostPath(canonicalRoot))));
@@ -2876,6 +2903,7 @@ export class QapApplicationService {
     readonly sourceRef: string;
     readonly format: 'md' | 'markdown' | 'txt' | 'inline_text';
     readonly rawContent: string;
+    readonly proposalOnly?: boolean;
     readonly analyzedBy: 'agent' | 'heuristic';
     readonly extracted: IngestedDocumentRecord['extracted'];
     readonly discrepancies?: ReadonlyArray<Omit<ContextDiscrepancy, 'discrepancy_id'>>;
@@ -2954,13 +2982,14 @@ export class QapApplicationService {
         for (let idx = 0; idx < parsedDocRules.rules.length; idx += 1) {
           const parsedRule = parsedDocRules.rules[idx]!;
           const deterministicRuleId =
-            parsedRule.ruleId ??
+            (!input.proposalOnly && parsedRule.ruleId) ||
             `srule-${createHash('sha256')
               .update(`${persistedDocId}|${idx}|${parsedRule.ruleKey}|${parsedRule.routePathname ?? '*'}|${parsedRule.environmentName ?? ''}|${parsedRule.tenantId ?? ''}|${parsedRule.role ?? ''}`)
               .digest('hex')
               .slice(0, 12)}`;
           this.writeScopedBusinessRuleRow({
             ...parsedRule,
+            ...(input.proposalOnly ? { authorityStatus: 'unaccredited' as const } : {}),
             ruleId: deterministicRuleId,
             projectId: input.projectId,
             sourceKind: 'ingested_doc',

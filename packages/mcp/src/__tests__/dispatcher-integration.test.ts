@@ -9,11 +9,12 @@ import { LockManager } from '@qap/knowledge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type IMcpToolHandler } from '../dispatcher.js';
-import { createMcpServer, type McpServerOptions } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+import type { McpServerOptions } from '../server.js';
 
-const connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }> = [];
+const connections: Array<{ client: Client; server: ReturnType<typeof createAuthorizedMcpServer> }> = [];
 async function connect(options?: McpServerOptions): Promise<Client> {
-  const server = createMcpServer(options);
+  const server = createAuthorizedMcpServer(options);
   const client = new Client({ name: 'dispatcher-test', version: '1.0.0' });
   connections.push({ client, server });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -84,8 +85,8 @@ describe('real MCP client/server via linked transports', () => {
     const handler = synthetic();
     const client = await connect({ handlers: [handler] });
     const catalog = await client.listTools();
-    expect(catalog.tools).toHaveLength(22);
-    expect(new Set(catalog.tools.map(tool => tool.name)).size).toBe(22);
+    expect(catalog.tools).toHaveLength(20);
+    expect(new Set(catalog.tools.map(tool => tool.name)).size).toBe(20);
     expect(catalog.tools.at(-1)).toEqual(handler.definition);
     const result = await client.callTool({ name: 'test_synthetic', arguments: { value: 'hello' } });
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ args: { value: 'hello' }, hasSignal: true }) }]);
@@ -95,8 +96,8 @@ describe('real MCP client/server via linked transports', () => {
   it('isolates registries and preserves unknown-tool legacy errors', async () => {
     const extended = await connect({ handlers: [synthetic()] });
     const production = await connect();
-    expect((await extended.listTools()).tools).toHaveLength(22);
-    expect((await production.listTools()).tools).toHaveLength(21);
+    expect((await extended.listTools()).tools).toHaveLength(20);
+    expect((await production.listTools()).tools).toHaveLength(19);
     expect(await production.callTool({ name: 'test_synthetic' })).toEqual({
       isError: true, content: [{ type: 'text', text: 'Tool no reconocida: test_synthetic' }],
     });
@@ -104,9 +105,9 @@ describe('real MCP client/server via linked transports', () => {
 
   it('rejects legacy collisions and duplicate injected names at startup', () => {
     const handler = synthetic();
-    expect(() => createMcpServer({ handlers: [handler, handler] })).toThrow();
+    expect(() => createAuthorizedMcpServer({ handlers: [handler, handler] })).toThrow();
     handler.definition.name = 'qap_status';
-    expect(() => createMcpServer({ handlers: [handler] })).toThrow();
+    expect(() => createAuthorizedMcpServer({ handlers: [handler] })).toThrow();
   });
 
   it('preserves 16 definitions, order, prompts and legacy rules schema; adds explicit canonical interview operations', async () => {
@@ -172,12 +173,13 @@ describe('real MCP client/server via linked transports', () => {
     expect(tools.find(t => t.name === 'qap_project_reset')!.inputSchema).toMatchObject({
       additionalProperties: false, required: ['targetPath', 'phase'], properties: { phase: { enum: ['preview', 'confirm'] } },
     });
-    expect(tools).toHaveLength(21);
-    expect(new Set(tools.map(t => t.name)).size).toBe(21);
+    // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
+    expect(tools).toHaveLength(19);
+    expect(new Set(tools.map(t => t.name)).size).toBe(19);
     expect(tools.map(t => t.name)).toEqual([
       'qap_status', 'qap_init', 'qap_project', 'qap_auth_add', 'qap_auth_provision', 'qap_auth_list',
       'qap_context_set', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_plan',
-      'qap_validate', 'qap_test', 'qap_report', 'qap_server', 'qap_prune', 'qap_rules_set',
+      'qap_test', 'qap_report', 'qap_prune', 'qap_rules_set',
       'qap_module_close', 'qap_session_close', 'qap_project_reset', 'qap_start',
     ]);
     // Block 1 retired contradictory qap_clean in favor of qap_project.
@@ -185,6 +187,28 @@ describe('real MCP client/server via linked transports', () => {
     const projectTool = tools.find(t => t.name === 'qap_project')!;
     expect(projectTool).toBeDefined();
     expect(projectTool.inputSchema.required).toEqual(['action']);
+    // The frozen vNext-010 surface plus every later intentional change, spelled out exactly.
+    type Properties = Record<string, Record<string, unknown>>;
+    const evolved = structuredClone(oldTools.filter(tool => !['qap_server', 'qap_validate'].includes(tool.name)));
+    const properties = (name: string) => evolved.find(tool => tool.name === name)!.inputSchema.properties as Properties;
+    for (const tool of evolved) {
+      // Tools compared through their frozen definition above keep the original text.
+      if (['qap_clean', 'qap_auth_add', 'qap_auth_list'].includes(tool.name)) continue;
+      const target = (tool.inputSchema.properties as Properties).targetPath;
+      if (target) target.description = 'Ruta absoluta del workspace del proyecto objetivo. Requerida cuando el host no anuncia una única raíz o al iniciar/cambiar de proyecto explícitamente.';
+    }
+    properties('qap_context_set').source_of_truth.description =
+      'Objeto con type y notes o ref igual al doc_id ya ingerido en este proyecto. Nunca envíes rutas. La declaración no acredita reglas.';
+    const candidate = properties('qap_session_plan').desde_candidatos.items as { oneOf: Array<{ type: string; properties?: Properties }> };
+    const planObject = candidate.oneOf.find(option => option.type === 'object') as { properties: Properties };
+    planObject.properties.flujos = { type: 'array', items: { type: 'string' } };
+    planObject.properties.priority = { type: 'string', enum: ['high', 'medium', 'low'] };
+    // Discovery never accepts secrets or the legacy profile alias; restarting the inventory is explicit.
+    delete properties('qap_discover').credentials;
+    delete properties('qap_discover').profileId;
+    properties('qap_discover').restart_inventory = { type: 'boolean',
+      description: 'Inicia una nueva captura del inventario inicial en el mismo alcance cuando se solicita actualizarlo explícitamente.' };
+    properties('qap_test').module.description = 'Módulo del plan vigente';
     expect({ tools: tools.filter(tool => !['qap_start', 'qap_auth_provision', 'qap_project_reset'].includes(tool.name)).map(tool => {
       if (tool.name === 'qap_project') {
         return oldTools.find(t => t.name === 'qap_clean')!;
@@ -244,7 +268,8 @@ describe('real MCP client/server via linked transports', () => {
       delete properties.rule_resolution;
       return { ...tool, description: oldTools.find(t => t.name === tool.name)!.description,
         inputSchema: { ...tool.inputSchema, properties } };
-    }), prompts: (await client.listPrompts()).prompts }).toEqual(baseline);
+    }), prompts: (await client.listPrompts()).prompts }).toEqual({ ...baseline,
+      tools: evolved });
 
     expect(await client.getPrompt({ name: 'qap_start' })).toEqual({
       description: 'Onboarding paso a paso para QAP',
@@ -255,7 +280,7 @@ describe('real MCP client/server via linked transports', () => {
   it('runs informative legacy status on an empty disposable fixture', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'qap-dispatcher-'));
     try {
-      const client = await connect();
+      const client = await connect({ projectRoots: [directory] });
       const result = await client.callTool({ name: 'qap_status', arguments: { targetPath: directory } });
       expect(result.isError).toBeFalsy();
       expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'text', text: expect.stringContaining('"initialized": false') })]));

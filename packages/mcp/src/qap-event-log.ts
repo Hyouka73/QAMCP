@@ -18,7 +18,7 @@ export interface QapEventInput {
 }
 
 const RESULT_FIELDS = ['status', 'code', 'fase', 'phase', 'verified', 'retryable', 'execution_state', 'closure_state',
-  'authorization_feature', 'client_action', 'client_error_code'];
+  'authorization_feature', 'client_action', 'client_error_name', 'client_error_code'];
 const REFERENCE_FIELDS = ['targetPath', 'project_id', 'campaign_id', 'session_id', 'plan_revision_id',
   'discovery_revision_id', 'execution_id', 'executionId', 'case_id', 'module', 'error_id', 'diagnostic_id'];
 const SYSTEM_ERROR_CODES = new Set(['EACCES', 'EPERM', 'ENOENT', 'EEXIST', 'EBUSY', 'ENOSPC', 'EIO', 'EXDEV',
@@ -200,6 +200,7 @@ export class QapEventLog {
       result: { content: [{ type: 'text', text: JSON.stringify({ status,
         code: `native_elicitation_${diagnostic.reason}`, authorization: { state: diagnostic.outcome },
         authorization_feature: diagnostic.feature, client_action: diagnostic.clientAction,
+        client_error_name: diagnostic.clientErrorName,
         client_error_code: diagnostic.clientErrorCode,
       }) }] },
       durationMs: diagnostic.durationMs });

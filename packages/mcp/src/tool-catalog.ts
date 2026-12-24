@@ -265,7 +265,7 @@ export const TOOLS: Tool[] = [
           description: 'Flujos o procesos clave de negocio',
         },
         source_of_truth: {
-          description: 'Declaración o referencia de la fuente de verdad del proyecto (objeto o string con la ruta)',
+          description: 'Objeto con type y notes o ref igual al doc_id ya ingerido en este proyecto. Nunca envíes rutas. La declaración no acredita reglas.',
         },
         base_url: {
           type: 'string',
@@ -899,6 +899,8 @@ export const TOOLS: Tool[] = [
       properties: {
         targetPath: TARGET_PATH_PROP,
         base_url: { type: 'string', description: 'URL HTTP/HTTPS del sistema indicada por el usuario, sin credenciales.' },
+        modules: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'string' },
+          description: 'Restringe el plan y las ejecuciones a estas claves solo si se solicitó un subconjunto.' },
         refresh_discovery: { type: 'boolean', description: 'Vuelve a observar la entrada cuando se solicita una actualización del inventario.' },
         conversation_id: { type: 'string', format: 'uuid', description: 'ID emitido por QAP para reanudar una conversación.' },
       },

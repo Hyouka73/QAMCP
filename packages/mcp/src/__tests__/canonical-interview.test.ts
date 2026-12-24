@@ -11,7 +11,7 @@ import { SqliteKnowledgeAdapter } from '@qap/knowledge';
 import { validateExpectedRequirement } from '@qap/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createMcpServer } from '../server.js';
+import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 import { CanonicalInterviewService, type HumanReviewRequest, type HumanReviewDecision, type IHumanReviewGateway } from '../handlers/canonical-interview-service.js';
 import { ModuleObservationBridge, type BridgeContext } from '../handlers/module-observation-bridge.js';
 import { SqliteModuleClosureStore, type IModuleClosureStore } from '../handlers/module-closure-store.js';
@@ -20,7 +20,7 @@ const time = '2026-10-30T12:00:00.000Z';
 const canary = 'PRIVATE_R3_UNTRUSTED_7b91';
 const trace = { source: 'synthetic', recorded_by: 'fixture', recorded_at: time, reason: 'Authorized synthetic fixture', review: 'unreviewed' as const, evidence_refs: [] };
 const roots: string[] = [], stores: SqliteKnowledgeAdapter[] = [], closureStores: SqliteModuleClosureStore[] = [];
-const connections: Array<{ client: Client; server: ReturnType<typeof createMcpServer> }> = [];
+const connections: Array<{ client: Client; server: ReturnType<typeof createAuthorizedMcpServer> }> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const c of connections.splice(0)) { await c.client.close(); await c.server.close(); }
@@ -90,7 +90,7 @@ async function fixture(gateway?: IHumanReviewGateway) {
     return { evidence, observations, receipt: receipt! };
   }
   async function connect(moduleClosureStore?: IModuleClosureStore) {
-    const server = createMcpServer({ projectRoots: [root], knowledgeBindings: [{ ...context, store, humanReviewGateway: gateway,
+    const server = createAuthorizedMcpServer({ projectRoots: [root], knowledgeBindings: [{ ...context, store, humanReviewGateway: gateway,
       ...(moduleClosureStore ? { moduleClosureStore } : {}) }] });
     const client = new Client({ name: 'canonical-interview-test', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair(); connections.push({ client, server });

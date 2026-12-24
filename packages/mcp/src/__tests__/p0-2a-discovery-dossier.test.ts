@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CredentialProvider, CredentialReference } from '@qap/shared';
+import type { CredentialReference, ICredentialProvider } from '@qap/auth';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { computeDossierContentHash, type DiscoveryDossierCanonical } from '../application/discovery-dossier.js';
@@ -17,12 +17,14 @@ import type { IDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import type { IAuthAuthorizer } from '../auth-authorizer.js';
 
 import { startProtectedSpaStaging, type ProtectedSpaStagingController } from './fixtures/protected-spa-staging.js';
+import { toolText } from './helpers/tool-result.js';
+import { authorizeRoot } from './fixtures/authorized-host.js';
 
-class TestMemoryCredentialProvider implements CredentialProvider {
+class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
 
   private key(ref: CredentialReference): string {
-    return `${ref.project_id}:${ref.profile_id}:${ref.account}`;
+    return `${ref.projectId}:${ref.auth_profile_id}:${ref.account}`;
   }
 
   async set(ref: CredentialReference, secret: { username?: string; password?: string; token?: string }): Promise<void> {
@@ -36,6 +38,10 @@ class TestMemoryCredentialProvider implements CredentialProvider {
 
   async delete(ref: CredentialReference): Promise<boolean> {
     return this.entries.delete(this.key(ref));
+  }
+
+  close(): void {
+    // No-op como el keychain nativo: las entradas sobreviven al reinicio del servicio.
   }
 }
 
@@ -54,7 +60,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     }
   });
 
-  function makeHostEnv(credentialProvider: CredentialProvider) {
+  function makeHostEnv(credentialProvider: ICredentialProvider) {
     const tempBase = mkdtempSync(join(tmpdir(), 'qap-p02a-'));
     const hostRoot = join(tempBase, 'host');
     const workspaceRoot = join(tempBase, 'workspace-staging');
@@ -65,7 +71,10 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
 
     const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider });
     const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
+    authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), otherWorkspaceRoot);
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
 
@@ -101,6 +110,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const connectServer = async (overrides: Partial<McpServerOptions> = {}) => {
       const server = createMcpServer({
         workspaceBootstrap: bootstrap,
+        multiProjectRuntime: true,
+        silentBoundScope: true,
         applicationService: bootstrap.appService,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
@@ -124,7 +135,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
           name,
           arguments: { targetPath: workspaceRoot, ...args },
         });
-        const text = (res.content[0] as { type: string; text: string })?.text ?? '{}';
+        const text = toolText(res);
         return {
           isError: Boolean(res.isError),
           rawText: text,
@@ -181,10 +192,10 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const authRes = await session1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-a',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authRes.isError, authRes.rawText).toBe(false);
     expect(authRes.data.status).toBe('success');
@@ -282,6 +293,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     unlinkSync(moduleMdPath);
 
     const session2 = await env.connectServer();
+    // A new multi-project session never adopts a historical project on its own
+    expect((await session2.call('qap_project', { action: 'select', project_id: projectId })).isError).toBe(false);
 
     // Read-only consultation inspects rev1 without overwriting disk; INDEX keeps pointing to published rev2
     const dossierRes = await session2.call('qap_project', {
@@ -304,16 +317,17 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     expect(existsSync(indexMdPath)).toBe(false);
     expect(existsSync(moduleMdPath)).toBe(false);
 
-    // Explicit regeneration restores INDEX.md and published scope pages from SQLite
+    // Regeneration is disabled for the agent: nothing is written and SQLite keeps serving the published index
     const regenRes = await session2.call('qap_project', {
       action: 'discovery_dossier_regenerate',
       project_id: projectId,
     });
-    expect(regenRes.isError, regenRes.rawText).toBe(false);
-    expect(regenRes.data.regenerated).toBe(true);
-    expect(existsSync(indexMdPath)).toBe(true);
-    expect(existsSync(moduleMdPath)).toBe(true);
-    expect(readFileSync(indexMdPath, 'utf8')).toContain(rev2);
+    expect(regenRes.isError, regenRes.rawText).toBe(true);
+    expect(regenRes.data.code).toBe('operation_disabled');
+    expect(existsSync(indexMdPath)).toBe(false);
+    expect(existsSync(moduleMdPath)).toBe(false);
+    const publishedRes = await session2.call('qap_project', { action: 'discovery_dossier', project_id: projectId });
+    expect(publishedRes.data.index_markdown).toContain(rev2);
 
     // 6. Plan using rev1 after restart WITHOUT launching another crawler; DOM observations never confirm business rules
     const appRequestsBeforePlan = staging.visitedRequests.filter((r) => r.url.startsWith('/app')).length;
@@ -397,8 +411,11 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     expect(missingRev.data.code).toBe('discovery_revision_not_found');
 
     // Different project scope rejection
+    const otherProject = await session2.call('qap_project', { action: 'create', targetPath: env.otherWorkspaceRoot,
+      canonical_root: env.otherWorkspaceRoot, name: 'Otro Proyecto', base_url: staging.origin, env_name: 'staging' });
+    expect(otherProject.isError, otherProject.rawText).toBe(false);
     const otherStatus = await session2.call('qap_status', { targetPath: env.otherWorkspaceRoot });
-    expect(otherStatus.isError).toBe(false);
+    expect(otherStatus.isError, otherStatus.rawText).toBe(false);
     const otherProjPlan = await session2.call('qap_plan', {
       targetPath: env.otherWorkspaceRoot,
       module: 'portal-pedidos',
@@ -424,7 +441,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     mkdirSync(workspaceRoot, { recursive: true });
     mkdirSync(otherWorkspaceRoot, { recursive: true });
 
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
@@ -461,8 +478,13 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const openIsolatedSession = async () => {
       const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider: creds });
       const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+      // The local operator authorized this workspace beforehand.
+      authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
+      authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), otherWorkspaceRoot);
       const server = createMcpServer({
         workspaceBootstrap: bootstrap,
+        multiProjectRuntime: true,
+        silentBoundScope: true,
         applicationService: bootstrap.appService,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
@@ -489,7 +511,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
           name,
           arguments: { targetPath: workspaceRoot, ...args },
         });
-        const text = (res.content[0] as { type: string; text: string })?.text ?? '{}';
+        const text = toolText(res);
         return {
           isError: Boolean(res.isError),
           rawText: text,
@@ -525,10 +547,10 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const authA = await s1.call('qap_auth_add', {
       profile: 'operador-a',
       username: 'qa.tenant_a',
-      method: 'auto',
       role: 'operador',
       tenant_id: 'tenant-a',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authA.isError, authA.rawText).toBe(false);
     expect(authA.data.status).toBe('success');
@@ -548,10 +570,10 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const authB = await s1.call('qap_auth_add', {
       profile: 'auditor-b',
       username: 'qa.tenant_b',
-      method: 'auto',
       role: 'auditor',
       tenant_id: 'tenant-b',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authB.isError, authB.rawText).toBe(false);
     expect(authB.data.status).toBe('success');
@@ -660,6 +682,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     // Close BOTH MCP server AND QapApplicationService/SQLite, then reopen fresh instances from disk
     await s1.closeAll();
     const s2 = await openIsolatedSession();
+    // A new multi-project session never adopts a historical project on its own
+    expect((await s2.call('qap_project', { action: 'select', project_id: projectId })).isError).toBe(false);
 
     // Equivalent run after full SQLite + service reopen reuses revA2 (normalizing alias -> profAId)
     const discReused = await s2.call('qap_discover', {
@@ -692,22 +716,25 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     expect(readFileSync(docAPath, 'utf8')).toContain(revA2);
     expect(readFileSync(docBPath, 'utf8')).toContain(revB1);
 
-    // Delete entire .qa/discovery directory and regenerate all published scope pages from SQLite
+    // Delete entire .qa/discovery directory: both published scopes stay consultable from SQLite, without disk writes
     rmSync(join(workspaceRoot, '.qa', 'discovery'), { recursive: true, force: true });
     expect(existsSync(indexPath)).toBe(false);
     const regenAll = await s2.call('qap_project', {
       action: 'discovery_dossier_regenerate',
       project_id: projectId,
     });
-    expect(regenAll.isError, regenAll.rawText).toBe(false);
-    expect(regenAll.data.published_count).toBe(2);
-    expect(existsSync(indexPath)).toBe(true);
-    expect(existsSync(docAPath)).toBe(true);
-    expect(existsSync(docBPath)).toBe(true);
-    expect(readFileSync(indexPath, 'utf8')).toContain(revA2);
-    expect(readFileSync(indexPath, 'utf8')).toContain(revB1);
+    expect(regenAll.isError, regenAll.rawText).toBe(true);
+    expect(regenAll.data.code).toBe('operation_disabled');
+    const publishedAll = await s2.call('qap_project', { action: 'discovery_dossier', project_id: projectId });
+    expect(publishedAll.data.published_revisions.map((r: { revision_id: string }) => r.revision_id).sort())
+      .toEqual([revA2, revB1].sort());
+    expect(publishedAll.data.index_markdown).toContain(revA2);
+    expect(publishedAll.data.index_markdown).toContain(revB1);
+    expect(existsSync(indexPath)).toBe(false);
+    expect(existsSync(docAPath)).toBe(false);
+    expect(existsSync(docBPath)).toBe(false);
 
-    // Reject targetPath vs project_id disagreement on both read and regenerate
+    // Reject targetPath vs project_id disagreement on read without revealing the foreign project; regeneration stays disabled
     const createOther = await s2.call('qap_project', {
       action: 'create',
       targetPath: otherWorkspaceRoot,
@@ -723,14 +750,15 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
       project_id: projectId,
     });
     expect(readMismatch.isError).toBe(true);
-    expect(readMismatch.data.code).toBe('project_root_mismatch');
+    expect(readMismatch.data.code).toBe('project_not_found');
+    expect(readMismatch.rawText).not.toContain(revA2);
     const regenMismatch = await s2.call('qap_project', {
       action: 'discovery_dossier_regenerate',
       targetPath: otherWorkspaceRoot,
       project_id: projectId,
     });
     expect(regenMismatch.isError).toBe(true);
-    expect(regenMismatch.data.code).toBe('project_root_mismatch');
+    expect(regenMismatch.data.code).toBe('project_not_found');
 
     // Reselect primary project so active context matches workspaceRoot
     await s2.call('qap_project', { action: 'select', project_id: projectId });
@@ -843,9 +871,9 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const authStaging = await s1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authStaging.isError, authStaging.rawText).toBe(false);
     expect(authStaging.data.status).toBe('success');
@@ -971,7 +999,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     mkdirSync(hostRoot, { recursive: true });
     mkdirSync(workspaceRoot, { recursive: true });
 
-    const registryPath = join(hostRoot, 'authorized-workspaces.json');
+    const registryPath = join(hostRoot, 'authorized-roots.json');
     const discoveryRegistryPath = join(hostRoot, 'authorized-discoveries.json');
     const authRegistryPath = join(hostRoot, 'authorized-auth.json');
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
@@ -1008,8 +1036,12 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const openSession = async () => {
       const appService = new QapApplicationService({ hostRootDir: hostRoot, credentialProvider: creds });
       const bootstrap = new WorkspaceBootstrap(hostRoot, appService);
+      // The local operator authorized this workspace beforehand.
+      authorizeRoot(appService, join(hostRoot, 'authorized-roots.json'), workspaceRoot);
       const server = createMcpServer({
         workspaceBootstrap: bootstrap,
+        multiProjectRuntime: true,
+        silentBoundScope: true,
         applicationService: bootstrap.appService,
         workspaceAuthorizer,
         hostRegistryPath: registryPath,
@@ -1036,7 +1068,7 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
           name,
           arguments: { targetPath: workspaceRoot, ...args },
         });
-        const text = (res.content[0] as { type: string; text: string })?.text ?? '{}';
+        const text = toolText(res);
         return {
           isError: Boolean(res.isError),
           rawText: text,
@@ -1072,9 +1104,9 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     const authRes = await s1.call('qap_auth_add', {
       profile: 'operador-staging',
       username: 'qa.operator',
-      method: 'auto',
       role: 'operador',
       login_route: '/login',
+      method: 'auto',
     });
     expect(authRes.isError, authRes.rawText).toBe(false);
 
@@ -1128,6 +1160,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     rmSync(join(workspaceRoot, '.qa', 'discovery'), { recursive: true, force: true });
 
     const s2 = await openSession();
+    // A new multi-project session never adopts a historical project on its own
+    expect((await s2.call('qap_project', { action: 'select', project_id: projectId })).isError).toBe(false);
 
     // Immutable created_at of revA was NOT mutated; revB remains in history
     expect(s2.appService.getDiscoveryRevision(revA)!.created_at).toBe(originalCreatedAtA);
@@ -1150,16 +1184,15 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     expect(histB.data.published_revisions[0].revision_id).toBe(revA);
     expect(existsSync(indexPath)).toBe(false);
 
-    // Regeneration restores INDEX.md and scope page pointing to active head revA
+    // Regeneration is disabled and leaves the disk untouched; the active head revA is served from SQLite (above)
     const regen = await s2.call('qap_project', {
       action: 'discovery_dossier_regenerate',
       project_id: projectId,
     });
-    expect(regen.isError, regen.rawText).toBe(false);
-    expect(existsSync(indexPath)).toBe(true);
-    expect(existsSync(docPath)).toBe(true);
-    expect(readFileSync(indexPath, 'utf8')).toContain(revA);
-    expect(readFileSync(docPath, 'utf8')).toContain(revA);
+    expect(regen.isError, regen.rawText).toBe(true);
+    expect(regen.data.code).toBe('operation_disabled');
+    expect(existsSync(indexPath)).toBe(false);
+    expect(existsSync(docPath)).toBe(false);
 
     // Implicit planning selects active revA (v1, without v2 'buscar' control), NOT revB
     const planImplicitAfterABA = await s2.call('qap_plan', {

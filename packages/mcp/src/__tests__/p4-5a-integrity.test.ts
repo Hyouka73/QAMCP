@@ -10,6 +10,7 @@ import type { IDiscoveryAuthorizer } from '../discovery-authorizer.js';
 import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
+import { authorizeRoot, createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 vi.mock('playwright-core', () => ({
   chromium: {
@@ -119,7 +120,7 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
       })),
     };
     // Explicit authorization belongs to the host fixture, not targetPath.
-    server = createMcpServer({ projectRoots: [tempDir], discoveryAuthorizer });
+    server = createAuthorizedMcpServer({ projectRoots: [tempDir], discoveryAuthorizer });
     // @ts-expect-error accessing internal handler
     handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value);
   });
@@ -148,7 +149,7 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
       objective: 'Plataforma segura con múltiples roles y permisos estrictos',
       critical_flows: [{ name: 'login', description: 'Flujo de login seguro' }],
       roles: [{ name: 'admin', description: 'Administrador' }, { name: 'editor', description: 'Editor de contenidos' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
     });
 
     // 1. auth.required true sin roles: bloquea
@@ -195,7 +196,7 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
       objective: 'Plataforma de prueba inicial para compras y catálogo',
       critical_flows: [{ name: 'compra', description: 'Flujo de compra' }],
       roles: [{ name: 'cliente', description: 'Cliente comprador' }],
-      source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+      source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
     });
 
     // 1. Elegir "corregir" en la tarjeta de resumen -> emite selección múltiple de campos
@@ -239,6 +240,8 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
     mkdirSync(workspaceDir, { recursive: true });
     const appService = new QapApplicationService({ hostRootDir: hostDir });
     const bootstrap = new WorkspaceBootstrap(hostDir, appService);
+    // The local operator authorized this workspace beforehand.
+    authorizeRoot(appService, join(hostDir, 'authorized-roots.json'), workspaceDir);
     const workspaceAuthorizer: IWorkspaceAuthorizer = {
       requestAuthorization: vi.fn(async ({ canonicalPath }) => ({
         decision: 'approved' as const,
@@ -258,7 +261,7 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
       workspaceBootstrap: bootstrap,
       applicationService: bootstrap.appService,
       workspaceAuthorizer,
-      hostRegistryPath: join(hostDir, 'authorized-workspaces.json'),
+      hostRegistryPath: join(hostDir, 'authorized-roots.json'),
       discoveryAuthorizer,
       hostDiscoveryRegistryPath: join(hostDir, 'authorized-discoveries.json'),
     });
@@ -278,7 +281,7 @@ describe('P4.5-A Suite de Integridad de Conocimiento (Criterios 2, 3, 4, C7, C9a
         objective: 'Evaluación de compuerta auth.required sin roles',
         critical_flows: [{ name: 'f1', description: 'Flujo' }],
         roles: [{ name: 'operador', description: 'Operador del sistema' }],
-        source_of_truth: { type: 'prd', declared: true, ref: 'prd-inline' },
+        source_of_truth: { type: 'prd', declared: true, notes: 'prd-inline' },
       });
 
       // 1. Session plan con auth.required: true y method definido pero sin roles (en fase SCOPING)

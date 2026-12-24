@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { normalizeSlug } from '@qap/shared';
+import { normalizeSlug, type AuthProfileRecord } from '@qap/shared';
 
 import type { QapApplicationService } from '../application/application-service.js';
 import type { RuleAssertType } from '../application/scoped-rule-resolver.js';
@@ -44,6 +44,29 @@ function cleanText(v: unknown, max: number): v is string {
     v.length <= max &&
     ![...v].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
   );
+}
+
+/** A role selects its registered profile; an unknown or shared role never falls back to another scope. */
+function resolveDiscoveryScope(
+  appService: QapApplicationService,
+  profiles: readonly AuthProfileRecord[],
+  input: { readonly projectId: string; readonly moduleName: string; readonly environment?: string; readonly tenantId?: string },
+  role: string | undefined,
+): ReturnType<QapApplicationService['resolveEffectiveScope']> {
+  const implicit = appService.resolveEffectiveScope(input);
+  if (role === undefined || (implicit.ok && implicit.scope.role === role)) return implicit;
+  const matches = profiles
+    .filter((p) => p.role_name === role && p.status !== 'revoked')
+    .map((p) => appService.resolveEffectiveScope({ ...input, profile: p.profile_id }))
+    .filter((attempt) => attempt.ok);
+  if (matches.length === 1) return matches[0]!;
+  return {
+    ok: false,
+    code: matches.length ? 'ambiguous_auth_profile' : 'profile_not_found',
+    reason: `El rol '${role}' no identifica un único perfil vigente en el alcance indicado.`,
+    question: `¿Qué revisión de Discovery corresponde al rol '${role}'?`,
+    field: 'profile',
+  };
 }
 
 export async function handleScopedRuleResolution(params: {
@@ -115,15 +138,17 @@ export async function handleScopedRuleResolution(params: {
   const discoveryRevisionId = cleanText(cmd.discovery_revision_id, 120)
     ? cmd.discovery_revision_id.trim()
     : null;
+  // Same scope resolution as qap_plan: a revision is keyed by the full application,
+  // environment and profile identity, never by the display defaults above.
+  const scopeAttempt = discoveryRevisionId ? null : resolveDiscoveryScope(appService, snapshot.profiles, {
+    projectId: project.project_id,
+    moduleName,
+    ...(cleanText(cmd.environment, 120) ? { environment: envName } : {}),
+    ...(cleanText(cmd.tenant_id, 120) ? { tenantId } : {}),
+  }, cleanText(cmd.role, 120) && role !== 'default' ? role : undefined);
   const revision = discoveryRevisionId
     ? appService.getDiscoveryRevision(discoveryRevisionId)
-    : appService.findLatestDiscoveryRevisionForScope({
-        project_id: project.project_id,
-        environment_name: envName,
-        tenant_id: tenantId,
-        role,
-        module_key: modKey,
-      });
+    : scopeAttempt?.ok ? appService.findLatestDiscoveryRevisionForScope(scopeAttempt.scope) : null;
 
   const requestedQuestionId = cleanText(cmd.question_id, 160) ? cmd.question_id.trim() : '';
   const requestedRuleKey = cleanText(cmd.rule_key, 120) ? cmd.rule_key.trim() : '';
@@ -159,6 +184,10 @@ export async function handleScopedRuleResolution(params: {
   if (!questionId || !questionText || !title || expectedOutcome.length < 3) {
     return blocked('invalid_rule_resolution_payload', {
       razon: 'Se requieren question_id, question_text (o ambigüedad en Discovery), title y expected_outcome sustantivo.',
+      ...(scopeAttempt && !scopeAttempt.ok ? { scope_unresolved: {
+        code: scopeAttempt.code, question: scopeAttempt.question, field: scopeAttempt.field,
+        ...(scopeAttempt.options ? { options: scopeAttempt.options } : {}),
+      } } : {}),
     });
   }
 

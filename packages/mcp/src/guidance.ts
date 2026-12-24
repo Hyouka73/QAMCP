@@ -218,20 +218,17 @@ export function getPhaseGuidance(
       }
       // E3a: Con fuente declarada e ingerible (existente en workspace) y campos sin propuesta, siguiente_accion es tipo "trabajo"
       const sot = options.context?.source_of_truth;
-      const isIngestibleDoc = Boolean(
-        sot?.declared &&
-        sot?.ref &&
-        sot?.type !== 'none' &&
-        options.hallazgos?.documentos &&
-        options.hallazgos.documentos.some(
-          (d) => d.path === sot.ref || d.nombre === sot.ref || d.path.endsWith(`/${sot.ref}`)
-        )
-      );
+      const declaredRef = sot?.declared && sot.type !== 'none' ? sot.ref : undefined;
+      const ingestibleRef = declaredRef && options.hallazgos?.documentos?.some(
+        (d) => d.path === declaredRef || d.nombre === declaredRef || d.path.endsWith(`/${declaredRef}`)
+      ) ? declaredRef : undefined;
       const agentAnalyzed = Boolean(
         options.context?.ingest?.analyzed_by === 'agent' ||
         sot?.notes?.includes('[agent_analyzed]')
       );
-      if (isIngestibleDoc && !agentAnalyzed) {
+      // Sources are now cited by the id of an ingested document; it is equally pending the agent's proposal.
+      const ingestedRef = declaredRef && /^doc-[a-f0-9]{8}$/.test(declaredRef) ? declaredRef : undefined;
+      if ((ingestibleRef || ingestedRef) && !agentAnalyzed) {
         const hasObjectiveProposal = Boolean(
           options.context?.objective &&
           !/^Configuración base de QA para\s+.*$/i.test(options.context.objective.trim()) &&
@@ -245,7 +242,9 @@ export function getPhaseGuidance(
             fase: 'ONBOARDING',
             siguiente_accion: {
               tipo: 'trabajo',
-              descripcion: `Lee el archivo '${sot.ref}' con tus herramientas de lectura y envía en el parámetro propuesta { objetivo, roles[], flujos_criticos[{name, evidence}], rutas[], riesgos[] } solo lo que el documento dice, sin inventar, con evidence (título de sección o <= 15 palabras). Si no puedes leer archivos, llama sin propuesta.`,
+              descripcion: ingestedRef
+                ? `Completa la propuesta del documento ingerido '${ingestedRef}': envía su docContent y en el parámetro propuesta { objetivo, roles[], flujos_criticos[{name, evidence}], rutas[], riesgos[] } solo lo que el documento dice, sin inventar, con evidence (título de sección o <= 15 palabras). Omite lo que no contenga; se preguntará después.`
+                : `Lee el archivo '${ingestibleRef}' con tus herramientas de lectura y envía en el parámetro propuesta { objetivo, roles[], flujos_criticos[{name, evidence}], rutas[], riesgos[] } solo lo que el documento dice, sin inventar, con evidence (título de sección o <= 15 palabras). Si no puedes leer archivos, llama sin propuesta.`,
               tool: 'qap_context_ingest',
             },
           };
@@ -264,6 +263,10 @@ export function getPhaseGuidance(
         return getPhaseGuidance('SCOPING', options);
       }
 
+      if (options.investigateBeforeScoping && q.id === 'onboarding.fuente_de_verdad') {
+        return { fase: 'ONBOARDING', siguiente_accion: { tipo: 'trabajo', tool: 'qap_context_set',
+          descripcion: 'Usa el doc_id ingerido en source_of_truth.ref o notas sin ruta. Declara solo fuentes indicadas expresamente. Para nuevas propuestas usa qap_context_ingest con docContent.' } };
+      }
       if (!q.render_texto) {
         q.render_texto = generarRenderTexto(q);
       }

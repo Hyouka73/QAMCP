@@ -1732,6 +1732,11 @@ export class Block3ExecutionRepo {
     return this.getPublication(publicationId);
   }
 
+  publicationForAttempt(projectId: string, attemptId: string) {
+    const rows = this.#store.all('SELECT * FROM report_publications WHERE project_id = ? AND attempt_id = ?', projectId, attemptId);
+    return rows.length === 1 ? mapPublicationRow(rows[0]) : null;
+  }
+
   getPublication(publicationId: string): ReportPublicationRecord | null {
     const row = this.#store.get('SELECT * FROM report_publications WHERE publication_id = ?', publicationId);
     return row ? mapPublicationRow(row) : null;

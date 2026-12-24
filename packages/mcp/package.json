@@ -23,12 +23,15 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@qap/auth": "workspace:*",
+    "@qap/document-validator": "workspace:*",
     "@qap/engine": "workspace:*",
     "@qap/knowledge": "workspace:*",
+    "@qap/mobile": "workspace:*",
     "@qap/playwright-adapter": "workspace:*",
     "@qap/playwright-runner": "workspace:*",
     "@qap/reporter": "workspace:*",
     "@qap/shared": "workspace:*",
+    "@qap/utcp": "workspace:*",
     "playwright-core": "^1.62.1",
     "yaml": "^2.9.0"
   },
