@@ -145,12 +145,16 @@ export class WorkspaceBootstrap {
     // Check every existing ancestor before mkdir/open, including host and DB links.
     const safe = (path: string) => {
       let part = parse(path).root;
+      let deepest = part;
       for (const segment of path.slice(part.length).split(/[\\/]/).filter(Boolean)) {
         part = join(part, segment);
-        if (existsSync(part) && (lstatSync(part).isSymbolicLink() ||
-            resolve(realpathSync(part)).toLowerCase() !== resolve(part).toLowerCase() ||
-            (lstatSync(part).isFile() && lstatSync(part).nlink !== 1))) throw new Error('Unsafe bootstrap path');
+        if (!existsSync(part)) continue;
+        const stat = lstatSync(part);
+        if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1)) throw new Error('Unsafe bootstrap path');
+        deepest = part;
       }
+      // One resolution of the deepest existing path covers every ancestor (see assertSafeHostPath).
+      if (resolve(realpathSync(deepest)).toLowerCase() !== resolve(deepest).toLowerCase()) throw new Error('Unsafe bootstrap path');
     };
     safe(host);
     // Host data must remain outside the application workspace.

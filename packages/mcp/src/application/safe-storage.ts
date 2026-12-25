@@ -11,6 +11,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  type Stats,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -32,6 +33,12 @@ export function hashCanonicalRoot(canonicalRoot: string): string {
   return createHash('sha256').update(normalizePathKey(canonicalRoot)).digest('hex');
 }
 
+/** Whether one path segment names the same entry on every platform: no traversal, streams, device names or trailing dots. */
+export function isSafePathSegment(segment: string): boolean {
+  return segment !== '.' && segment !== '..' && !segment.includes(':') && !segment.includes('\0') &&
+    !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment) && !/[. ]$/.test(segment);
+}
+
 /**
  * Verifies every existing ancestor segment of a target path has no symlinks,
  * junctions, reparse points, Windows reserved device names, or multi-hardlinks.
@@ -43,38 +50,33 @@ export function assertSafeHostPath(candidatePath: string): string {
   const absolute = resolve(candidatePath);
   const parsedRoot = parse(absolute).root;
   let current = parsedRoot;
+  let deepest: string | undefined;
   const tail = absolute.slice(parsedRoot.length).split(/[\\/]/).filter(Boolean);
   for (const segment of tail) {
-    if (
-      segment === '.' ||
-      segment === '..' ||
-      segment.includes(':') ||
-      segment.includes('\0') ||
-      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment) ||
-      /[. ]$/.test(segment)
-    ) {
+    if (!isSafePathSegment(segment)) {
       throw new UnsafeStoragePathError('Invalid path segment');
     }
     current = join(current, segment);
-    if (!existsSync(current)) {
-      try {
-        lstatSync(current);
-        throw new UnsafeStoragePathError('Dangling symbolic link rejected');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-        continue;
-      }
+    let stat: Stats;
+    try {
+      stat = lstatSync(current);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      continue;
     }
-    const stat = lstatSync(current);
     if (stat.isSymbolicLink()) {
-      throw new UnsafeStoragePathError('Symbolic link rejected');
-    }
-    if (normalizePathKey(realpathSync(current)) !== normalizePathKey(current)) {
-      throw new UnsafeStoragePathError('Reparse point or junction rejected');
+      throw new UnsafeStoragePathError(existsSync(current) ? 'Symbolic link rejected' : 'Dangling symbolic link rejected');
     }
     if (stat.isFile() && stat.nlink !== 1) {
       throw new UnsafeStoragePathError('Multi-hardlink file rejected');
     }
+    deepest = current;
+  }
+  // Resolving the deepest existing path resolves every ancestor too. Doing it per segment
+  // re-stats the whole prefix each time: O(depth^2) synchronous I/O on every guarded call.
+  if (deepest !== undefined &&
+      (!existsSync(deepest) || normalizePathKey(realpathSync(deepest)) !== normalizePathKey(deepest))) {
+    throw new UnsafeStoragePathError('Reparse point or junction rejected');
   }
   return absolute;
 }

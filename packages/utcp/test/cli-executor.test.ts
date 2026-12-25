@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createUtcpEngine, sha256Hex, type CliArgTemplate, type UtcpPolicy } from '../src/index.js';
 
@@ -15,12 +15,12 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(args: CliArgTemplate[], values: Record<string, unknown> = {}, cli: Partial<NonNullable<UtcpPolicy['cli']>> = {}, command = 'node', evidenceExcerpts = false) {
+function run(args: CliArgTemplate[], values: Record<string, unknown> = {}, cli: Partial<NonNullable<UtcpPolicy['cli']>> = {}, command = 'node', evidenceExcerpts = false, signal?: AbortSignal) {
   const engine = createUtcpEngine({ policy: { cli: { commands: { node: { executable: process.execPath } }, cwd: dir, ...cli } } });
   const properties = Object.fromEntries(Object.keys(values).map((name) => [name, {}]));
   const [contract] = engine.discover({ type: 'cli', definition: { name: 'c', command, args, inputs: { type: 'object', properties } } }).contracts;
   const record = engine.register(contract);
-  return engine.execute({ contractId: record.contractId, expectedSha256: record.sha256, args: values, evidenceExcerpts });
+  return engine.execute({ contractId: record.contractId, expectedSha256: record.sha256, args: values, evidenceExcerpts, ...(signal ? { signal } : {}) });
 }
 
 describe('invocación CLI', () => {
@@ -42,6 +42,13 @@ describe('invocación CLI', () => {
       killConfirmed: null, stdout: { sha256: sha256Hex(JSON.stringify(expected)) }, stderr: { bytes: 0 },
     });
     expect(JSON.stringify(result)).not.toContain('valor-env');
+  });
+
+  it.each([['always', 'output_schema_mismatch'], ['never', 'ok']] as const)('outputValidation %s → %s', async (outputValidation, code) => {
+    const engine = createUtcpEngine({ policy: { cli: { commands: { node: { executable: process.execPath } }, cwd: dir } } });
+    const [contract] = engine.discover({ type: 'cli', definition: { name: 'c', command: 'node', args: ['-e', 'process.stdout.write("7")'], outputs: { type: 'boolean' } } }).contracts;
+    const { contractId, sha256 } = engine.register(contract);
+    expect((await engine.execute({ contractId, expectedSha256: sha256, outputValidation })).code).toBe(code);
   });
 
   it('rechaza valores que empiezan por "-" salvo declaración expresa', async () => {
@@ -94,6 +101,49 @@ describe('invocación CLI', () => {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     expect(existsSync(marker)).toBe(false);
   }, 15_000);
+
+  it('con la señal ya abortada no lanza ningún proceso', async () => {
+    const marker = path.join(dir, 'no-lanzado.txt');
+    const result = await run(['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`], {}, {}, 'node', false, AbortSignal.abort());
+    expect(result).toMatchObject({
+      status: 'error', code: 'cancelled', output: null, cause: null, evidence: { dispatched: false, timedOut: false, killConfirmed: null, exitCode: null },
+    });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('un comando no autorizado sigue bloqueado aunque la señal esté abortada', async () => {
+    expect(await run([], {}, {}, 'otro', false, AbortSignal.abort())).toMatchObject({ status: 'blocked', code: 'cli_command_not_allowed' });
+  });
+
+  it('abortar mata el proceso y sus descendientes', async () => {
+    const pidFile = path.join(dir, 'pid-descendiente.txt');
+    const grandchild = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, process.pid + ';'); setInterval(() => {}, 1000)`;
+    const parent = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit', detached: process.platform === 'win32' }); setInterval(() => {}, 1000)`;
+    const controller = new AbortController();
+    const pending = run(['-e', parent], {}, {}, 'node', false, controller.signal);
+    await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').endsWith(';'), { timeout: 20_000 }).toBe(true);
+    const pid = Number.parseInt(readFileSync(pidFile, 'utf8'), 10);
+    const alive = (): boolean => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    expect(alive()).toBe(true);
+    controller.abort();
+    expect(await pending).toMatchObject({ status: 'error', code: 'cancelled', output: null, evidence: { dispatched: true, timedOut: false, killConfirmed: true } });
+    await expect.poll(alive, { timeout: 10_000 }).toBe(false);
+  }, 30_000);
+
+  it('una señal que no se aborta no altera el resultado ni conserva escuchadores', async () => {
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    expect(await run(['-e', '1'], {}, {}, 'node', false, signal)).toMatchObject({ status: 'ok' });
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed.mock.calls).toEqual([['abort', added.mock.calls[0]?.[1]]]);
+  });
 
   it.each([['stdout'], ['stderr']])('corta al superar el tope de %s', async (stream) => {
     const result = await run(['-e', `setInterval(() => process.${stream}.write('x'.repeat(1000)), 1)`], {}, { maxOutputBytes: 5_000 });

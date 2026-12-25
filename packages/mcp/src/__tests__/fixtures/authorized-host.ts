@@ -12,6 +12,27 @@ import { WorkspaceBootstrap } from '../../workspace-bootstrap.js';
 
 const persistent = new Set<string>();
 
+/** Own type so that nested cleanups flatten without unwrapping an AggregateError thrown by a step. */
+class CleanupError extends AggregateError {}
+
+/**
+ * Runs every step even if some throw, then reports: a single failure is rethrown as is; several
+ * become an AggregateError in the order they happened. `failures` carries earlier ones, if any.
+ */
+export function runCleanup(steps: ReadonlyArray<() => void>, failures: readonly unknown[] = []): void {
+  const errors = [...failures];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (error) {
+      if (error instanceof CleanupError) errors.push(...error.errors);
+      else errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new CleanupError(errors, `${errors.length} cleanup steps failed: ${errors.map(String).join('; ')}`);
+}
+
 /**
  * Synthetic HOST, never a bypass: the server only admits a root with a published
  * grant in the host authority store plus its registry entry. This publishes both
@@ -60,9 +81,11 @@ export class AuthorizedTestHost {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.bootstrap.close();
-    this.service.close();
-    if (this.base !== undefined) rmSync(this.base, { recursive: true, force: true });
+    runCleanup([
+      () => this.bootstrap.close(),
+      () => this.service.close(),
+      () => { if (this.base !== undefined) rmSync(this.base, { recursive: true, force: true }); },
+    ]);
   }
 }
 
@@ -79,15 +102,29 @@ export function authorizeRoot(service: QapApplicationService, registryPath: stri
 }
 
 let current: AuthorizedTestHost | undefined;
+const servers = new Set<ReturnType<typeof createMcpServer>>();
 /** One host per test: reconnecting a server in the same test keeps the same authority. */
 export function testHost(): AuthorizedTestHost {
   return current ??= new AuthorizedTestHost();
 }
 // Registered on import, hence runs after the hooks of the importing file closed its servers.
-afterEach(() => {
-  current?.close(); current = undefined;
-  for (const directory of persistent) rmSync(directory, { recursive: true, force: true });
-  persistent.clear();
+// server.close() drains the handlers still in flight (e.g. after a test timeout): deleting
+// the host under them fails with EPERM and would leak a closed host into the next test.
+afterEach(async () => {
+  const host = current, open = [...servers], directories = [...persistent];
+  current = undefined; servers.clear(); persistent.clear();
+  const failures: unknown[] = [];
+  await Promise.all(open.map(async server => {
+    try {
+      await server.close();
+    } catch (error) {
+      failures.push(error);
+    }
+  }));
+  runCleanup([
+    () => host?.close(),
+    ...directories.map(directory => () => rmSync(directory, { recursive: true, force: true })),
+  ], failures);
 });
 
 /**
@@ -100,7 +137,7 @@ export function createAuthorizedMcpServer(options: McpServerOptions & { baseUrl?
   const { baseUrl, managed = false, ...rest } = options;
   const host = testHost();
   for (const root of rest.projectRoots ?? []) host.authorize(root);
-  return createMcpServer({
+  const server = createMcpServer({
     ...rest,
     applicationService: host.service,
     ...(managed || rest.knowledgeBindings?.length ? {
@@ -111,4 +148,6 @@ export function createAuthorizedMcpServer(options: McpServerOptions & { baseUrl?
       knowledgeBindings: rest.knowledgeBindings?.map(binding => host.admit(binding, baseUrl)),
     } : {}),
   });
+  servers.add(server);
+  return server;
 }

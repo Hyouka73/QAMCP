@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { UtcpError } from './errors.js';
 import { executeCli, type CliCommand } from './execution/cli-executor.js';
-import { executeHttp } from './execution/http-executor.js';
+import { executeHttp, executeHttpWithheld } from './execution/http-executor.js';
 import { contractRef, createResult, type ContractRef, type ContractViolationCode, type UtcpExecutionResult } from './execution/result.js';
 import { collectSensitiveArguments } from './execution/sensitive-args.js';
 import { InvocationRejected, systemClock, type UtcpClock } from './execution/support.js';
@@ -15,7 +15,7 @@ import { parseOpenApi } from './parsers/openapi.js';
 import { parseUtcpManual } from './parsers/utcp-manual.js';
 import { createNameMatcher, redactUrl, SecretValues } from './redaction.js';
 import { ContractRegistry, type ContractRevision } from './registry.js';
-import { validateAgainstSchema, type SchemaViolation } from './schema-validator.js';
+import { MAX_VIOLATIONS, validateAgainstSchema, type SchemaViolation } from './schema-validator.js';
 
 export interface UtcpPolicy {
   readonly http?: DestinationPolicyInput & {
@@ -57,6 +57,12 @@ export type DiscoverySource =
   | { readonly type: 'openapi'; readonly document: unknown; readonly namespace?: string; readonly baseUrl?: string }
   | { readonly type: 'cli'; readonly definition: unknown; readonly namespace?: string };
 
+const OUTPUT_VALIDATION = ['always', 'unless_sensitive', 'never'] as const;
+export type OutputValidation = (typeof OUTPUT_VALIDATION)[number];
+
+const WITHHOLD_RESPONSE = ['never', 'when_sensitive', 'always'] as const;
+export type WithholdResponse = (typeof WITHHOLD_RESPONSE)[number];
+
 export interface ExecutionRequest {
   readonly contractId: string;
   /** Hash que el llamador revisó. Obligatorio: ejecutar "lo último" ocultaría la deriva. */
@@ -75,8 +81,22 @@ export interface ExecutionRequest {
    * es el mejor esfuerzo sobre un texto ajeno: el extracto PUEDE contener secretos que nadie reconoció.
    */
   readonly evidenceExcerpts?: boolean;
+  /**
+   * Cuándo se comprueba `outputs`. Por defecto, `always`. El resultado de esa comprobación (y lo que tarda) describe la salida:
+   * quien vaya a ocultársela a quien redactó el contrato debe pedir `never`, o `unless_sensitive` si solo la oculta cuando
+   * el resultado lleva `sensitiveInputs: true`. Sin comprobar, una salida que no cumple termina en `ok`.
+   */
+  readonly outputValidation?: OutputValidation;
+  /**
+   * Cuándo se retiene la respuesta, para entregar el resultado a quien no debe conocerla. Por defecto, `never`; con
+   * `when_sensitive`, si el resultado lleva `sensitiveInputs: true`. Al retenerla no se analiza ni se comprueba `outputs`, no se
+   * sigue ninguna redirección, y el resultado lleva `withheldEvidence` en lugar de `evidence` y `output`.
+   */
+  readonly withholdResponse?: WithholdResponse;
   /** Solo puede reducir el plazo de la política. */
   readonly timeoutMs?: number;
+  /** Al abortarse, corta la petición o mata el árbol de procesos: el resultado es `error` con código `cancelled`. */
+  readonly signal?: AbortSignal;
 }
 
 /** Fachada para envolver en un puerto interno de `@qap/mcp`. No expone servidor ni guarda credenciales. */
@@ -132,8 +152,9 @@ export function createUtcpEngine(options: UtcpEngineOptions = {}): UtcpEngine {
 
   const execute = async (request: ExecutionRequest): Promise<UtcpExecutionResult> => {
     let ref: ContractRef | null = null;
+    let sensitiveInputs = false;
     const violation = (code: ContractViolationCode, message: string, violations: readonly SchemaViolation[] = []): UtcpExecutionResult =>
-      createResult({ status: 'contract_violation', code, message, violations, contract: ref, evidence: null });
+      createResult({ status: 'contract_violation', code, message, violations, contract: ref, sensitiveInputs, evidence: null });
     try {
       const lookup = registry.resolve(request.contractId, request.expectedSha256);
       if (!lookup.ok) {
@@ -157,6 +178,7 @@ export function createUtcpEngine(options: UtcpEngineOptions = {}): UtcpEngine {
       // Aunque el esquema tolere extras, un argumento sin destino en la invocación se perdería.
       const declared = contract.inputs.properties;
       for (const name of Object.keys(args)) {
+        if (violations.length >= MAX_VIOLATIONS) break;
         if (isRecord(declared) && Object.hasOwn(declared, name)) continue;
         if (violations.some((v) => v.keyword === 'additionalProperties' && v.path === `#/${name}`)) continue;
         violations.push({ path: `#/${name}`, keyword: 'additionalProperties', message: `Argumento no declarado: ${name}` });
@@ -179,20 +201,30 @@ export function createUtcpEngine(options: UtcpEngineOptions = {}): UtcpEngine {
       }
       const { evidenceExcerpts = false } = request;
       if (typeof evidenceExcerpts !== 'boolean') return violation('execution_options_invalid', 'evidenceExcerpts debe ser booleano');
-      const options = { timeoutMs, excerptChars: evidenceExcerpts ? excerpt : null };
+      const { outputValidation = 'always' } = request;
+      if (!OUTPUT_VALIDATION.includes(outputValidation)) return violation('execution_options_invalid', 'outputValidation no reconocida');
+      const { withholdResponse = 'never' } = request;
+      if (!WITHHOLD_RESPONSE.includes(withholdResponse)) return violation('execution_options_invalid', 'withholdResponse no reconocida');
+      // Sin `request.sensitiveArgs`: aquí cuenta lo que delatan el contrato y la política, no lo que declare el llamador.
+      sensitiveInputs = collectSensitiveArguments(contract, args, [], isSensitiveName).values.length > 0
+        || (contract.kind === 'cli' && Object.entries(cliConfig.env).some(([name, value]) => value !== '' && isSensitiveName(name)));
+      const withhold = withholdResponse === 'always' || (withholdResponse === 'when_sensitive' && sensitiveInputs);
+      const checksOutput = outputValidation === 'always' || (outputValidation === 'unless_sensitive' && !sensitiveInputs);
+      const options = { outputs: checksOutput ? contract.outputs : null, timeoutMs, excerptChars: evidenceExcerpts ? excerpt : null, sensitiveInputs, signal: request.signal };
       const sensitive = collectSensitiveArguments(contract, args, requested as string[], isSensitiveName);
       if (contract.kind === 'cli') {
         if (Object.keys(callerHeaders).length > 0) return violation('execution_options_invalid', 'headers solo se admite en contratos HTTP');
-        return await executeCli({ contract, ref, args, sensitive, ...options }, cliConfig);
+        return await executeCli({ contract, ref, args, sensitive, withhold, ...options }, cliConfig);
       }
-      return await executeHttp({ contract, ref, args, sensitive, callerHeaders, ...options }, httpConfig);
+      const execution = { contract, ref, args, sensitive, callerHeaders, ...options };
+      return await (withhold ? executeHttpWithheld(execution, httpConfig) : executeHttp(execution, httpConfig));
     } catch (error) {
       if (error instanceof InvocationRejected) {
         return violation(error.code, error.message, error.argument === null ? [] : [{ path: `#/${error.argument}`, keyword: error.code, message: error.message }]);
       }
       return createResult({
         status: 'error', code: 'internal_error', message: 'Fallo interno del ejecutor', output: null,
-        cause: error instanceof Error ? error.name : 'UNKNOWN', contract: ref, evidence: null,
+        cause: error instanceof Error ? error.name : 'UNKNOWN', contract: ref, sensitiveInputs, evidence: null,
       });
     }
   };

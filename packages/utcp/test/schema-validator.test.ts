@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import vm from 'node:vm';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { assertSupportedSchema, validateAgainstSchema } from '../src/index.js';
 
@@ -59,4 +61,47 @@ describe('validateAgainstSchema', () => {
     const violations = validateAgainstSchema({ pattern: '^(a+)+$' }, `${'a'.repeat(60)}!`);
     expect(violations).toEqual([{ path: '#', keyword: 'pattern', message: 'La evaluación de pattern superó el tiempo máximo' }]);
   });
+});
+
+describe('presupuesto de validateAgainstSchema', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const BUDGET = { keyword: 'budget', message: 'La validación superó el tiempo máximo' };
+  const names = (count: number) => Array.from({ length: count }, (_, i) => `p${i}`);
+
+  it.each([[99, 99], [100, 100], [101, 100], [1_000, 100]])('%i elementos de tipo erróneo dan %i violaciones, sin aviso de tiempo', (count, expected) => {
+    const violations = validateAgainstSchema({ items: { type: 'string' } }, Array.from({ length: count }, () => 1));
+    expect(violations).toHaveLength(expected);
+    expect(new Set(violations.map((v) => v.keyword))).toEqual(new Set(['type']));
+  });
+  it('el tope de violaciones alcanza a required y additionalProperties', () => {
+    expect(validateAgainstSchema({ required: names(1_000) }, {})).toHaveLength(100);
+    expect(validateAgainstSchema({ additionalProperties: false }, Object.fromEntries(names(1_000).map((name) => [name, 1])))).toHaveLength(100);
+  });
+
+  it('admite justo antes de los 2000 ms y rechaza al cumplirse, nunca con una lista vacía', () => {
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValueOnce(0).mockReturnValue(1_999.9);
+    expect(validateAgainstSchema({ items: { type: 'string' } }, ['a'])).toEqual([]);
+    now.mockReturnValueOnce(0).mockReturnValue(2_000);
+    expect(validateAgainstSchema({ items: { type: 'string' } }, ['a'])).toEqual([{ path: '#', ...BUDGET }]);
+  });
+  it('al agotarse conserva lo encontrado, añade un único aviso final y deja de recorrer', () => {
+    let time = -500;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (time += 500));
+    const violations = validateAgainstSchema({ items: { type: 'string' } }, [1, 'a', 1, 1, 1, 1, 1]);
+    expect(violations).toEqual([{ path: '#/0', keyword: 'type', message: 'Se esperaba string' }, { path: '#/2', ...BUDGET }]);
+    expect(now).toHaveBeenCalledTimes(5);
+  });
+  it.each([[0, 250], [1_750, 250], [1_900, 100], [1_999.6, 1]])('transcurridos %d ms, un pattern dispone de %i ms', (elapsed, timeout) => {
+    vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(elapsed);
+    const run = vi.spyOn(vm, 'runInContext').mockReturnValue(true);
+    expect(validateAgainstSchema({ pattern: '^a$' }, 'a')).toEqual([]);
+    expect(run.mock.calls[0]?.[2]).toEqual({ timeout });
+  });
+  it('miles de cadenas catastróficas terminan con un aviso budget', () => {
+    const value = Array.from({ length: 1_500 }, () => `${'a'.repeat(30)}!`);
+    const violations = validateAgainstSchema({ items: { type: 'string', pattern: '^(a+)+$' } }, value);
+    expect(violations.at(-1)).toMatchObject(BUDGET);
+    expect(violations.filter((v) => v.keyword === 'budget')).toHaveLength(1);
+  }, 30_000);
 });

@@ -7,11 +7,14 @@ import { DiscoveryCollector, qualifiedId, type DiscoveryOptions, type DiscoveryR
 
 type Fields = Record<string, unknown>;
 
+const MAX_TOOLS = 500;
+
 /** Manual UTCP en JSON. Admite la nomenclatura 0.x (`tool_provider`) y 1.x (`tool_call_template`). */
 export function parseUtcpManual(document: unknown, options: DiscoveryOptions = {}): DiscoveryResult {
   if (!isRecord(document)) throw new UtcpError('manual_invalid', 'El manual debe ser un objeto', '#');
   assertKnownKeys(document, ['utcp_version', 'manual_version', 'version', 'info', 'name', 'description', 'tools'], 'manual_unknown_field', '#');
   if (!Array.isArray(document.tools)) throw new UtcpError('manual_invalid', 'tools debe ser una lista', '#/tools');
+  if (document.tools.length > MAX_TOOLS) throw new UtcpError('manual_invalid', `tools admite ${MAX_TOOLS} elementos como máximo`, '#/tools');
 
   const collector = new DiscoveryCollector();
   document.tools.forEach((tool: unknown, i) => {

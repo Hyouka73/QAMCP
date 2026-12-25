@@ -65,8 +65,11 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
     expect(toolNames).toContain('qap_session_close');
     expect(toolNames).toContain('qap_project_reset');
     expect(toolNames).toContain('qap_start');
-    expect(toolNames.length).toBe(19);
-    expect(new Set(toolNames).size).toBe(19);
+    expect(toolNames).toContain('qap_utcp');
+    expect(toolNames).toContain('qap_mobile');
+    expect(toolNames).toContain('qap_document_validate');
+    expect(toolNames.length).toBe(22);
+    expect(new Set(toolNames).size).toBe(22);
 
     // @ts-expect-error accessing internal request handler
     const promptHandler = server._requestHandlers.get(ListPromptsRequestSchema.shape.method.value);
@@ -513,7 +516,9 @@ describe('Suite MCP Server QAP v2.1 / v2.1.2', () => {
       appService.close();
       rmSync(e0bBase, { recursive: true, force: true });
     }
-  });
+    // Real Chrome: launch, crawl and the network-idle window take ~1.6 s of the 3.1-3.8 s measured alone
+    // (5.1 s next to other test files). Same budget as the other real-discovery tests and as the crawler's own navigation limit.
+  }, 30_000);
 
   it('qap_context_set: merge parcial, no-downgrade de user, faltantes, transicion automatica con session.id y history', async () => {
     const server = createAuthorizedMcpServer({ projectRoots: [tempDir] });

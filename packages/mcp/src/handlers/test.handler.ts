@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs';
 import { SessionStore, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
 import { SchemaValidator, type ExecutionResult, type PermissionScope, type TCCase } from '@qap/shared';
-import type { IRunner } from '@qap/engine';
+import type { IRunner, ProcessingLimits } from '@qap/engine';
 import {
   PlaywrightRunner,
   isUrlAllowedByPolicy,
@@ -39,7 +39,7 @@ import {
   validateBase,
   type StateDependencies,
 } from './state-services.js';
-import { verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
+import { planBudget, verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
 import { evaluateFixtureEffect, hasPhysicalVerdictEvidence, isInternallyConsistentExecution } from './execution-evidence.js';
 
 function result(value: unknown, isError = false): CallToolResult {
@@ -88,6 +88,8 @@ export interface TestHandlerOptions {
   readonly hostTestRegistryPath?: string;
   readonly storageResolver?: (moduleName: string, caseId: string) => Promise<TCCase>;
   readonly runner?: IRunner;
+  /** Limits of the check of the plan: the same ones `qap_plan` has. */
+  readonly planLimits?: ProcessingLimits;
 }
 
 export interface TestArguments {
@@ -119,6 +121,7 @@ export class TestHandler implements IMcpToolHandler {
     } else {
       this.options = options as TestHandlerOptions;
     }
+    planBudget(this.options.planLimits); // A wrong configuration fails here, not in the first call.
   }
 
   validateArguments(args: unknown): boolean {
@@ -405,6 +408,7 @@ export class TestHandler implements IMcpToolHandler {
 
     const planCheck: PlanVigenciaCheck = await verifyPlanIntegrity(storage, moduleName, {
       environment,
+      limits: this.options.planLimits,
     });
 
     if (planCheck.validity !== 'valid') {

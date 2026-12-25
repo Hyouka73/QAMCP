@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { FileSystemStorage } from '@qap/knowledge';
+import { computeModuleSemanticHash } from '@qap/mcp';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
 
 import { handleRollback } from '../commands/rollback.js';
 import { handleUpdate } from '../commands/update.js';
 import { DataError } from '../errors.js';
-import { computeModuleSemanticHash } from '../lib/module-semantic-hash.js';
+
+import { authorizeProject, makeProject } from './helpers/authorized-project.js';
 
 const sha256 = (filePath: string): string => createHash('sha256').update(readFileSync(filePath)).digest('hex');
 
@@ -24,7 +25,8 @@ describe('qap update + qap rollback (S75-015 / S75-016)', () => {
   const logged = (): string => logSpy.mock.calls.map((call: unknown[]) => call.join(' ')).join('\n');
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'qap-update-rollback-'));
+    rootDir = makeProject('qap-update-rollback-');
+    authorizeProject(rootDir);
     originalCwd = process.cwd();
     process.chdir(rootDir);
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

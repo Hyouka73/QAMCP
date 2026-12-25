@@ -15,6 +15,10 @@ export interface OpenApiOptions extends DiscoveryOptions {
 /** Límite de nodos por operación: impide la expansión exponencial de `$ref` anidadas. */
 const MAX_NODES = 20_000;
 const MAX_DEPTH = 64;
+/** Límites por documento: las operaciones comparten `$ref`, así que uno pequeño puede expandirse sin medida. */
+const MAX_OPERATIONS = 500;
+const MAX_DOCUMENT_NODES = 100_000;
+const MAX_DOCUMENT_CHARS = 16_777_216;
 const PATH_ITEM_FIELDS = ['$ref', 'summary', 'description', 'servers', 'parameters'];
 
 /** Documento OpenAPI 3.0–3.2 ya parseado. Cada operación produce un contrato HTTP o un rechazo explícito. */
@@ -26,6 +30,7 @@ export function parseOpenApi(document: unknown, options: OpenApiOptions = {}): D
   if (!isRecord(document.paths)) throw new UtcpError('openapi_invalid', 'paths es obligatorio', '#/paths');
 
   const collector = new DiscoveryCollector();
+  const budget = new DocumentBudget();
   for (const [path, item] of Object.entries(document.paths)) {
     if (path.startsWith('x-')) continue;
     if (!path.startsWith('/') || !isRecord(item)) {
@@ -33,12 +38,15 @@ export function parseOpenApi(document: unknown, options: OpenApiOptions = {}): D
     }
     for (const [key, operation] of Object.entries(item)) {
       if (PATH_ITEM_FIELDS.includes(key) || key.startsWith('x-')) continue;
+      budget.operation(`#/paths/${path}/${key}`);
       const source = `${key.toUpperCase()} ${path}`;
       collector.add(source, (explainGap) => {
         const method = HTTP_METHODS.find((m) => m.toLowerCase() === key);
         if (!method || !isRecord(operation)) throw new UtcpError('openapi_invalid', `Operación no soportada: ${source}`, `#/paths/${path}/${key}`);
-        return new OperationParser(document, options).parse(path, method, item, operation, explainGap);
+        return new OperationParser(document, options, budget).parse(path, method, item, operation, explainGap);
       });
+      // El colector y `outputs()` convierten los `UtcpError` en rechazos parciales: el del documento se relanza.
+      if (budget.exceeded) throw budget.exceeded;
     }
     if (item.$ref !== undefined) {
       collector.add(path, () => {
@@ -49,10 +57,59 @@ export function parseOpenApi(document: unknown, options: OpenApiOptions = {}): D
   return collector.result();
 }
 
+/** Gasto acumulado por todas las operaciones de un documento. Se cuenta durante la expansión, no después. */
+class DocumentBudget {
+  /** Tope superado. A diferencia del tope por operación, invalida el documento entero. */
+  public exceeded: UtcpError | null = null;
+  private operations = 0;
+  private nodes = 0;
+  private chars = 0;
+  private readonly sizes = new WeakMap<object, number>();
+
+  public operation(at: string): void {
+    this.operations += 1;
+    if (this.operations > MAX_OPERATIONS) this.exceed(`${MAX_OPERATIONS} operaciones`, at);
+  }
+
+  public node(at: string): void {
+    this.nodes += 1;
+    if (this.nodes > MAX_DOCUMENT_NODES) this.exceed(`${MAX_DOCUMENT_NODES} nodos expandidos`, at);
+  }
+
+  public text(length: number, at: string): void {
+    this.chars += length;
+    if (this.chars > MAX_DOCUMENT_CHARS) this.exceed(`${MAX_DOCUMENT_CHARS} caracteres expandidos`, at);
+  }
+
+  /** Valor que se copia sin recorrer. */
+  public copy(value: unknown, at: string): void {
+    this.text(typeof value === 'string' ? value.length : this.sizeOf(value), at);
+  }
+
+  private sizeOf(value: unknown): number {
+    if (typeof value !== 'object' || value === null) return String(value).length;
+    let size = this.sizes.get(value);
+    if (size === undefined) {
+      try {
+        size = JSON.stringify(value).length;
+      } catch {
+        size = 0; // No es JSON o es demasiado profundo: `normalizeContract` rechaza la operación.
+      }
+      this.sizes.set(value, size);
+    }
+    return size;
+  }
+
+  private exceed(limit: string, at: string): never {
+    this.exceeded = new UtcpError('openapi_too_complex', `El documento supera el máximo de ${limit}`, at);
+    throw this.exceeded;
+  }
+}
+
 class OperationParser {
   private nodes = 0;
 
-  constructor(private readonly document: Fields, private readonly options: OpenApiOptions) {}
+  constructor(private readonly document: Fields, private readonly options: OpenApiOptions, private readonly budget: DocumentBudget) {}
 
   public parse(path: string, method: string, item: Fields, operation: Fields, explainGap: (gap: OutputGap) => void): unknown {
     const at = `#/paths/${path}/${method.toLowerCase()}`;
@@ -62,6 +119,7 @@ class OperationParser {
 
     for (const raw of this.mergeParameters(item.parameters, operation.parameters, at)) {
       const { name, in: location } = raw;
+      this.budget.text(name.length, at);
       if (location !== 'path' && location !== 'query' && location !== 'header') {
         throw new UtcpError('openapi_parameter_unsupported', `Ubicación no soportada para ${name}: ${location}`, at);
       }
@@ -106,7 +164,7 @@ class OperationParser {
       origin: { type: 'openapi', locator: `${method} ${path}` },
       invocation: {
         method,
-        urlTemplate: this.baseUrl(item, operation).replace(/\/+$/, '') + path,
+        urlTemplate: this.baseUrl(item, operation, at).replace(/\/+$/, '') + path,
         params,
         bodyParam,
         headers: {},
@@ -169,20 +227,25 @@ class OperationParser {
   private authSchemes(operation: Fields, at: string): string[] {
     const security = operation.security ?? this.document.security ?? [];
     if (!Array.isArray(security) || !security.every(isRecord)) throw new UtcpError('openapi_invalid', 'security inválido', at);
-    return security.flatMap((requirement) => Object.keys(requirement));
+    const schemes = security.flatMap((requirement) => Object.keys(requirement));
+    for (const scheme of schemes) this.budget.text(scheme.length, at);
+    return schemes;
   }
 
-  private baseUrl(item: Fields, operation: Fields): string {
+  private baseUrl(item: Fields, operation: Fields, at: string): string {
     if (this.options.baseUrl !== undefined) return this.options.baseUrl;
     const servers = operation.servers ?? item.servers ?? this.document.servers;
     const server: unknown = Array.isArray(servers) ? servers[0] : undefined;
     if (!isRecord(server) || typeof server.url !== 'string') {
       throw new UtcpError('openapi_server_missing', 'No hay servers ni baseUrl', '#/servers');
     }
+    this.budget.text(server.url.length, at);
     const variables = isRecord(server.variables) ? server.variables : {};
     const url = server.url.replace(/\{([^{}]+)\}/g, (whole, name: string) => {
       const variable = Object.hasOwn(variables, name) ? variables[name] : undefined;
-      return isRecord(variable) && typeof variable.default === 'string' ? variable.default : whole;
+      if (!isRecord(variable) || typeof variable.default !== 'string') return whole;
+      this.budget.text(variable.default.length, at);
+      return variable.default;
     });
     if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^{}]+$/.test(url)) {
       throw new UtcpError('openapi_server_missing', 'servers[0].url no es absoluta; indique baseUrl', '#/servers/0/url');
@@ -192,10 +255,10 @@ class OperationParser {
 
   private deref(value: unknown, at: string): Fields {
     let current = value;
-    const seen: string[] = [];
+    const seen = new Set<string>();
     while (isRecord(current) && typeof current.$ref === 'string') {
-      if (seen.includes(current.$ref)) throw new UtcpError('openapi_ref_cycle', `Referencia cíclica: ${current.$ref}`, at);
-      seen.push(current.$ref);
+      if (seen.has(current.$ref)) throw new UtcpError('openapi_ref_cycle', `Referencia cíclica: ${current.$ref}`, at);
+      seen.add(current.$ref);
       current = this.pointer(current.$ref, at);
     }
     if (!isRecord(current)) throw new UtcpError('openapi_invalid', 'Se esperaba un objeto', at);
@@ -204,6 +267,7 @@ class OperationParser {
 
   private pointer(ref: string, at: string): unknown {
     if (!ref.startsWith('#/')) throw new UtcpError('openapi_ref_invalid', `Solo se admiten $ref locales: ${ref}`, at);
+    this.budget.text(ref.length, at); // Recorrer la referencia también cuesta, aunque no se copie.
     let node: unknown = this.document;
     for (const part of ref.slice(2).split('/')) {
       const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
@@ -217,8 +281,12 @@ class OperationParser {
 
   /** Incrusta `$ref` y traduce al subconjunto JSON Schema las particularidades de OpenAPI. */
   private schema(value: unknown, at: string, stack: readonly string[], depth = 0): unknown {
+    this.budget.node(at);
     if (++this.nodes > MAX_NODES || depth > MAX_DEPTH) throw new UtcpError('openapi_too_complex', 'Esquema demasiado complejo', at);
-    if (!isRecord(value)) return value;
+    if (!isRecord(value)) {
+      this.budget.copy(value, at);
+      return value;
+    }
     if (typeof value.$ref === 'string') {
       const sibling = Object.keys(value).find((key) => !['$ref', 'summary', 'description'].includes(key));
       if (sibling !== undefined) throw new UtcpError('openapi_ref_invalid', `${sibling} junto a $ref no está soportado`, at);
@@ -230,13 +298,20 @@ class OperationParser {
     if (Object.hasOwn(value, '__proto__')) throw new UtcpError('openapi_invalid', 'Clave no permitida: __proto__', at);
     const out: Fields = {};
     for (const [key, child] of Object.entries(value)) {
+      this.budget.text(key.length, at);
       // Anotaciones propias de OpenAPI, sin efecto de validación.
       if (key.startsWith('x-') || key === 'xml' || key === 'externalDocs' || key === 'example' || key === 'nullable') continue;
       if (key === 'properties' && isRecord(child)) {
-        out.properties = Object.fromEntries(Object.entries(child).map(([name, s]) => [name, this.schema(s, at, stack, depth + 1)]));
+        out.properties = Object.fromEntries(Object.entries(child).map(([name, s]) => {
+          this.budget.text(name.length, at);
+          return [name, this.schema(s, at, stack, depth + 1)];
+        }));
       } else if (key === 'items' || key === 'additionalProperties') {
         out[key] = this.schema(child, at, stack, depth + 1);
-      } else out[key] = child;
+      } else {
+        this.budget.copy(child, at);
+        out[key] = child;
+      }
     }
     if (value.nullable === true && typeof out.type === 'string') out.type = [out.type, 'null'];
     for (const [exclusive, inclusive] of [['exclusiveMinimum', 'minimum'], ['exclusiveMaximum', 'maximum']] as const) {

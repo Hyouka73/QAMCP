@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,7 +73,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   const content = (response.content as { type: string; text?: string }[])[0];
   if (content.type !== 'text' || !content.text) throw new Error('Invalid MCP response');
   return JSON.parse(content.text) as {
-    status?: string; code?: string; conversation_id?: string; conversation_log?: string;
+    status?: string; code?: string; verdict?: string; conversation_id?: string; conversation_log?: string;
     discovery_inicial?: { status?: string; code?: string; index_path?: string; doc_path?: string; revision_id?: string; reused?: boolean };
   };
 }
@@ -89,7 +89,7 @@ it('ESC-01/02/03/07: host-selected B stays separate with the same URL and publis
   const old = eventLog(a);
   const two = await connect({ roots: () => [b] });
   const catalog = (await two.listTools()).tools.map(tool => tool.name);
-  expect(catalog).toHaveLength(19);
+  expect(catalog).toHaveLength(22);
   for (const tool of ['qap_flow_run', 'qap_server', 'qap_validate']) {
     expect(catalog).not.toContain(tool);
     expect(await call(two, tool)).toMatchObject({ status: 'blocked', code: 'operation_disabled' });
@@ -124,6 +124,10 @@ it('ESC-01/02/03/07: host-selected B stays separate with the same URL and publis
   expect(eventLog(b)).toContain('qap_discover');
   expect(existsSync(join(b, '.qa', 'logs', 'QAP_PRUEBA_USUARIO.md'))).toBe(true);
   expect(readFileSync(second.conversation_log!, 'utf8')).toContain('qap_start');
+  // El servidor compilado lanza su propio proceso evaluador.
+  writeFileSync(join(b, 'pedidos.csv'), 'id,total\n1,10\n');
+  expect(await call(two, 'qap_document_validate', { targetPath: b, action: 'validate', path: 'pedidos.csv', kind: 'csv',
+    assertions: [{ type: 'sheet.cell', cell: 'B2', equals: '10' }] })).toMatchObject({ status: 'success', verdict: 'PASS' });
   expect(eventLog(a)).toBe(old);
 }, 60_000);
 

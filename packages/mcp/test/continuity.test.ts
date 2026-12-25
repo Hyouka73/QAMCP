@@ -117,6 +117,6 @@ it('hands real discovery and verified work to an independent Stdio client after 
       rollbackRevision: a.after.revision + 1, concurrentWritersAccepted: race.filter(r => r.evidence.won).length,
       history: correction.evidence, negative: controls.calls };
     console.log('OP02', JSON.stringify(evidence));
-    writeFileSync(join(tmpdir(), 'op02-' + a.client + '.json'), JSON.stringify(evidence, null, 2), { flag: 'wx' });
+    writeFileSync(join(base, 'op02-' + a.client + '.json'), JSON.stringify(evidence, null, 2), { flag: 'wx' });
   } finally { app.close(); }
 }, 180000);

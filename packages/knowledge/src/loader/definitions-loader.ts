@@ -179,7 +179,7 @@ export function validateDefinitions(definitionsDir: string): DefinitionsValidati
   // Chequeo de ciclo de dependencias sobre las capacidades parseadas válidas
   const graphValidation = validateDependencyGraph(allCapabilities);
   if (!graphValidation.valid) {
-    errors.push(...graphValidation.errors);
+    for (const error of graphValidation.errors) errors.push(error);
   }
 
   // Validar referencias de los pasos de flujos

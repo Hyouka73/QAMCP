@@ -699,7 +699,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
   });
 
   // Scenario 12: Integración mediante MCP y conservación del catálogo vigente
-  it('Scenario 12: integrates cleanly via createMcpServer preserving exact 19 tools (R4.12)', async () => {
+  it('Scenario 12: integrates cleanly via createMcpServer preserving exact 22 tools (R4.12)', async () => {
     const root = realpathSync(initProject(localServerUrl));
     seedModule(root, 'mcp-mod');
     const host = createTempDir('qap-host-');
@@ -747,7 +747,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
 
     // Verify the current public catalog
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(19);
+    expect(tools.tools).toHaveLength(22);
     const toolNames = tools.tools.map(t => t.name);
     expect(toolNames).toContain('qap_test');
     expect(toolNames).toContain('qap_plan');

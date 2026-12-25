@@ -21,6 +21,8 @@ import {
   type UtcpErrorCode,
   type UtcpExecutionResult,
   type UtcpPolicy,
+  type WithheldCliEvidence,
+  type WithheldHttpEvidence,
 } from '@qap/utcp';
 
 import { reject, succeed, unavailable, type CapabilityState, type PortResult } from './result.js';
@@ -80,6 +82,11 @@ export type UtcpPersistableEvidence =
   | HttpEvidence
   | (Omit<CliEvidence, 'argv'> & { readonly argv: { readonly count: number; readonly sha256: string } });
 
+/** Lo que se puede entregar a quien no debe conocer la respuesta: nada depende de lo que escribió el destino. */
+export type UtcpWithheldEvidence =
+  | WithheldHttpEvidence
+  | (Omit<WithheldCliEvidence, 'argv'> & { readonly argv: { readonly count: number; readonly sha256: string } });
+
 /** Datos sin redactar, solo para el paso en curso. */
 export interface UtcpImmediateData {
   /** Con `unsafeIntegers`, `json` contiene enteros que pueden estar redondeados; ahí figura su valor exacto. */
@@ -103,11 +110,15 @@ export interface UtcpInvocation {
   readonly dispatched: boolean | 'unknown';
   readonly accreditation: UtcpAccreditation;
   readonly violations: readonly SchemaViolation[];
+  /** `true` si la invocación llevaba un valor sensible según su nombre, el contrato o el entorno: la salida podría repetirlo. */
+  readonly sensitiveInputs: boolean;
   /**
    * Lo único de este resultado que se puede persistir como evidencia. No cita los textos del destino, salvo que
    * el llamador pida `evidenceExcerpts`: entonces puede contener secretos no reconocidos. El puerto nunca lo activa.
    */
   readonly evidence: UtcpPersistableEvidence | null;
+  /** Presente solo si se retuvo la respuesta (`withholdResponse`), en lugar de `evidence` y de la salida. */
+  readonly withheldEvidence?: UtcpWithheldEvidence;
   /** Es una función para que serializar el resultado no arrastre los datos sin redactar. */
   readonly readImmediateData: () => UtcpImmediateData;
 }
@@ -203,7 +214,8 @@ function hideCliArguments(engine: UtcpEngine, request: ExecutionRequest): Execut
 }
 
 function toInvocation(result: UtcpExecutionResult): UtcpInvocation {
-  const { status, code, message, contract, accreditation, evidence } = result;
+  const { status, code, message, contract, accreditation, sensitiveInputs, evidence, withheldEvidence } = result;
+  const argv = fingerprint(result.unredactedArgv ?? []);
   const immediate: UtcpImmediateData = {
     output: 'output' in result ? result.output : null,
     cliArgv: result.unredactedArgv ?? null,
@@ -213,10 +225,12 @@ function toInvocation(result: UtcpExecutionResult): UtcpInvocation {
     code,
     message,
     contract,
-    dispatched: evidence?.dispatched ?? (status === 'error' ? 'unknown' : false),
+    dispatched: (evidence ?? withheldEvidence)?.dispatched ?? (status === 'error' ? 'unknown' : false),
     accreditation,
     violations: 'violations' in result ? result.violations : [],
-    evidence: evidence?.kind === 'cli' ? { ...evidence, argv: fingerprint(result.unredactedArgv ?? []) } : evidence,
+    sensitiveInputs,
+    evidence: evidence?.kind === 'cli' ? { ...evidence, argv } : evidence,
+    ...(withheldEvidence ? { withheldEvidence: withheldEvidence.kind === 'cli' ? { ...withheldEvidence, argv } : withheldEvidence } : {}),
     readImmediateData: () => immediate,
   };
 }

@@ -8,6 +8,7 @@ export type GuardBlockCode =
   | 'blocked_invalid_url'
   | 'blocked_scheme'
   | 'blocked_credentials'
+  | 'blocked_origin_not_allowed'
   | 'blocked_metadata'
   | 'blocked_localhost_name'
   | 'blocked_loopback'
@@ -46,11 +47,18 @@ export type GuardVerdict =
 export interface DestinationPolicyInput {
   /** Puede restringirse a `['https:']`; nunca ampliarse más allá de HTTP(S). */
   readonly allowedSchemes?: readonly ('http:' | 'https:')[];
+  /**
+   * Orígenes exactos (`https://host:puerto`, tal como los escribe `URL.origin`). Si se indica, cualquier otro se bloquea antes
+   * de resolver su nombre, también tras una redirección. Una lista vacía no autoriza ninguno.
+   */
+  readonly allowedOrigins?: readonly string[];
   /** Entradas `host:puerto` (exactas) o CIDR. Desbloquean rangos privados; nunca metadatos de nube. */
   readonly allowPrivate?: readonly string[];
 }
 export interface DestinationPolicy {
   readonly schemes: readonly string[];
+  /** Null si la política no restringe el origen. */
+  readonly origins: ReadonlySet<string> | null;
   readonly endpoints: ReadonlySet<string>;
   readonly cidrs: readonly Cidr[];
 }
@@ -84,6 +92,11 @@ export function compileDestinationPolicy(input: DestinationPolicyInput = {}): De
   if (schemes.length === 0 || schemes.some((s) => s !== 'http:' && s !== 'https:')) {
     throw new UtcpError('policy_invalid', 'allowedSchemes solo admite http: y https:', '#/http/allowedSchemes');
   }
+  for (const origin of input.allowedOrigins ?? []) {
+    if (!/^https?:/.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin) {
+      throw new UtcpError('policy_invalid', `Origen inválido: ${origin}`, '#/http/allowedOrigins');
+    }
+  }
   const endpoints = new Set<string>();
   const cidrs: Cidr[] = [];
   for (const entry of input.allowPrivate ?? []) {
@@ -99,7 +112,7 @@ export function compileDestinationPolicy(input: DestinationPolicyInput = {}): De
     if (!match || port < 1 || port > 65_535 || !URL.canParse(`http://${match[1]}/`)) throw fail();
     endpoints.add(`${hostOf(new URL(`http://${match[1]}/`))}:${port}`);
   }
-  return { schemes, endpoints, cidrs };
+  return { schemes, origins: input.allowedOrigins ? new Set(input.allowedOrigins) : null, endpoints, cidrs };
 }
 
 /** Host normalizado: sin corchetes IPv6 ni puntos finales. WHATWG ya resolvió formas octales, hex y cortas. */
@@ -176,10 +189,14 @@ export interface DestinationDecision {
   readonly addresses: readonly string[];
 }
 
-/** Fases 1 y 2 con una única resolución DNS. */
+/** Fases 1 y 2 con una única resolución DNS. El origen se comprueba sobre la URL final, antes de resolver. */
 export async function evaluateDestination(raw: string, policy: DestinationPolicy, resolver: DnsResolver): Promise<DestinationDecision> {
   const first = evaluateUrl(raw, policy);
   if (!first.allowed) return { verdicts: [first], addresses: [] };
+  if (policy.origins && !policy.origins.has(new URL(raw).origin)) {
+    const refused: GuardVerdict = { ...first, phase: 'url', address: null, allowed: false, code: 'blocked_origin_not_allowed', message: 'Origen fuera de los autorizados' };
+    return { verdicts: [refused], addresses: [] };
+  }
   const host = first.host ?? '';
   if (first.phase === 'address') return { verdicts: [first], addresses: [host] };
 

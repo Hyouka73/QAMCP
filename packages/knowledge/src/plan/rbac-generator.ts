@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { ProcessingBudget, ProcessingLimitError, type ProcessingOptions } from '@qap/engine';
 import type { AuthProfile, ModuleContext, RuleEntry, TCCase, TCStep } from '@qap/shared';
 import { filterValidRoles, normalizeSlug } from '@qap/shared';
 
@@ -39,20 +40,86 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Detecta si un rol específico está declarado como prohibido/restringido en el texto de una regla. */
-function isRoleForbiddenInText(text: string, role: string): boolean {
-  const escaped = escapeRegex(role);
-  const patterns = [
-    new RegExp(
-      `(?:prohibid[oa]s?|proh[ií]be[sn]?|prohibir|denegad[oa]s?|deniega[n]?|bloquead[oa]s?|bloquea[n]?|restringid[oa]s?|restringe[n]?|no\\s+(?:se\\s+)?permite[n]?|sin\\s+acceso|no\\s+autorizad[oa]s?)[^.;!?\\n]*?\\b${escaped}\\b`,
-      'i'
-    ),
-    new RegExp(
-      `\\b${escaped}\\b[^.;!?\\n]*?\\b(?:no\\s+(?:tiene\\s+acceso|puede|debe|est[aá]\\s+autorizado)|(?:est[aá]|tiene|qued[ao])\\s+(?:prohibid[oa]s?|denegad[oa]s?|bloquead[oa]s?|restringid[oa]s?)|proh[ií]be[sn]?|deniega[n]?|bloquea[n]?|restringe[n]?)\\b`,
-      'i'
-    ),
-  ];
-  return patterns.some((p) => p.test(text));
+const STAGE = 'casos de permisos';
+/** Buscar un texto en otro cuesta en el peor caso el producto de sus longitudes. */
+const MAX_ROLE_LENGTH = 1_000;
+
+/**
+ * Expresiones de restricción antes y después del rol. La primera termina en cuanto casa, sin los sufijos opcionales de género
+ * y número: lo que falte de la palabra cabe en el hueco que se admite hasta el rol. Las dos se buscan con `(?=…)` para que
+ * den también las que se solapan.
+ */
+const RESTRICTION_BEFORE_ROLE =
+  /(?=(prohibid[oa]|proh[ií]be|prohibir|denegad[oa]|deniega|bloquead[oa]|bloquea|restringid[oa]|restringe|no\s+(?:se\s+)?permite|sin\s+acceso|no\s+autorizad[oa]))/gi;
+const RESTRICTION_AFTER_ROLE =
+  /(?=\b(?:no\s+(?:tiene\s+acceso|puede|debe|est[aá]\s+autorizado)|(?:est[aá]|tiene|qued[ao])\s+(?:prohibid[oa]s?|denegad[oa]s?|bloquead[oa]s?|restringid[oa]s?)|proh[ií]be[sn]?|deniega[n]?|bloquea[n]?|restringe[n]?)\b)/gi;
+const SENTENCE_END = /[.;!?\n]/g;
+
+/** Posiciones de un texto de regla que deciden si un rol está restringido. Se calculan una vez y sirven para todos los roles. */
+interface RuleText {
+  text: string;
+  /** Dónde termina cada restricción que puede preceder a un rol, en orden. */
+  restrictionEnds: number[];
+  /** Dónde empieza cada restricción que puede seguir a un rol, en orden. */
+  restrictionStarts: number[];
+  sentenceEnds: number[];
+}
+
+function analyzeRuleText(text: string, budget: ProcessingBudget): RuleText {
+  /** Con `end`, la posición tras lo que captura la expresión; sin él, donde empieza. */
+  const positions = (pattern: RegExp, end = false): number[] => {
+    const found: number[] = [];
+    for (const match of text.matchAll(pattern)) {
+      budget.checkTime(STAGE);
+      found.push(match.index + (end ? (match[1] ?? '').length : 0));
+    }
+    return found.sort((a, b) => a - b);
+  };
+  return {
+    text,
+    restrictionEnds: positions(RESTRICTION_BEFORE_ROLE, true),
+    restrictionStarts: positions(RESTRICTION_AFTER_ROLE),
+    sentenceEnds: positions(SENTENCE_END),
+  };
+}
+
+/** Índice del primer elemento mayor o igual que `value` en una lista ordenada. */
+function lowerBound(sorted: readonly number[], value: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (sorted[middle] < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const isWordCharacter = (character: string | undefined): boolean => character !== undefined && /\w/.test(character);
+/** `\b` en una posición concreta. */
+const isWordBoundary = (text: string, index: number): boolean => isWordCharacter(text[index - 1]) !== isWordCharacter(text[index]);
+
+/** Busca un rol como palabra completa. Está prohibido si en la misma oración lo precede o lo sigue una restricción. */
+function findRole(
+  { text, restrictionEnds, restrictionStarts, sentenceEnds }: RuleText,
+  role: string,
+  budget: ProcessingBudget
+): 'forbidden' | 'mentioned' | undefined {
+  let found: 'mentioned' | undefined;
+  for (let start = text.indexOf(role); start !== -1; start = text.indexOf(role, start + 1)) {
+    budget.checkTime(STAGE);
+    const end = start + role.length;
+    if (!isWordBoundary(text, start) || !isWordBoundary(text, end)) continue;
+    found = 'mentioned';
+    const sentence = lowerBound(sentenceEnds, start);
+    const sentenceStart = sentence === 0 ? 0 : sentenceEnds[sentence - 1] + 1;
+    const sentenceEnd = sentence === sentenceEnds.length ? text.length : sentenceEnds[sentence];
+    const before = lowerBound(restrictionEnds, sentenceStart);
+    const after = lowerBound(restrictionStarts, end);
+    if ((before < restrictionEnds.length && restrictionEnds[before] <= start) ||
+        (after < restrictionStarts.length && restrictionStarts[after] <= sentenceEnd)) return 'forbidden';
+  }
+  return found;
 }
 
 interface RuleRoleGrounding {
@@ -92,11 +159,12 @@ const IGNORED_ROLE_WORDS = new Set([
  */
 function extractRuleRoleGrounding(
   rule: RuleEntry,
-  validRoles: string[]
+  validRoles: string[],
+  validRoleSet: ReadonlySet<string>,
+  budget: ProcessingBudget
 ): RuleRoleGrounding | null {
   const authorized = new Set<string>();
   const forbidden = new Set<string>();
-  const validRoleSet = new Set(validRoles);
 
   // 1. Tags de la regla:
   // - Prefijo explícito `role:<rol>` o `actor:<rol>` (solo si corresponde a un rol válido del proyecto)
@@ -105,10 +173,12 @@ function extractRuleRoleGrounding(
   // NO fundamentan permisos ni fabrican matrices de denegación.
   for (const rawTag of rule.tags ?? []) {
     if (typeof rawTag !== 'string') continue;
+    budget.checkTime(STAGE);
     const trimmed = rawTag.trim();
-    const explicitPrefixMatch = /^(?:role|actor)\s*[:=-]\s*(.+)$/i.exec(trimmed);
-    if (explicitPrefixMatch) {
-      const candidate = normalizeSlug(explicitPrefixMatch[1] ?? '');
+    const explicitPrefix = /^(?:role|actor)\s*[:=-]/i.exec(trimmed);
+    const explicitRole = explicitPrefix ? trimmed.slice(explicitPrefix[0].length).trimStart() : '';
+    if (explicitRole && !/[\n\r\u2028\u2029]/.test(explicitRole)) {
+      const candidate = normalizeSlug(explicitRole);
       if (candidate.length > 0 && !IGNORED_ROLE_WORDS.has(candidate) && validRoleSet.has(candidate)) {
         authorized.add(candidate);
       }
@@ -137,6 +207,7 @@ function extractRuleRoleGrounding(
     pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(textToSearch)) !== null) {
+      budget.checkTime(STAGE);
       const candidate = normalizeSlug(match[1] ?? '');
       if (candidate && !IGNORED_ROLE_WORDS.has(candidate)) {
         authorized.add(candidate);
@@ -145,15 +216,12 @@ function extractRuleRoleGrounding(
   }
 
   // b) Evaluar roles conocidos del proyecto en el texto
+  const ruleText = analyzeRuleText(textToSearch, budget);
   for (const role of validRoles) {
-    if (isRoleForbiddenInText(textToSearch, role)) {
-      forbidden.add(role);
-    } else {
-      const roleRegex = new RegExp(`\\b${escapeRegex(role)}\\b`, 'i');
-      if (roleRegex.test(textToSearch)) {
-        authorized.add(role);
-      }
-    }
+    budget.addItems(1, STAGE);
+    const mention = findRole(ruleText, role, budget);
+    if (mention === 'forbidden') forbidden.add(role);
+    else if (mention === 'mentioned') authorized.add(role);
   }
 
   // Sin fallback a moduleContext.users: si la regla confirmada no fundamenta permisos por sí misma, fail-closed.
@@ -241,16 +309,18 @@ function resolveDenialSteps(moduleContext: RbacModuleContext): TCStep[] | null {
  */
 function resolveProfileId(
   role: string,
-  profiles?: AuthProfile[],
-  allProjectRoles: string[] = []
+  profiles: AuthProfile[] | undefined,
+  validRoleSet: ReadonlySet<string>,
+  budget: ProcessingBudget
 ): string | undefined {
   if (!role || role.length === 0 || !profiles || profiles.length === 0) return undefined;
 
   const explicitMatches: string[] = [];
   const legacyPrefixMatches: string[] = [];
-  const otherRoles = allProjectRoles.filter((r) => r !== role);
+  const boundaryPattern = new RegExp(`^${escapeRegex(role)}(?:$|[-_].+)`, 'i');
 
   for (const profile of profiles) {
+    budget.checkTime(STAGE);
     if (!profile || typeof profile !== 'object') continue;
     const rawId = typeof profile.id === 'string' ? profile.id.trim() : '';
     if (rawId.length === 0) continue;
@@ -269,8 +339,6 @@ function resolveProfileId(
 
     // Perfil legacy sin profile.role: validar frontera estricta de slug en profile.id
     const normalizedId = normalizeSlug(rawId);
-    const escapedRole = escapeRegex(role);
-    const boundaryPattern = new RegExp(`^${escapedRole}(?:$|[-_].+)`, 'i');
     if (!boundaryPattern.test(rawId) && !boundaryPattern.test(normalizedId)) {
       continue;
     }
@@ -278,7 +346,7 @@ function resolveProfileId(
     // Verificar que el sufijo del id no contenga otro rol del proyecto (evitar ambigüedad como 'viewer-admin')
     const remainder = normalizedId.slice(role.length).replace(/^[-_]+/, '');
     const remainderTokens = remainder.split(/[-_]+/).filter(Boolean);
-    const hasConflictingRoleToken = remainderTokens.some((token) => otherRoles.includes(token));
+    const hasConflictingRoleToken = remainderTokens.some((token) => token !== role && validRoleSet.has(token));
     if (hasConflictingRoleToken) {
       continue;
     }
@@ -311,14 +379,17 @@ export function generateRbacNegativeCases(
   projectRoles: unknown[],
   moduleContext: RbacModuleContext,
   rules: RuleEntry[],
-  profiles?: AuthProfile[]
+  profiles?: AuthProfile[],
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): TCCase[] {
+  budget.addItems(Array.isArray(projectRoles) ? projectRoles.length : 0, STAGE);
   const validRoles = filterValidRoles(projectRoles)
     .map((role) => normalizeSlug(role))
     .filter((role) => role.length > 0);
   if (validRoles.length === 0) return [];
 
   // Solo procesar reglas confirmadas de categoría actor y procedencia acreditada
+  budget.addItems(rules.length, STAGE);
   const actorRules = rules.filter(
     (rule) =>
       rule.status === 'confirmed' &&
@@ -332,10 +403,16 @@ export function generateRbacNegativeCases(
   if (!denialSteps || denialSteps.length === 0) return [];
 
   const targetUrl = moduleContext.base_route ?? `/${normalizeSlug(moduleName)}`;
+  if (validRoles.some((role) => role.length > MAX_ROLE_LENGTH)) {
+    throw new ProcessingLimitError('VOLUME_EXCEEDED', `Hay un rol de más de ${MAX_ROLE_LENGTH} caracteres (${STAGE}).`, { limit: 'characters', max: MAX_ROLE_LENGTH });
+  }
+
   const cases: TCCase[] = [];
+  const validRoleSet = new Set(validRoles);
+  const profileIds = new Map<string, string | undefined>();
 
   for (const rule of actorRules) {
-    const grounding = extractRuleRoleGrounding(rule, validRoles);
+    const grounding = extractRuleRoleGrounding(rule, validRoles, validRoleSet, budget);
     if (!grounding) {
       // Regla sin fundamentación explícita de roles: omitir (fail-closed)
       continue;
@@ -352,8 +429,11 @@ export function generateRbacNegativeCases(
       if (!isUnauthorized) continue;
 
       // Resolver perfil acreditado para el rol no autorizado; si no existe o es incompatible, fail-closed
-      const profileId = resolveProfileId(role, profiles, validRoles);
+      if (!profileIds.has(role)) profileIds.set(role, resolveProfileId(role, profiles, validRoleSet, budget));
+      const profileId = profileIds.get(role);
       if (!profileId) continue;
+      budget.addItems(1, STAGE);
+      budget.addCharacters(2 * (rule.id.length + role.length), STAGE);
 
       cases.push({
         _version: '1',

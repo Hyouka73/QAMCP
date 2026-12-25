@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync, readFileSync, realpathSync, openSync, readSync, closeSync } from 'node:fs';
 import { resolve, relative, join, extname, basename } from 'node:path';
 
-import { sanitizeDomString } from '@qap/engine';
+import { ProcessingBudget, sanitizeDomString, type ProcessingOptions } from '@qap/engine';
 import type { ProjectScan, ScanDocumento, ScanSubproyecto, ScanServicio } from '@qap/shared';
 
 export type DocumentCategory =
@@ -60,6 +60,9 @@ const INGESTIBLE_EXTENSIONS = new Set(['.md', '.markdown', '.txt']);
 const EXCLUDED_FILE_PATTERNS = [/changelog/i, /license/i, /contributing/i, /code_of_conduct/i];
 const MAX_FILE_SIZE_BYTES = 512 * 1024; // 512 KB
 const MAX_CANDIDATES = 10;
+/** Archivos de configuración (package.json, vite.config, compose): uno mayor se trata como ilegible. */
+const MAX_CONFIG_BYTES = 8 * 1024 * 1024;
+const STAGE = 'detección de documentos y servicios';
 const MAX_DEPTH = 3;
 
 const PENALTY_TOKENS = new Set(['diff', 'old', 'backup', 'bak', 'copy', 'draft', 'tmp', 'temp']);
@@ -384,6 +387,20 @@ export function clasificarDocumento(
   };
 }
 
+/** Contenido de un archivo de configuración, o nada si no existe, no se puede leer o es demasiado grande. */
+function readConfigFile(path: string, budget: ProcessingBudget): string | undefined {
+  budget.addItems(1, STAGE);
+  let content: string;
+  try {
+    if (statSync(path).size > MAX_CONFIG_BYTES) return undefined;
+    content = readFileSync(path, 'utf-8');
+  } catch {
+    return undefined;
+  }
+  budget.addCharacters(content.length, STAGE);
+  return content;
+}
+
 /**
  * Detecta candidatos a documentos de especificación en el workspace del usuario (E1a / P4.3).
  *
@@ -396,7 +413,10 @@ export function clasificarDocumento(
  * - Máximo 10, ordenados deterministamente.
  * - Sin contenido; rutas relativas POSIX; nombres sanitizados; realpath dentro del workspace.
  */
-export function detectarDocumentosProyecto(workspaceRoot: string): HallazgosProyecto {
+export function detectarDocumentosProyecto(
+  workspaceRoot: string,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
+): HallazgosProyecto {
   const resolvedRoot = resolve(workspaceRoot);
   if (!existsSync(resolvedRoot)) {
     return { documentos: [], subproyectos: [], servicios: [] };
@@ -438,6 +458,7 @@ export function detectarDocumentosProyecto(workspaceRoot: string): HallazgosProy
     entries.sort();
 
     for (const entry of entries) {
+      budget.addItems(1, STAGE);
       const fullPath = join(dirActual, entry);
       let realPath: string;
       try {
@@ -591,10 +612,9 @@ export function detectarDocumentosProyecto(workspaceRoot: string): HallazgosProy
 
   // Detectar package.json raíz si existe
   let packageJsonInfo: PackageJsonInfo | undefined;
-  const pkgPath = join(resolvedRoot, 'package.json');
-  if (existsSync(pkgPath)) {
+  const rawPkg = readConfigFile(join(resolvedRoot, 'package.json'), budget);
+  if (rawPkg !== undefined) {
     try {
-      const rawPkg = readFileSync(pkgPath, 'utf-8');
       const parsed = JSON.parse(rawPkg) as Record<string, unknown>;
       const name = typeof parsed.name === 'string' ? sanitizeDomString(parsed.name, 80) : undefined;
       const description = typeof parsed.description === 'string' ? sanitizeDomString(parsed.description, 200) : undefined;
@@ -608,8 +628,8 @@ export function detectarDocumentosProyecto(workspaceRoot: string): HallazgosProy
   }
 
   // Detectar subproyectos y servicios con evidencia
-  const subproyectos = detectarSubproyectos(resolvedRoot);
-  const servicios = detectarServiciosConEvidencia(resolvedRoot, subproyectos);
+  const subproyectos = detectarSubproyectos(resolvedRoot, { budget });
+  const servicios = detectarServiciosConEvidencia(resolvedRoot, subproyectos, { budget });
 
   return {
     documentos: finalDocumentos,
@@ -622,7 +642,10 @@ export function detectarDocumentosProyecto(workspaceRoot: string): HallazgosProy
 /**
  * Detecta subproyectos en carpetas con package.json identificando nombre y framework (E1d / P4.3).
  */
-export function detectarSubproyectos(workspaceRoot: string): ScanSubproyecto[] {
+export function detectarSubproyectos(
+  workspaceRoot: string,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
+): ScanSubproyecto[] {
   const resolvedRoot = resolve(workspaceRoot);
   const subproyectos: ScanSubproyecto[] = [];
 
@@ -647,6 +670,7 @@ export function detectarSubproyectos(workspaceRoot: string): ScanSubproyecto[] {
     entries.sort();
 
     for (const entry of entries) {
+      budget.addItems(1, STAGE);
       if (IGNORED_DIRS.has(entry) || entry.startsWith('.')) continue;
 
       const fullPath = join(dirActual, entry);
@@ -671,10 +695,10 @@ export function detectarSubproyectos(workspaceRoot: string): ScanSubproyecto[] {
           const relDir = relative(resolvedRoot, fullPath).replace(/\\/g, '/');
           let pkgName = entry;
           let framework = 'node';
+          const rawPkg = readConfigFile(pkgFile, budget);
 
           try {
-            const rawPkg = readFileSync(pkgFile, 'utf-8');
-            const parsed = JSON.parse(rawPkg) as Record<string, unknown>;
+            const parsed = JSON.parse(rawPkg ?? '') as Record<string, unknown>;
             if (typeof parsed.name === 'string' && parsed.name.trim()) {
               pkgName = sanitizeDomString(parsed.name.trim(), 80);
             }
@@ -720,7 +744,8 @@ export function detectarSubproyectos(workspaceRoot: string): ScanSubproyecto[] {
  */
 export function detectarServiciosConEvidencia(
   workspaceRoot: string,
-  subproyectos: ScanSubproyecto[] = []
+  subproyectos: ScanSubproyecto[] = [],
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): ScanServicio[] {
   const resolvedRoot = resolve(workspaceRoot);
   const servicios: ScanServicio[] = [];
@@ -746,10 +771,9 @@ export function detectarServiciosConEvidencia(
   ];
 
   for (const vc of viteCandidates) {
-    const fullVitePath = join(resolvedRoot, vc);
-    if (existsSync(fullVitePath)) {
+    const content = readConfigFile(join(resolvedRoot, vc), budget);
+    if (content !== undefined) {
       try {
-        const content = readFileSync(fullVitePath, 'utf-8');
         const portMatch = content.match(/port:\s*(\d+)/);
         const port = portMatch ? portMatch[1] : '5173';
         const label = vc.includes('/') ? `Frontend Vite (${vc.split('/')[0]})` : 'Frontend Vite';
@@ -764,10 +788,9 @@ export function detectarServiciosConEvidencia(
   // 2. package.json scripts (raíz y subproyectos)
   const pkgPaths = ['package.json', ...subproyectos.map((s) => `${s.path}/package.json`)];
   for (const pp of pkgPaths) {
-    const fullPkgPath = join(resolvedRoot, pp);
-    if (existsSync(fullPkgPath)) {
+    const rawPkg = readConfigFile(join(resolvedRoot, pp), budget);
+    if (rawPkg !== undefined) {
       try {
-        const rawPkg = readFileSync(fullPkgPath, 'utf-8');
         const parsed = JSON.parse(rawPkg) as Record<string, unknown>;
         const scripts = (parsed.scripts as Record<string, string>) || {};
         const devScript = scripts.dev || scripts.start;
@@ -792,10 +815,9 @@ export function detectarServiciosConEvidencia(
   // 3. .env.example (NUNCA lee .env, .env.local ni .env.*.local)
   const envCandidates = ['.env.example', ...subproyectos.map((s) => `${s.path}/.env.example`)];
   for (const ec of envCandidates) {
-    const fullEnvPath = join(resolvedRoot, ec);
-    if (existsSync(fullEnvPath)) {
+    const content = readConfigFile(join(resolvedRoot, ec), budget);
+    if (content !== undefined) {
       try {
-        const content = readFileSync(fullEnvPath, 'utf-8');
         const portMatch = content.match(/^(?:PORT|VITE_PORT|APP_PORT)=(\d+)/m);
         if (portMatch) {
           const key = portMatch[0].split('=')[0];
@@ -826,6 +848,7 @@ export function detectarServiciosConEvidencia(
   const composeCandidates: string[] = [];
   const searchDirs = ['', ...subproyectos.map((s) => s.path)];
   for (const d of searchDirs) {
+    budget.checkTime(STAGE);
     const dirAbs = d ? join(resolvedRoot, d) : resolvedRoot;
     if (existsSync(dirAbs)) {
       try {
@@ -842,10 +865,9 @@ export function detectarServiciosConEvidencia(
   }
 
   for (const cc of composeCandidates) {
-    const fullComposePath = join(resolvedRoot, cc);
-    if (existsSync(fullComposePath)) {
+    const content = readConfigFile(join(resolvedRoot, cc), budget);
+    if (content !== undefined) {
       try {
-        const content = readFileSync(fullComposePath, 'utf-8');
         const portMatch = content.match(/-\s*["']?(\d+):(\d+)["']?/);
         if (portMatch) {
           const hostPort = portMatch[1];
@@ -870,7 +892,11 @@ export function detectarServiciosConEvidencia(
  * - Desecha symlinks o referencias fuera del workspace (realpath).
  * - NUNCA lanza excepciones.
  */
-export function resolverDocumento(workspaceRoot: string, texto: string): DocumentoCandidato | null {
+export function resolverDocumento(
+  workspaceRoot: string,
+  texto: string,
+  options: ProcessingOptions = {}
+): DocumentoCandidato | null {
   try {
     if (!texto || typeof texto !== 'string' || !texto.trim()) {
       return null;
@@ -907,7 +933,7 @@ export function resolverDocumento(workspaceRoot: string, texto: string): Documen
     }
 
     // 1. Buscar en los candidatos detectados por ranking
-    const hallazgos = detectarDocumentosProyecto(resolvedRoot);
+    const hallazgos = detectarDocumentosProyecto(resolvedRoot, options);
     const candidatos = hallazgos.documentos;
 
     const trials = [rawClean.toLowerCase(), cleanNoArticle.toLowerCase()];
@@ -1022,9 +1048,9 @@ export function resolverDocumento(workspaceRoot: string, texto: string): Documen
 /**
  * Genera el payload canónico para .qa/project/scan.json (E1e / P4.3).
  */
-export function generarScan(workspaceRoot: string): ProjectScan {
+export function generarScan(workspaceRoot: string, options: ProcessingOptions = {}): ProjectScan {
   const resolvedRoot = resolve(workspaceRoot);
-  const hallazgos = detectarDocumentosProyecto(resolvedRoot);
+  const hallazgos = detectarDocumentosProyecto(resolvedRoot, options);
 
   const docsScan: ScanDocumento[] = hallazgos.documentos.map((d, idx) => ({
     path: d.path,

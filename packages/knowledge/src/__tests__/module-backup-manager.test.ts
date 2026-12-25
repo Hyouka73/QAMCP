@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { ModuleBackupManager } from '../plan/module-backup-manager.js';
 
@@ -56,5 +56,49 @@ describe('ModuleBackupManager (S7-008)', () => {
     // El más reciente (second) debe ir primero, por orden reverse() alfabético de timestamp ISO
     expect(join(rootDir, '.qa', 'cache', 'backups', 'checkout', list[0])).toBe(second);
     void first;
+  });
+
+  it('si falla una copia no publica un respaldo a medias ni deja el temporal', () => {
+    const moduleDir = join(rootDir, '.qa', 'modules', 'checkout');
+    // Una carpeta con el nombre del segundo archivo: el primero ya se copió cuando falla.
+    mkdirSync(join(moduleDir, 'repo-map.json'), { recursive: true });
+    writeFileSync(join(moduleDir, 'context.yaml'), 'module: checkout\n');
+
+    expect(() => ModuleBackupManager.backupModule(rootDir, 'checkout')).toThrow();
+
+    expect(readdirSync(join(rootDir, '.qa', 'cache', 'backups', 'checkout'))).toEqual([]);
+    expect(ModuleBackupManager.listBackups(rootDir, 'checkout')).toEqual([]);
+  });
+
+  it('listBackups omite un respaldo que no llegó a publicarse', () => {
+    const backupsDir = join(rootDir, '.qa', 'cache', 'backups', 'checkout');
+    mkdirSync(join(backupsDir, '.2026-01-10T09-00-00-000Z.tmp'), { recursive: true });
+    mkdirSync(join(backupsDir, '2026-01-09T09-00-00-000Z'));
+    expect(ModuleBackupManager.listBackups(rootDir, 'checkout')).toEqual(['2026-01-09T09-00-00-000Z']);
+  });
+
+  it('incluye los archivos adicionales sin anotarlos en el manifiesto', () => {
+    const moduleDir = join(rootDir, '.qa', 'modules', 'checkout');
+    mkdirSync(moduleDir, { recursive: true });
+    writeFileSync(join(moduleDir, 'context.yaml'), 'module: checkout\n');
+
+    const backupPath = ModuleBackupManager.backupModule(rootDir, 'checkout', { 'semantic-hash.json': '{"hash":"x"}' })!;
+
+    expect(readFileSync(join(backupPath, 'semantic-hash.json'), 'utf-8')).toBe('{"hash":"x"}');
+    const manifest = JSON.parse(readFileSync(join(backupPath, 'manifest.json'), 'utf-8')) as { files: Record<string, string> };
+    expect(Object.keys(manifest.files)).toEqual(['context.yaml']);
+  });
+
+  it('dos respaldos del mismo milisegundo reciben identificadores distintos y ordenados', () => {
+    const moduleDir = join(rootDir, '.qa', 'modules', 'checkout');
+    mkdirSync(moduleDir, { recursive: true });
+    writeFileSync(join(moduleDir, 'context.yaml'), 'module: checkout\n');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 0, 10, 9));
+    try {
+      const names = [1, 2].map(() => basename(ModuleBackupManager.backupModule(rootDir, 'checkout')!));
+      expect(names).toEqual(['2026-01-10T09-00-00-000Z', '2026-01-10T09-00-00-001Z']);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

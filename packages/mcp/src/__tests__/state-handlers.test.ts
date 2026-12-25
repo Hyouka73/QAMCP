@@ -98,8 +98,8 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
     const client = await connect({ projectRoots: [root] });
     const tools = (await client.listTools()).tools;
     // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
-    expect(tools).toHaveLength(19);
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(19);
+    expect(tools).toHaveLength(22);
+    expect(new Set(tools.map(tool => tool.name)).size).toBe(22);
     await call(client, 'qap_status', { targetPath: root });
     await call(client, 'qap_project', { action: 'list', targetPath: root });
     await call(client, 'qap_context_set', { targetPath: root });

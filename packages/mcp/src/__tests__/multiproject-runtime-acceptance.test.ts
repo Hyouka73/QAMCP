@@ -179,7 +179,7 @@ it('A/B/C/P: inicia globalmente sin proyectos ni QAP_MCP_WORKSPACE_ROOT, sobrevi
   // A: Inicio global sin proyectos ni QAP_MCP_WORKSPACE_ROOT.
   const freshClient = await connectStdio();
   const tools = (await freshClient.listTools()).tools;
-  expect(tools).toHaveLength(19);
+  expect(tools).toHaveLength(22);
   const startTool = tools.find((tool) => tool.name === 'qap_start');
   expect(startTool?.inputSchema?.properties).toHaveProperty('conversation_id');
   expect(startTool?.inputSchema?.properties).not.toHaveProperty('credentials');

@@ -6,15 +6,15 @@ import tls from 'node:tls';
 import { isAllowedHeaderName, isValidHeaderValue, PLACEHOLDER, type HttpContract } from '../contracts.js';
 import { evaluateDestination, evaluateRedirect, hostOf, portOf, type DestinationPolicy, type DnsResolver, type GuardVerdict } from '../guard/destination-guard.js';
 import { parseIp } from '../guard/ip.js';
-import { canonicalJson, sha256Hex } from '../json.js';
+import { canonicalJson, sha256Hex, type JsonObject } from '../json.js';
 import {
   isCredentialName, REDACTED, redactRequestHeaders, redactResponseHeaders, redactServerUrl, redactUrl, secretsInHeader, secretsInUrl, SecretValues, shownContentType,
   type NameMatcher,
 } from '../redaction.js';
 
-import { createResult, type ContractRef, type HttpEvidence, type RedirectHop, type UnaccreditedResult, type UtcpExecutionResult } from './result.js';
+import { createResult, type ContractRef, type ExecutionErrorCode, type HttpEvidence, type RedirectHop, type UnaccreditedResult, type UtcpExecutionResult } from './result.js';
 import type { SensitiveArguments } from './sensitive-args.js';
-import { capture, checkOutput, InvocationRejected, parseOutput, scalarText, type UtcpClock } from './support.js';
+import { capture, checkOutput, InvocationRejected, parseOutput, scalarText, withheldDuration, type UtcpClock } from './support.js';
 
 export interface HttpExecutorConfig {
   readonly destination: DestinationPolicy;
@@ -33,9 +33,13 @@ export interface HttpExecutionInput {
   readonly ref: ContractRef;
   readonly args: Readonly<Record<string, unknown>>;
   readonly sensitive: SensitiveArguments;
+  /** Esquema con el que se comprueba la salida, o null si no se comprueba. */
+  readonly outputs: JsonObject | null;
   /** Cabeceras aportadas por el llamador (credenciales). Siempre se redactan. */
   readonly callerHeaders: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
+  readonly sensitiveInputs: boolean;
   /** Null si no se piden extractos. */
   readonly excerptChars: number | null;
 }
@@ -53,6 +57,8 @@ interface PreparedRequest {
 interface Exchange {
   /** URL pedida: base de las referencias relativas de la respuesta. */
   readonly url: string;
+  /** Solo se anota el estado: ni cabeceras ni cuerpo. */
+  readonly withheld: boolean;
   connected: boolean;
   address: string | null;
   status: number | null;
@@ -69,17 +75,9 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
   const started = clock.monotonic();
   const request = prepareRequest(input);
   const { url: initialUrl } = request;
-  const headersOf = (names: ReadonlySet<string>): string[] => [
-    ...Object.keys(input.callerHeaders),
-    ...input.contract.invocation.params.filter((param) => param.in === 'header' && names.has(param.name)).map((param) => param.wireName),
-  ].map((name) => name.toLowerCase());
-  const alwaysSecret = headersOf(input.sensitive.names);
+  const { secrets, alwaysSecret } = requestSecrets(input, request, config.isSensitiveName);
   // Lo que se retira al cambiar de origen forma parte de la petición: no depende de qué nombres oculte la evidencia.
-  const credentialHeaders = headersOf(input.sensitive.credentials);
-  const secrets = new SecretValues(input.sensitive.values, config.isSensitiveName);
-  for (const [name, value] of Object.entries(request.headers)) {
-    if (alwaysSecret.includes(name) || secrets.isSensitiveName(name)) secrets.add(secretsInHeader(name, value));
-  }
+  const credentialHeaders = headerNames(input, input.sensitive.credentials);
 
   // Se guardan sin redactar y se redactan al cerrar: una redirección posterior puede aportar secretos nuevos.
   const guardDecisions: { readonly verdict: GuardVerdict; readonly url: string }[] = [];
@@ -89,8 +87,8 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
   let dispatched = false;
   let exchange = newExchange(initialUrl);
 
-  const deadline = new AbortController();
-  const cancelTimer = clock.schedule(() => deadline.abort(), input.timeoutMs);
+  const { signal } = input;
+  const deadline = startDeadline(input, clock);
 
   const finish = (result: DistributiveEvidence, complete = true): UtcpExecutionResult => {
     const readBody = exchange.status !== null && !(REDIRECT_STATUS.includes(exchange.status) && 'location' in exchange.headers);
@@ -98,13 +96,7 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
       kind: 'http',
       contract: input.ref,
       dispatched,
-      request: {
-        method: request.method,
-        url: showUrl(request.url),
-        headers: redactRequestHeaders(request.headers, secrets, alwaysSecret),
-        bodySha256: request.body ? sha256Hex(request.body) : null,
-        bodyBytes: request.body?.length ?? 0,
-      },
+      request: showRequest(request, showUrl(request.url), secrets, alwaysSecret),
       connectedAddress: exchange.address,
       redirects: redirects.map((hop) => ({ ...hop, from: showUrl(hop.from), to: showUrl(hop.to) })),
       response: exchange.status === null ? null : {
@@ -115,23 +107,25 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
         }) : null,
         complete,
       },
-      guardDecisions: guardDecisions.map(({ verdict, url }) => ({
-        ...verdict, url: showUrl(url), host: verdict.host === null ? null : secrets.scrub(verdict.host), message: secrets.scrub(verdict.message),
-      })),
+      guardDecisions: guardDecisions.map(({ verdict, url }) => showVerdict(verdict, showUrl(url), secrets)),
       redaction: { valuesNotSearched: secrets.notSearched },
       timing: { startedAt, durationMs: Math.max(0, clock.monotonic() - started), timeoutMs: input.timeoutMs },
     };
-    return createResult({ ...result, contract: input.ref, evidence });
+    return createResult({ ...result, contract: input.ref, sensitiveInputs: input.sensitiveInputs, evidence });
   };
-  const timedOut = (): UtcpExecutionResult =>
-    finish({ status: 'timeout', code: 'http_timeout', message: `Plazo total de ${input.timeoutMs} ms agotado` }, false);
+  /** `deadline` se aborta por el plazo o por el llamador. */
+  const interrupted = (): UtcpExecutionResult => (signal?.aborted
+    ? finish({ status: 'error', code: 'cancelled', message: 'Invocación cancelada', output: null, cause: null }, false)
+    : finish({ status: 'timeout', code: 'http_timeout', message: `Plazo total de ${input.timeoutMs} ms agotado` }, false));
   const blocked = (verdict: BlockedVerdict): UtcpExecutionResult =>
     finish({ status: 'blocked', code: verdict.code, message: secrets.scrub(verdict.message) });
 
   try {
     for (let hop = 1; ; hop += 1) {
+      // Antes de resolver: una invocación ya cancelada tampoco consulta DNS.
+      if (deadline.signal.aborted) return interrupted();
       const decision = await untilAborted(evaluateDestination(request.url, config.destination, config.resolver), deadline.signal);
-      if (!decision) return timedOut();
+      if (!decision) return interrupted();
       const { url: evaluated } = request;
       guardDecisions.push(...decision.verdicts.map((verdict) => ({ verdict, url: evaluated })));
       const refused = decision.verdicts.find(isBlocked);
@@ -143,7 +137,7 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
       const { location = '' } = exchange.headers;
       const target = URL.canParse(location, request.url) ? new URL(location, request.url).href : location;
       secrets.add(secretsInUrl(target, secrets));
-      if (outcome.type === 'timeout') return timedOut();
+      if (outcome.type === 'timeout') return interrupted();
       if (outcome.type === 'network') {
         return finish({ status: 'error', code: 'http_network_error', message: 'Fallo de red', output: null, cause: outcome.cause }, false);
       }
@@ -188,14 +182,127 @@ export async function executeHttp(input: HttpExecutionInput, config: HttpExecuto
     if (status < 200 || status > 299) {
       return finish({ status: 'error', code: 'http_status_error', message: `Estado HTTP ${status}`, output, cause: String(status) });
     }
-    const violations = checkOutput(input.contract.outputs, read, exchange.headers['content-type'] ?? null, secrets);
+    const violations = checkOutput(input.outputs, read, exchange.headers['content-type'] ?? null, secrets);
     if (violations.length > 0) {
       return finish({ status: 'contract_violation', code: 'output_schema_mismatch', message: 'La respuesta no cumple el esquema de salida', violations });
     }
     return finish({ status: 'ok', code: 'ok', message: 'Invocación completada', output });
   } finally {
-    cancelTimer();
+    deadline.dispose();
   }
+}
+
+/**
+ * Como `executeHttp`, para quien no debe conocer la respuesta. La petición y las decisiones se redactan antes de enviar y ya no
+ * cambian: una redacción posterior con lo que trae la respuesta diría si coincide con ellas. No sigue redirecciones,
+ * porque el salto siguiente lo elegiría el destino.
+ */
+export async function executeHttpWithheld(input: HttpExecutionInput, config: HttpExecutorConfig): Promise<UtcpExecutionResult> {
+  const { clock } = config;
+  const startedAt = new Date(clock.now()).toISOString();
+  const started = clock.monotonic();
+  const request = prepareRequest(input);
+  const { secrets, alwaysSecret } = requestSecrets(input, request, config.isSensitiveName);
+  const shownUrl = redactUrl(request.shownUrl, secrets);
+  const shownRequest = showRequest(request, shownUrl, secrets, alwaysSecret);
+  let guardDecisions: readonly GuardVerdict[] = [];
+  const exchange = newExchange(request.url, true);
+  const deadline = startDeadline(input, clock);
+
+  const finish = (result: DistributiveEvidence, complete = true): UtcpExecutionResult => createResult({
+    ...result, contract: input.ref, sensitiveInputs: input.sensitiveInputs, evidence: null,
+    withheldEvidence: {
+      kind: 'http',
+      contract: input.ref,
+      dispatched: exchange.connected,
+      request: shownRequest,
+      connectedAddress: exchange.address,
+      response: exchange.status === null ? null : { status: exchange.status, complete },
+      guardDecisions,
+      timing: { startedAt, durationMs: withheldDuration(clock.monotonic() - started), timeoutMs: input.timeoutMs },
+    },
+  });
+  const failed = (code: ExecutionErrorCode, message: string, complete: boolean): UtcpExecutionResult =>
+    finish({ status: 'error', code, message, output: null, cause: null }, complete);
+  const interrupted = (): UtcpExecutionResult => (input.signal?.aborted
+    ? failed('cancelled', 'Invocación cancelada', false)
+    : finish({ status: 'timeout', code: 'http_timeout', message: `Plazo total de ${input.timeoutMs} ms agotado` }, false));
+
+  try {
+    if (deadline.signal.aborted) return interrupted();
+    const decision = await untilAborted(evaluateDestination(request.url, config.destination, config.resolver), deadline.signal);
+    if (!decision) return interrupted();
+    guardDecisions = decision.verdicts.map((verdict) => showVerdict(verdict, shownUrl, secrets));
+    const refused = decision.verdicts.find(isBlocked);
+    if (refused) return finish({ status: 'blocked', code: refused.code, message: secrets.scrub(refused.message) });
+
+    const { type } = await send(request, decision.addresses, exchange, config, deadline.signal);
+    switch (type) {
+      case 'timeout':
+        return interrupted();
+      case 'network':
+        return failed('http_network_error', 'Fallo de red', false);
+      case 'too_large':
+        return failed('http_response_too_large', `La respuesta supera ${config.maxResponseBytes} bytes`, false);
+      case 'redirect':
+        return finish({ status: 'blocked', code: 'blocked_redirect_not_followed', message: 'No se siguen redirecciones' });
+      case 'complete': {
+        const status = exchange.status ?? 0;
+        return status < 200 || status > 299
+          ? failed('http_status_error', `Estado HTTP ${status}`, true)
+          : finish({ status: 'ok', code: 'ok', message: 'Invocación completada', output: null });
+      }
+    }
+  } finally {
+    deadline.dispose();
+  }
+}
+
+/** Cabeceras del llamador, y las del contrato que llevan alguno de esos argumentos. */
+function headerNames(input: HttpExecutionInput, names: ReadonlySet<string>): string[] {
+  return [
+    ...Object.keys(input.callerHeaders),
+    ...input.contract.invocation.params.filter((param) => param.in === 'header' && names.has(param.name)).map((param) => param.wireName),
+  ].map((name) => name.toLowerCase());
+}
+
+/** Secretos conocidos antes de enviar, y las cabeceras que se ocultan siempre. */
+function requestSecrets(input: HttpExecutionInput, request: PreparedRequest, isSensitiveName: NameMatcher): { secrets: SecretValues; alwaysSecret: string[] } {
+  const alwaysSecret = headerNames(input, input.sensitive.names);
+  const secrets = new SecretValues(input.sensitive.values, isSensitiveName);
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (alwaysSecret.includes(name) || secrets.isSensitiveName(name)) secrets.add(secretsInHeader(name, value));
+  }
+  return { secrets, alwaysSecret };
+}
+
+function showRequest({ method, headers, body }: PreparedRequest, url: string, secrets: SecretValues, alwaysSecret: readonly string[]): HttpEvidence['request'] {
+  return {
+    method, url,
+    headers: redactRequestHeaders(headers, secrets, alwaysSecret),
+    bodySha256: body ? sha256Hex(body) : null,
+    bodyBytes: body?.length ?? 0,
+  };
+}
+
+function showVerdict(verdict: GuardVerdict, url: string, secrets: SecretValues): GuardVerdict {
+  return { ...verdict, url, host: verdict.host === null ? null : secrets.scrub(verdict.host), message: secrets.scrub(verdict.message) };
+}
+
+/** Se aborta por el plazo o por el llamador. */
+function startDeadline({ timeoutMs, signal }: HttpExecutionInput, clock: UtcpClock): { readonly signal: AbortSignal; dispose(): void } {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  const cancelTimer = clock.schedule(abort, timeoutMs);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      cancelTimer();
+      signal?.removeEventListener('abort', abort);
+    },
+  };
 }
 
 type BlockedVerdict = Extract<GuardVerdict, { allowed: false }>;
@@ -203,11 +310,11 @@ function isBlocked(verdict: GuardVerdict): verdict is BlockedVerdict {
   return !verdict.allowed;
 }
 
-type WithoutContext<T> = T extends unknown ? Omit<T, 'contract' | 'evidence'> : never;
+type WithoutContext<T> = T extends unknown ? Omit<T, 'contract' | 'sensitiveInputs' | 'evidence'> : never;
 type DistributiveEvidence = WithoutContext<UnaccreditedResult>;
 
-function newExchange(url: string): Exchange {
-  return { url, connected: false, address: null, status: null, headers: {}, chunks: [] };
+function newExchange(url: string, withheld = false): Exchange {
+  return { url, withheld, connected: false, address: null, status: null, headers: {}, chunks: [] };
 }
 
 function prepareRequest(input: HttpExecutionInput): PreparedRequest {
@@ -336,7 +443,12 @@ function send(
     });
     req.on('response', (response) => {
       exchange.status = response.statusCode ?? 0;
-      exchange.headers = Object.fromEntries(
+      // Al retener, el desenlace depende solo del estado: no de si llegó `Location`.
+      if (exchange.withheld && REDIRECT_STATUS.includes(exchange.status)) {
+        settle({ type: 'redirect' });
+        return;
+      }
+      if (!exchange.withheld) exchange.headers = Object.fromEntries(
         Object.entries(response.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : (value ?? '')]),
       );
       if (REDIRECT_STATUS.includes(exchange.status) && response.headers.location !== undefined) {
@@ -348,7 +460,7 @@ function send(
         if (settled) return;
         const room = config.maxResponseBytes - size;
         size += chunk.length;
-        exchange.chunks.push(chunk.subarray(0, room));
+        if (!exchange.withheld) exchange.chunks.push(chunk.subarray(0, room));
         if (size > config.maxResponseBytes) settle({ type: 'too_large' });
       });
       response.on('end', () => settle(response.complete ? { type: 'complete' } : { type: 'network', cause: 'INCOMPLETE_RESPONSE' }));

@@ -229,7 +229,7 @@ describe('VNEXT-014-D declarative ReportHandler — persisted evidence only', ()
     expect(parse(response).code).toBe('invalid_execution_evidence');
   });
 
-  it('D-R11: exposes exactly the 19 supported tools and refuses an unattested execution over MCP transport', async () => {
+  it('D-R11: exposes exactly the 22 supported tools and refuses an unattested execution over MCP transport', async () => {
     const root = workspace();
     const storage = new FileSystemStorage({ rootDir: root });
     await storage.saveExecutionResult('exec_mcp_report', evidence('exec_mcp_report'));
@@ -241,7 +241,7 @@ describe('VNEXT-014-D declarative ReportHandler — persisted evidence only', ()
       await server.connect(serverTransport);
       await client.connect(clientTransport);
       const tools = await client.listTools();
-      expect(tools.tools).toHaveLength(19);
+      expect(tools.tools).toHaveLength(22);
       expect(tools.tools.map(tool => tool.name)).not.toContain('qap_flow_run');
       expect(tools.tools.map(tool => tool.name)).toContain('qap_report');
       const response = await client.callTool({

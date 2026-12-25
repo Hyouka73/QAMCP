@@ -8,11 +8,19 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { handlePrune } from '../commands/prune.js';
 
+import { authorizeProject, makeProject } from './helpers/authorized-project.js';
+
 describe('INT-01E: quota and dry-run preservation', () => {
   let root: string;
-  beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-prune-safety-')); });
+  const original = process.cwd();
+  beforeEach(() => {
+    root = makeProject('qap-prune-safety-');
+    authorizeProject(root);
+    process.chdir(root);
+  });
   afterEach(() => {
-    if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('qap-prune-safety-')) throw new Error('Invalid fixture root');
+    process.chdir(original);
+    if (path.dirname(path.resolve(root)) !== fs.realpathSync(os.tmpdir()) || !path.basename(root).startsWith('qap-prune-safety-')) throw new Error('Invalid fixture root');
     fs.rmSync(root, { recursive: true, force: true });
   });
   const runtime = () => path.join(root, '.qa', 'runtime');
@@ -48,22 +56,22 @@ describe('INT-01E: quota and dry-run preservation', () => {
     fs.mkdirSync(path.join(root, '.qa', 'executions'), { recursive: true });
     fs.writeFileSync(path.join(root, '.qa', 'executions', 'example.json'), '{}');
     const before = snapshot();
-    await handlePrune({ rootDir: root, dryRun: true, maxBytes: 0 });
+    await handlePrune({ dryRun: true, maxBytes: 0 });
     expect(snapshot()).toEqual(before);
     expect(fs.existsSync(runtime())).toBe(false);
   });
   it('audits existing SQLite without changing original files, auxiliary files or artifacts', async () => {
     seed();
     const before = snapshot();
-    const result = await handlePrune({ rootDir: root, dryRun: true, maxBytes: 0 });
+    const result = await handlePrune({ dryRun: true, maxBytes: 0 });
     expect(result.candidateArtifactsCount).toBe(1);
     expect(result.quotaSatisfied).toBe(false);
     expect(snapshot()).toEqual(before);
   });
   it('applies the same quota in real mode, preserving records and pinned evidence', async () => {
     const files = seed();
-    const audit = await handlePrune({ rootDir: root, dryRun: true, maxBytes: 0 });
-    const actual = await handlePrune({ rootDir: root, maxBytes: 0 });
+    const audit = await handlePrune({ dryRun: true, maxBytes: 0 });
+    const actual = await handlePrune({ maxBytes: 0 });
     expect(actual.candidateBytes).toBe(audit.candidateBytes);
     expect(actual.candidateRunsCount).toBe(0);
     expect(fs.existsSync(files.video)).toBe(false);
@@ -83,13 +91,13 @@ describe('INT-01E: quota and dry-run preservation', () => {
       });
       expect(fs.existsSync(path.join(runtime(), 'qap.sqlite-wal'))).toBe(true);
       const before = snapshot();
-      const audit = await handlePrune({ rootDir: root, dryRun: true, olderThanDays: 30 });
+      const audit = await handlePrune({ dryRun: true, olderThanDays: 30 });
       expect(audit.candidateRunsCount).toBe(1);
       expect(snapshot()).toEqual(before);
     } finally { writer.close(); }
   });
   it.each(['-1', 'NaN', '1.5', '', '9007199254740992'])('rejects invalid quota %s before creating runtime', async (maxBytes) => {
-    await expect(handlePrune({ rootDir: root, maxBytes })).rejects.toThrow('--max-bytes');
+    await expect(handlePrune({ maxBytes })).rejects.toThrow('--max-bytes');
     expect(fs.readdirSync(root)).toEqual([]);
   });
 });

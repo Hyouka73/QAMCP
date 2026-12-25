@@ -5,7 +5,7 @@ import { Script, createContext } from 'node:vm';
 import YAML from 'yaml';
 import { SchemaValidator, filterValidRoles, isAuthPath, normalizeSlug, type LifecycleState, type ProjectContext, type AuthProfile, type RuleEntry, type CategoryWaiver, type ModuleCandidate, type SessionPlanItem } from '@qap/shared';
 import { FileSystemStorage, detectarServiciosConEvidencia, generarScan, detectarDocumentosProyecto } from '@qap/knowledge';
-import { canExitOnboarding, canExitScoping, obtenerSiguientePreguntaOnboarding, computeApplicableCategories, computeCoverage, generateNextInterviewBatch, type ViewDiscoveryContext } from '@qap/engine';
+import { ProcessingLimitError, canExitOnboarding, canExitScoping, obtenerSiguientePreguntaOnboarding, computeApplicableCategories, computeCoverage, generateNextInterviewBatch, type ViewDiscoveryContext } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { readProfiles } from '@qap/auth';
 
@@ -427,7 +427,7 @@ export function blockedBy(error: unknown, rootDir: string, tool = 'qap_status'):
     return result({ status: 'blocked', code: error.code, ...(error instanceof ProjectOperationError ? { retryable: true } : {}) }, true);
   }
   let advice = 'QAP falló al procesar los archivos del proyecto. Puede deberse a un contenido fuera de lo común o a un defecto de QAP.';
-  let cause = `error inesperado (${error instanceof Error ? error.name : typeof error})`;
+  let cause = error instanceof ProcessingLimitError ? error.message : `error inesperado (${error instanceof Error ? error.name : typeof error})`;
   if (isSystemError(error)) {
     advice = 'QAP no pudo leer el estado del proyecto. Revisa que la ruta exista, que tengas permiso de lectura y que ningún otro programa la tenga bloqueada.';
     const path = typeof error.path === 'string' ? relative(rootDir, error.path) : '..';
@@ -670,7 +670,8 @@ export class StatusHandler implements IMcpToolHandler {
     const degrade = (error: unknown): true => {
       if (isBlocking(error)) throw error;
       warn(STATE_WARNING, implicated, error instanceof OutOfTimeError
-        ? `contiene textos que tardan demasiado en procesarse (más de ${GUIDANCE_BUDGET_MS / 1000} s)` : 'contiene datos que no se pueden interpretar');
+        ? `contiene textos que tardan demasiado en procesarse (más de ${GUIDANCE_BUDGET_MS / 1000} s)`
+        : error instanceof ProcessingLimitError ? `contiene demasiados datos. ${error.message}` : 'contiene datos que no se pueden interpretar');
       // The warning blames the project files; the log keeps what actually failed, in case it is a server defect.
       logTechnicalDiagnostic({ event: 'project_state_interpretation_failed', tool: 'qap_status', targetPath: rootDir,
         implicated, error: describeError(error) });
@@ -754,9 +755,10 @@ export class StatusHandler implements IMcpToolHandler {
         [serviciosConEvidencia, scan, hallazgos] = new ParseBudget(SCAN_BUDGET_MS, SCAN_BUDGET_MS).run(() =>
           [detectarServiciosConEvidencia(rootDir), generarScan(rootDir), detectarDocumentosProyecto(rootDir)] as const);
       } catch (error) {
-        if (!(error instanceof OutOfTimeError)) throw error;
-        warn('project_scan_skipped', 'package.json',
-          `o los documentos del proyecto tardan más de ${SCAN_BUDGET_MS / 1000} s en examinarse; no se buscan documentos ni servicios del proyecto`);
+        const slow = error instanceof OutOfTimeError || (error instanceof ProcessingLimitError && error.code === 'TIME_EXCEEDED');
+        if (!slow && !(error instanceof ProcessingLimitError)) throw error;
+        warn('project_scan_skipped', 'package.json', `o los documentos del proyecto ${slow ? `tardan más de ${SCAN_BUDGET_MS / 1000} s en examinarse`
+          : 'son demasiados para examinarlos'}; no se buscan documentos ni servicios del proyecto`);
       }
     }
     const detectedService = serviciosConEvidencia.length > 0

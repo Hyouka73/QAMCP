@@ -115,6 +115,18 @@ export interface CliEvidence {
 
 export type ExecutionEvidence = HttpEvidence | CliEvidence;
 
+/**
+ * Lo que se puede contar de una invocación a quien no debe conocer la respuesta (`withholdResponse`). La petición y las
+ * decisiones del guard se fijan antes de enviar, redactadas solo con los secretos conocidos entonces. De la respuesta
+ * quedan el estado HTTP y si se recibió entera; de un proceso, nada más que el `code` del resultado. Un campo nuevo no
+ * puede depender de otra cosa que escriba el destino, tampoco a través de la redacción.
+ */
+export type WithheldEvidence = WithheldHttpEvidence | WithheldCliEvidence;
+export interface WithheldHttpEvidence extends Pick<HttpEvidence, 'kind' | 'contract' | 'dispatched' | 'request' | 'connectedAddress' | 'guardDecisions' | 'timing'> {
+  readonly response: { readonly status: number; readonly complete: boolean } | null;
+}
+export type WithheldCliEvidence = Pick<CliEvidence, 'kind' | 'contract' | 'dispatched' | 'command' | 'argv' | 'envNames' | 'timedOut' | 'killConfirmed' | 'timing'>;
+
 /** Salida íntegra para el consumidor. No está redactada: no debe persistirse como evidencia. */
 export interface ExecutionOutput {
   readonly text: string;
@@ -145,19 +157,27 @@ export type ExecutionErrorCode =
   | 'cli_terminated_by_signal'
   | 'cli_spawn_failed'
   | 'cli_output_limit_exceeded'
+  | 'cancelled'
   | 'internal_error';
 
 interface ResultBase {
   readonly message: string;
   readonly accreditation: UtcpAccreditation;
   readonly contract: ContractRef | null;
-  /** Null si se rechazó antes de preparar la invocación. */
+  /**
+   * True si la invocación llevaba un valor sensible según su nombre, `format: password` o el entorno CLI: la salida
+   * podría repetirlo. No refleja `sensitiveArgs`, que el llamador ya conoce. False si se rechazó al validarla.
+   */
+  readonly sensitiveInputs: boolean;
+  /** Null si se rechazó antes de preparar la invocación o si se retuvo la respuesta. */
   readonly evidence: ExecutionEvidence | null;
+  /** Presente solo si se retuvo la respuesta; entonces `evidence`, `output` y `cause` son null. */
+  readonly withheldEvidence?: WithheldEvidence;
   /** Solo CLI: argv exacto. Como `output`, no debe persistirse. */
   readonly unredactedArgv?: readonly string[];
 }
 export type UtcpExecutionResult =
-  | (ResultBase & { readonly status: 'ok'; readonly code: 'ok'; readonly output: ExecutionOutput })
+  | (ResultBase & { readonly status: 'ok'; readonly code: 'ok'; /** Null solo si se retuvo la respuesta. */ readonly output: ExecutionOutput | null })
   | (ResultBase & { readonly status: 'blocked'; readonly code: GuardBlockCode | 'cli_command_not_allowed' })
   | (ResultBase & { readonly status: 'contract_violation'; readonly code: ContractViolationCode; readonly violations: readonly SchemaViolation[] })
   | (ResultBase & { readonly status: 'timeout'; readonly code: 'http_timeout' | 'cli_timeout' })

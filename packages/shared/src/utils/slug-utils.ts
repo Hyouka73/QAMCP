@@ -10,10 +10,15 @@
  */
 export function normalizeSlug(str: string): string {
   if (!str) return '';
-  return str
+  const slug = str
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+    .replace(/[^a-z0-9_-]+/g, '_');
+  // Lo mismo que `.replace(/^_+|_+$/g, '')`, que es cuadrático con muchos guiones bajos en medio.
+  let start = 0;
+  let end = slug.length;
+  while (start < end && slug[start] === '_') start += 1;
+  while (end > start && slug[end - 1] === '_') end -= 1;
+  return slug.slice(start, end);
 }

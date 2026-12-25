@@ -122,6 +122,43 @@ describe('compileTrace: elección del selector', () => {
     });
   });
 
+  describe('nodo con foco más profundo', () => {
+    const node = (id: string, focused: boolean, inner = ''): string =>
+      `<node class="V" resource-id="${id}" focused="${focused}" enabled="true" bounds="[0,0][100,100]">${inner}</node>`;
+    const typeInto = (...nodes: string[]): MobileStep | undefined => compile({ kind: 'type', hierarchyXml: custom(...nodes), text: 'a' })[1];
+    const assumed = { stability: { fragile: true, strategy: 'focus-assumed', reason: 'no_focused_node' } };
+
+    it.each([
+      ['único', [node('a', true), node('b', false)], 'a'],
+      ['anidado', [node('a', true, node('b', true))], 'b'],
+      ['anidado con un nivel intermedio sin foco', [node('a', true, node('b', false, node('c', true)))], 'c'],
+      ['tres niveles con foco', [node('a', true, node('b', true, node('c', true, node('d', false))))], 'c'],
+    ])('%s', (_name, nodes, id) => {
+      expect(typeInto(...nodes)).toMatchObject({ focus: { resourceId: id }, stability: { fragile: false } });
+    });
+
+    it.each([
+      ['ninguno', [node('a', false)]],
+      ['dos hermanos', [node('a', true), node('b', true)]],
+      ['dos hermanos bajo un padre con foco', [node('p', true, node('a', true) + node('b', true))]],
+      ['ramas de distinta profundidad', [node('a', true), node('p', true, node('b', true))]],
+    ])('sin foco inequívoco: %s', (_name, nodes) => {
+      const step = typeInto(...nodes);
+      expect(step).toMatchObject(assumed);
+      expect(step).not.toHaveProperty('focus');
+    });
+
+    it('no confunde rutas con prefijo común (/0/1 y /0/10)', () => {
+      const nodes = Array.from({ length: 11 }, (_, i) => node(`n${i}`, i === 1 || i === 10));
+      expect(typeInto(...nodes)).toMatchObject(assumed);
+    });
+
+    it('un volcado con decenas de miles de nodos con foco se resuelve en una pasada', () => {
+      const many = '<node class="V" focused="true"/>'.repeat(49_998);
+      expect(typeInto(node('p', true, many))).toMatchObject(assumed);
+    }, 30_000);
+  });
+
   it('no usa el texto de una contraseña como selector', () => {
     const hierarchyXml = custom('<node class="Edit" text="••••" password="true" enabled="true" clickable="true" bounds="[0,0][100,100]"/>');
     expect(tapStep({ kind: 'tap', hierarchyXml, target: { x: 5, y: 5 } }).target).toEqual({
@@ -147,6 +184,11 @@ describe('compileTrace: determinismo y errores', () => {
     expect(errorCode(parsePlan(serialized.replace('ana@example.com', 'a\\nreboot')))).toBe('plan_invalid');
     expect(errorCode(parsePlan('{'))).toBe('plan_invalid');
     expect(errorCode(parsePlan('{"schemaVersion":2,"steps":[],"sha256":""}'))).toBe('plan_invalid');
+  });
+
+  it.each([33, 20_000])('parsePlan rechaza un plan con %i niveles más en un paso', (levels) => {
+    const step = `{"id":"a","sourceEvent":0,"stability":{"fragile":false},"kind":"back","z":${'['.repeat(levels)}${']'.repeat(levels)}}`;
+    expect(errorCode(parsePlan(`{"schemaVersion":1,"sha256":"x","steps":[${step}]}`))).toBe('plan_invalid');
   });
 
   it.each<[string, unknown, string, string]>([

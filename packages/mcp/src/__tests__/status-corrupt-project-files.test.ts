@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { ProcessingBudget, ProcessingLimitError } from '@qap/engine';
 import { FileSystemStorage } from '@qap/knowledge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
@@ -833,20 +834,53 @@ describe('especificación de archivos corruptos', () => {
 
     describe('trabajo posterior al análisis', () => {
       const text = '<'.repeat(240_000);
+      /** Los textos ya se limpian en tiempo lineal: para llegar al plazo hace falta un trabajo que no termina. */
+      const stuck = (matches: (stage: string) => boolean) => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
+        .mockImplementation((stage) => { if (matches(stage)) for (;;); });
+      const searching = (stage: string) => stage.startsWith('detección');
+      const exceeded = (code: 'TIME_EXCEEDED' | 'VOLUME_EXCEEDED') => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
+        .mockImplementation(() => { throw new ProcessingLimitError(code, 'Tope (prueba).'); });
+      afterEach(() => { vi.restoreAllMocks(); });
       const SLOW = 'contiene textos que tardan demasiado en procesarse (más de 5 s)';
       it.each([
         [RULES, `rules:\n  - {id: a, source: dom, status: inferred, category: campo, description: "${text}"}\n`],
         [SELECTORS, JSON.stringify({ selectors: { forms: [{ id: 'f', selector: 'form', inputs: [{ key: 'k', type: 'email', label: text }] }], buttons: [{ key: 'b', text }] } })],
-      ])('un texto caro de limpiar en %s se corta y avisa', async (archivo, contenido) => {
+      ])('un texto caro de limpiar en %s se procesa entero, y si el trabajo no termina se corta y avisa', async (archivo, contenido) => {
         project.put(VIEW, 'routes: []\n');
         project.put(archivo, contenido);
+        expect((await project.call()).data.advertencias_archivos).toEqual([]);
+        stuck(stage => !searching(stage));
         const { isError, data } = await project.call();
         expect(isError).toBeFalsy();
         expect(data.advertencias_archivos).toEqual([{ codigo: 'legacy_project_state_unreadable', archivo: '.qa/modules/checkout', motivo: SLOW }]);
       }, 30_000);
 
-      it('un package.json caro de examinar se corta y avisa', async () => {
+      it.each([
+        ['TIME_EXCEEDED', 'tardan más de 10 s en examinarse'], ['VOLUME_EXCEEDED', 'son demasiados para examinarlos'],
+      ] as const)('%s al buscar documentos avisa', async (code, motivo) => {
+        exceeded(code);
+        const { isError, data } = await project.query();
+        expect([isError, data.advertencias_archivos.filter(({ codigo }) => codigo === 'project_scan_skipped')]).toEqual([false, [{
+          codigo: 'project_scan_skipped', archivo: 'package.json',
+          motivo: `o los documentos del proyecto ${motivo}; no se buscan documentos ni servicios del proyecto` }]]);
+      });
+
+      it('superar un límite al preparar la entrevista avisa', async () => {
+        project.put(VIEW, 'routes: []\n');
+        project.put(RULES, 'rules:\n  - {id: a, source: dom, status: inferred, category: campo, description: x}\n');
+        vi.spyOn(ProcessingBudget.prototype, 'checkTime').mockImplementation((stage) => {
+          if (!searching(stage)) throw new ProcessingLimitError('VOLUME_EXCEEDED', 'Tope (prueba).');
+        });
+        const { isError, data } = await project.query();
+        expect([isError, data.advertencias_archivos]).toEqual([false, [{ codigo: 'legacy_project_state_unreadable', archivo: '.qa/modules/checkout',
+          motivo: 'contiene demasiados datos. Tope (prueba).' }]]);
+      });
+
+      it('un package.json caro de examinar se procesa entero, y si el trabajo no termina se corta y avisa', async () => {
         writeFileSync(join(project.root, 'package.json'), JSON.stringify({ name: text }));
+        expect((await project.call()).data.advertencias_archivos).toEqual([]);
+        shortcuts.cache.clear();
+        stuck(searching);
         const { isError, data } = await project.call();
         expect(isError).toBeFalsy();
         expect(data.advertencias_archivos).toEqual([{ codigo: 'project_scan_skipped', archivo: 'package.json',

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,9 +6,12 @@ import { QapDatabase } from '@qap/reporter';
 
 import { handlePrune } from '../commands/prune.js';
 
+import { authorizeProject, makeProject } from './helpers/authorized-project.js';
+
 describe('Comando qap prune (S75-017)', () => {
   let tempDir: string;
   let rootDir: string;
+  let originalCwd: string;
 
   const historyFile = (moduleName: string): string =>
     path.join(rootDir, '.qa', 'cache', 'history', `${moduleName}.jsonl`);
@@ -58,14 +60,16 @@ describe('Comando qap prune (S75-017)', () => {
   }
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-cli-prune-'));
-    rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qap-cli-root-'));
+    rootDir = makeProject('qap-cli-root-');
+    tempDir = path.join(rootDir, '.qa', 'runtime');
+    fs.mkdirSync(tempDir, { recursive: true });
+    authorizeProject(rootDir);
+    originalCwd = process.cwd();
+    process.chdir(rootDir);
   });
 
   afterEach(() => {
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
+    process.chdir(originalCwd);
     if (fs.existsSync(rootDir)) {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
@@ -96,8 +100,6 @@ describe('Comando qap prune (S75-017)', () => {
     expect(fs.existsSync(runJsonPath)).toBe(true);
 
     const auditResult = await handlePrune({
-      runtimeDir: tempDir,
-      rootDir,
       dryRun: true,
       olderThanDays: 30,
     });
@@ -118,8 +120,6 @@ describe('Comando qap prune (S75-017)', () => {
     fs.utimesSync(oldHashFile, twoDaysAgo, twoDaysAgo);
 
     const result = await handlePrune({
-      runtimeDir: tempDir,
-      rootDir,
       dryRun: false,
       includeHashes: true,
       maxEntries: 1,
@@ -141,7 +141,7 @@ describe('Comando qap prune (S75-017)', () => {
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
     fs.utimesSync(oldHash, twoDaysAgo, twoDaysAgo);
 
-    const result = await handlePrune({ runtimeDir: tempDir, rootDir, includeHashes: true, dryRun: true });
+    const result = await handlePrune({ includeHashes: true, dryRun: true });
 
     expect(result.candidateHashesCount).toBe(1);
     expect(fs.existsSync(oldHash)).toBe(true);
@@ -154,7 +154,7 @@ describe('Comando qap prune (S75-017)', () => {
     seedExecution('exec-nuevo', 1);
     seedHistory('checkout', ['exec-viejo', 'exec-medio', 'exec-nuevo']);
 
-    const result = await handlePrune({ runtimeDir: tempDir, rootDir, maxEntries: 2 });
+    const result = await handlePrune({ maxEntries: 2 });
 
     const executionsDir = path.join(rootDir, '.qa', 'executions');
     expect(result.candidateExecutionsCount).toBe(1);
@@ -175,7 +175,7 @@ describe('Comando qap prune (S75-017)', () => {
     seedExecution('exec-reciente', 2);
     seedHistory('checkout', ['exec-antiguo', 'exec-reciente']);
 
-    await handlePrune({ runtimeDir: tempDir, rootDir, olderThanDays: 30 });
+    await handlePrune({ olderThanDays: 30 });
 
     const executionsDir = path.join(rootDir, '.qa', 'executions');
     expect(fs.existsSync(path.join(executionsDir, 'exec-antiguo.json'))).toBe(false);
@@ -189,7 +189,7 @@ describe('Comando qap prune (S75-017)', () => {
     seedHistory('checkout', ['exec-viejo', 'exec-nuevo']);
     const historyBefore = fs.readFileSync(historyFile('checkout'), 'utf-8');
 
-    const result = await handlePrune({ runtimeDir: tempDir, rootDir, maxEntries: 1, dryRun: true });
+    const result = await handlePrune({ maxEntries: 1, dryRun: true });
 
     expect(result.candidateExecutionsCount).toBe(1);
     expect(fs.existsSync(path.join(rootDir, '.qa', 'executions', 'exec-viejo.json'))).toBe(true);
@@ -200,7 +200,7 @@ describe('Comando qap prune (S75-017)', () => {
     seedExecution('exec-viejo', 400);
     seedHistory('checkout', ['exec-viejo']);
 
-    const result = await handlePrune({ runtimeDir: tempDir, rootDir });
+    const result = await handlePrune({});
 
     expect(result.candidateExecutionsCount).toBe(0);
     expect(fs.existsSync(path.join(rootDir, '.qa', 'executions', 'exec-viejo.json'))).toBe(true);
@@ -214,7 +214,7 @@ describe('Comando qap prune (S75-017)', () => {
     seedRun(db, 'run-nuevo', 1);
     db.close();
 
-    const result = await handlePrune({ runtimeDir: tempDir, rootDir, maxEntries: 2, dryRun: true });
+    const result = await handlePrune({ maxEntries: 2, dryRun: true });
 
     expect(result.candidateRunsCount).toBe(1);
     expect(fs.existsSync(path.join(tempDir, 'runs', 'run-viejo', 'run.json'))).toBe(true);

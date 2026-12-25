@@ -18,6 +18,7 @@ import type {
 import { isSubstantiveRuleText, isEngineOptionLabel, isTautologicalOptionLabel, WAIVER_MIN_REASON_CHARS } from '@qap/shared';
 
 import type { Pregunta, Opcion } from './pregunta.js';
+import { ProcessingBudget, type ProcessingOptions } from './processing-budget.js';
 
 // ---------------------------------------------------------------------------
 // Constantes configurables (E3.1 — heurística de sensibilidad)
@@ -310,7 +311,8 @@ export function buildInferredRuleId(view: string, fieldKey: string, ruleType: st
  * los campos y formularios del DOM. Determinista: misma vista -> mismos ids.
  */
 export function generateDomHypotheses(
-  ctx: ViewDiscoveryContext
+  ctx: ViewDiscoveryContext,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): RuleEntry[] {
   const rules: RuleEntry[] = [];
   const { view } = ctx;
@@ -321,6 +323,7 @@ export function generateDomHypotheses(
   ];
 
   for (const field of allFields) {
+    budget.addItems(1, 'hipótesis del DOM');
     if (field.hidden || field.disabled) continue;
 
     const fieldKey = field.key || field.name || field.id || 'field';
@@ -488,7 +491,8 @@ function getTypeFormatDescription(type: string, pattern?: string): string | null
  */
 export function computeApplicableCategories(
   ctx: ViewDiscoveryContext,
-  projectRoleCount: number
+  projectRoleCount: number,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): RuleCategory[] {
   const applicable: RuleCategory[] = [];
 
@@ -536,7 +540,10 @@ export function computeApplicableCategories(
   }
 
   // sensibilidad: si algún campo sensible
-  const hasSensitive = allFields.some((f) => isFieldSensitive(f));
+  const hasSensitive = allFields.some((f) => {
+    budget.addItems(1, 'categorías de la entrevista');
+    return isFieldSensitive(f);
+  });
   if (hasSensitive) {
     applicable.push('sensibilidad');
   }
@@ -581,7 +588,8 @@ export function computeCoverage(
   applicableCategories: RuleCategory[],
   rules: RuleEntry[],
   waivers: CategoryWaiver[],
-  view: string
+  view: string,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): CoverageResult {
   const applicableSet = new Set(applicableCategories);
 
@@ -591,6 +599,7 @@ export function computeCoverage(
   let totalDiferidas = 0;
 
   for (const cat of ALL_CATEGORIES) {
+    budget.addItems(rules.length + waivers.length, 'cobertura de la entrevista');
     const aplicable = applicableSet.has(cat);
     const viewRules = rules.filter((r) => (!r.view || r.view === view) && r.category === cat);
     const validWaiver = waivers.find(
@@ -603,6 +612,7 @@ export function computeCoverage(
 
     // Regla confirmada con procedencia de usuario y texto sustantivo (C3)
     const hasSubstantiveConfirmedRule = viewRules.some((r) => {
+      budget.checkTime('cobertura de la entrevista');
       if (r.status !== 'confirmed' || r.borrador) return false;
       if (r.source === 'user_text' || r.source === 'user_confirmed') {
         return isSubstantiveRuleText(r.description);
@@ -677,7 +687,8 @@ export function generateNextInterviewBatch(
   ctx: ViewDiscoveryContext,
   existingRules: RuleEntry[],
   applicableCategories: RuleCategory[],
-  waivers: CategoryWaiver[]
+  waivers: CategoryWaiver[],
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): InterviewQuestion[] {
   const { view } = ctx;
   const targetLabel = ctx.route ? `'${ctx.module}' (${ctx.route})` : `'${ctx.module}'`;
@@ -690,9 +701,15 @@ export function generateNextInterviewBatch(
     (r) => r.source === 'dom' && r.status === 'inferred' && (!r.view || r.view === view)
   );
 
+  budget.addItems(existingRules.length, 'preguntas de la entrevista');
+
   if (pendingHypotheses.length > 0) {
+    const descriptions = pendingHypotheses.map((h) => {
+      budget.addCharacters(2 * String(h.id).length, 'preguntas de la entrevista');
+      return sanitizeDomString(h.description);
+    });
     const listado = pendingHypotheses
-      .map((h) => `- [${h.id}] ${sanitizeDomString(h.description)}`)
+      .map((h, index) => `- [${h.id}] ${descriptions[index]}`)
       .join('\n');
     const texto = `Se detectaron ${pendingHypotheses.length} hipótesis sobre reglas de negocio para el módulo ${targetLabel}:\n${listado}\n\nSelecciona una opción para confirmar o corregir:`;
 
@@ -703,15 +720,15 @@ export function generateNextInterviewBatch(
     ];
 
     const rejectOptions: Opcion[] = pendingHypotheses.length >= 2
-      ? pendingHypotheses.map((h) => ({
+      ? pendingHypotheses.map((h, index) => ({
           id: h.id,
-          etiqueta: `Rechazar: [${h.id}] ${sanitizeDomString(h.description)}`,
+          etiqueta: `Rechazar: [${h.id}] ${descriptions[index]}`,
           efecto: { estado: 'rejected' },
         }))
       : [
           {
             id: pendingHypotheses[0].id,
-            etiqueta: `Rechazar: [${pendingHypotheses[0].id}] ${sanitizeDomString(pendingHypotheses[0].description)}`,
+            etiqueta: `Rechazar: [${pendingHypotheses[0].id}] ${descriptions[0]}`,
             efecto: { estado: 'rejected' },
           },
           { id: 'ninguna', etiqueta: 'Mantener todas sin cambios' },
@@ -766,7 +783,10 @@ export function generateNextInterviewBatch(
   ].filter((f) => !f.hidden && !f.disabled);
 
   const sensitiveFields = allFields
-    .filter(isFieldSensitive)
+    .filter((field) => {
+      budget.addItems(1, 'preguntas de la entrevista');
+      return isFieldSensitive(field);
+    })
     .map((f) => (f.type !== 'password' && f.label ? sanitizeDomString(f.label) : sanitizeDomString(f.key)));
   const actionButtons = (ctx.buttons ?? []).filter(
     (b) => !/^(ir|ir a|volver|regresar|cancelar|cerrar|salir|back|close|cancel)/i.test(b.text)
@@ -911,6 +931,22 @@ export function generateNextInterviewBatch(
 const MAX_DOM_STRING_LENGTH = 60;
 
 /**
+ * Lo mismo que `.replace(/<[^>]*>/g, '')`, en tiempo lineal: la expresión vuelve a recorrer el resto del texto por cada
+ * `<` que no se cierra.
+ */
+function stripTags(text: string): string {
+  let result = '';
+  let position = 0;
+  for (;;) {
+    const open = text.indexOf('<', position);
+    const close = open === -1 ? -1 : text.indexOf('>', open);
+    if (close === -1) return result + text.slice(position);
+    result += text.slice(position, open);
+    position = close + 1;
+  }
+}
+
+/**
  * Sanitiza texto proveniente del DOM:
  * - Elimina saltos de línea y caracteres de control
  * - Elimina marcado HTML residual y markdown
@@ -918,10 +954,8 @@ const MAX_DOM_STRING_LENGTH = 60;
  */
 export function sanitizeDomString(raw: string | undefined | null, maxLength = MAX_DOM_STRING_LENGTH): string {
   if (!raw) return '';
-  return raw
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\r\n\t\x00-\x1F\x7F]/g, ' ')  // caracteres de control -> espacio
-    .replace(/<[^>]*>/g, '')                   // tags HTML residuales
+  // eslint-disable-next-line no-control-regex
+  return stripTags(raw.replace(/[\r\n\t\x00-\x1F\x7F]/g, ' ')) // caracteres de control -> espacio; sin tags HTML residuales
     .replace(/[*#`~[\]]/g, '')                // marcado markdown residual (se preserva _ para nombres de archivo e identificadores)
     .replace(/\s+/g, ' ')                      // colapsar espacios
     .trim()

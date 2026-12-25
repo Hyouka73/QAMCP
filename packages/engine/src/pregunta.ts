@@ -38,6 +38,14 @@ export interface ValidacionPreguntaResult {
   errors: string[];
 }
 
+/** Un `#identificador` seguido, en la misma línea, de la palabra «selector». Busca línea a línea para ser lineal. */
+function mentionsIdSelector(texto: string): boolean {
+  return texto.split(/[\n\r\u2028\u2029]/).some((line) => {
+    const id = /#[a-zA-Z0-9_-]+?\b/.exec(line);
+    return id !== null && /selector/i.test(line.slice(id.index + id[0].length));
+  });
+}
+
 /**
  * Validador puro para el contrato de Pregunta (E1 / P4.2)
  *
@@ -151,7 +159,7 @@ export function validarPregunta(pregunta: unknown): ValidacionPreguntaResult {
     const texto = p.texto;
 
     // Sin frase "Deseas" ni preguntas de permiso
-    if (/\bdeseas?\b/i.test(texto) || /\bquieres?\b/i.test(texto) || /¿?\s*deseas/i.test(texto) || /¿?\s*quieres/i.test(texto)) {
+    if (/\bdeseas?\b/i.test(texto) || /\bquieres?\b/i.test(texto) || /deseas/i.test(texto) || /quieres/i.test(texto)) {
       errors.push('El texto no debe contener preguntas de permiso ni la palabra "Deseas" o "Quieres".');
     }
 
@@ -166,7 +174,7 @@ export function validarPregunta(pregunta: unknown): ValidacionPreguntaResult {
     }
 
     // Sin selectores CSS
-    if (/button:has-text|input\[name=|\.css-|#form-|#[a-zA-Z0-9_-]+\b.*selector/i.test(texto)) {
+    if (/button:has-text|input\[name=|\.css-|#form-/i.test(texto) || mentionsIdSelector(texto)) {
       errors.push('El texto no debe contener selectores CSS ni sintaxis de localización DOM.');
     }
   }

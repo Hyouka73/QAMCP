@@ -2,6 +2,7 @@
 export { UtcpError, type UtcpErrorCode } from './errors.js';
 export { canonicalJson, sha256Hex, type JsonObject, type JsonValue } from './json.js';
 export { assertSupportedSchema, validateAgainstSchema, type SchemaViolation, type ValidationOptions } from './schema-validator.js';
+export { isCredentialName } from './sensitive-names.js';
 export type { ParsedJson, UnsafeInteger } from './parsed-json.js';
 export {
   CONTRACT_SCHEMA_VERSION,
@@ -55,6 +56,9 @@ export {
   type Timing,
   type UtcpAccreditation,
   type UtcpExecutionResult,
+  type WithheldCliEvidence,
+  type WithheldEvidence,
+  type WithheldHttpEvidence,
 } from './execution/result.js';
 export { systemClock, type UtcpClock } from './execution/support.js';
 export type { CliCommand } from './execution/cli-executor.js';
@@ -62,7 +66,9 @@ export {
   createUtcpEngine,
   type DiscoverySource,
   type ExecutionRequest,
+  type OutputValidation,
   type UtcpEngine,
   type UtcpEngineOptions,
   type UtcpPolicy,
+  type WithholdResponse,
 } from './engine.js';

@@ -41,9 +41,16 @@ export function isFailedResponse(result: unknown): boolean {
   return Boolean(isError) || payload?.status === 'blocked' || payload?.status === 'error';
 }
 
-/** Qué pasó con la operación. `empty` es un resultado válido en el que la herramienta no guardó nada. */
+/**
+ * Qué pasó con la operación. `empty` es un resultado válido en el que la herramienta no guardó nada, y `read_only` marca las
+ * consultas: `update` y `rollback` hacen una antes de escribir, y no se debe anunciar que terminaron.
+ */
 function describeOutcome(result: unknown): string {
-  const payload = (result as { payload?: { status?: unknown; code?: unknown } | null } | null | undefined)?.payload;
+  const payload = (result as {
+    payload?: { status?: unknown; code?: unknown; read_only?: unknown; backup_path?: unknown } | null;
+  } | null | undefined)?.payload;
+  if (payload?.read_only === true) return 'solo se completó una consulta y no se modificó nada, pero';
+  if (typeof payload?.backup_path === 'string') return `la operación se completó (respaldo en ${payload.backup_path}), pero`;
   if (payload?.status !== 'empty') return 'la operación se completó, pero';
   const code = typeof payload.code === 'string' ? ` (${payload.code})` : '';
   return `la herramienta no guardó ningún resultado${code} y, además,`;

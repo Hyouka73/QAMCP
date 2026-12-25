@@ -92,7 +92,7 @@ describe('UtcpPort', () => {
     expect(invocation.readImmediateData().output?.text).toContain(SECRET);
     expect(JSON.stringify(invocation)).not.toContain(SECRET);
     expect(Object.keys(JSON.parse(JSON.stringify(invocation)) as object).sort()).toEqual(
-      ['accreditation', 'code', 'contract', 'dispatched', 'evidence', 'message', 'status', 'violations'],
+      ['accreditation', 'code', 'contract', 'dispatched', 'evidence', 'message', 'sensitiveInputs', 'status', 'violations'],
     );
   });
 

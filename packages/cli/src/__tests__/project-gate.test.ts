@@ -93,6 +93,23 @@ describe('recuperación del bloqueo de proyecto', () => {
     expect(validations).toBe(1);
   }, 15_000);
 
+  it.each([
+    [{ status: 'confirmation_required', read_only: true }, 'solo se completó una consulta y no se modificó nada, pero'],
+    [{ status: 'success', backup_path: '.qa/cache/backups/checkout/id' }, 'la operación se completó (respaldo en .qa/cache/backups/checkout/id), pero'],
+    [{ status: 'success', backup_path: null }, 'la operación se completó, pero'],
+  ])('distingue una consulta previa de una operación aplicada: %j', async (payload, outcome) => {
+    openProjectGate(enter);
+
+    await expect(yieldProjectGate(() => {
+      rival = lock();
+      return Promise.resolve({ isError: false, payload });
+    })).rejects.toMatchObject({
+      message: `project_gate_not_recovered: ${outcome} no se pudo recuperar el bloqueo del proyecto en 2000 ms porque otro proceso ` +
+        'lo retiene. Repetir el comando es seguro.',
+      exitCode: ExitCode.UNAVAILABLE,
+    });
+  }, 15_000);
+
   it('un estado inválido tras la espera se propaga sin reintentos', async () => {
     let entries = 0;
     openProjectGate(() => {

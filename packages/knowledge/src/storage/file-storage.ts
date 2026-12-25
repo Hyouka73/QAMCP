@@ -4,6 +4,7 @@ import {
   mkdirSync,
   writeFileSync,
   appendFileSync,
+  readFileSync,
   renameSync,
   realpathSync,
   rmSync,
@@ -15,8 +16,9 @@ import {
   rm,
   mkdir as mkdirAsync,
 } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
+import { ProcessingBudget, ProcessingLimitError, type ProcessingOptions } from '@qap/engine';
 import type {
   IStorage,
   EnvironmentsConfig,
@@ -44,6 +46,9 @@ import lockfile from 'proper-lockfile';
 import YAML from 'yaml';
 
 const LOCKS_DIR = '.qa/cache/locks';
+const BATCH_STAGE = 'escritura de archivos';
+/** Cada cuántos archivos cede el turno `writeFiles`, para que el bloqueo se renueve. */
+const BATCH_TURN = 16;
 
 /**
  * In-process coordination between lock-free readers and atomic replacements.
@@ -131,7 +136,7 @@ export class FileSystemStorage implements IStorage {
     return lockDir;
   }
 
-  private async withLock<T>(targetPath: string, fn: () => Promise<T>): Promise<T> {
+  private async withLock<T>(targetPath: string, fn: () => Promise<T>, options: lockfile.LockOptions = {}): Promise<T> {
     this.getLockDir();
 
     if (!existsSync(targetPath)) {
@@ -152,13 +157,19 @@ export class FileSystemStorage implements IStorage {
       retries: { retries: 10, minTimeout: 50, maxTimeout: 500 },
       stale: 10000,
       lockfilePath: join(this.getLockDir(), `${createHash('sha256').update(lockIdentity).digest('hex')}.lock`),
+      ...options,
     });
 
+    let value: T;
     try {
-      return await fn();
-    } finally {
-      await release();
+      value = await fn();
+    } catch (error) {
+      // Con el bloqueo perdido, `release` rechaza con ERELEASED: lo que hay que contar es por qué falló `fn`.
+      await release().catch(() => undefined);
+      throw error;
     }
+    await release();
+    return value;
   }
 
   private gateFor(fullPath: string): ReplaceGate {
@@ -187,15 +198,97 @@ export class FileSystemStorage implements IStorage {
     const fullPath = this.resolvePath(path);
     mkdirSync(dirname(fullPath), { recursive: true });
 
-    await this.withLock(fullPath, () => this.gateFor(fullPath).replace(() => {
-      const tempPath = `${fullPath}.${randomBytes(6).toString('hex')}.tmp`;
-      try {
-        writeFileSync(tempPath, content, 'utf-8');
-        renameSync(tempPath, fullPath);
-      } finally {
-        rmSync(tempPath, { force: true });
-      }
+    await this.withLock(fullPath, () => this.replaceFile(fullPath, content));
+  }
+
+  private replaceFile(fullPath: string, content: string): Promise<void> {
+    return this.gateFor(fullPath).replace(() => this.swapFile(fullPath, content));
+  }
+
+  /** Solo dentro de `gateFor(fullPath).replace`. */
+  private swapFile(fullPath: string, content: string): void {
+    const tempPath = `${fullPath}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      writeFileSync(tempPath, content, 'utf-8');
+      renameSync(tempPath, fullPath);
+    } finally {
+      rmSync(tempPath, { force: true });
+    }
+  }
+
+  /**
+   * Lee, transforma y reemplaza un archivo existente bajo el mismo bloqueo que `write` y `appendHistory`, de modo que no se
+   * pierde lo que otro proceso añadió antes. `mutate` devuelve el contenido nuevo, o `null` para no escribir. Devuelve si
+   * escribió; un archivo que no existe no se crea.
+   */
+  async updateFile(path: string, mutate: (current: string) => string | null): Promise<boolean> {
+    const fullPath = this.resolvePath(path);
+    if (!existsSync(fullPath)) return false;
+    return this.withLock(fullPath, () => this.gateFor(fullPath).replace(() => {
+      const next = mutate(readFileSync(fullPath, 'utf-8'));
+      if (next === null) return false;
+      this.swapFile(fullPath, next);
+      return true;
     }));
+  }
+
+  /**
+   * Escribe muchos archivos de una carpeta con un solo bloqueo, el de la carpeta: tomar uno por archivo costaba más que
+   * escribirlo. Cada archivo se reemplaza entero, como en `write`, pero el lote no es atómico: si vence el plazo se detiene
+   * entre dos archivos y `completed` del error dice cuántos quedaron. Repetir la llamada es seguro. El volumen se comprueba
+   * antes de escribir el primero. Si pierde el bloqueo, se detiene igual, con un error `ECOMPROMISED` que también trae
+   * `completed`.
+   *
+   * El bloqueo ordena los lotes entre sí, no con un `write` suelto de otro proceso sobre el mismo archivo: gana el último.
+   */
+  async writeFiles(
+    directory: string,
+    files: ReadonlyMap<string, string>,
+    { budget = new ProcessingBudget() }: ProcessingOptions = {}
+  ): Promise<void> {
+    budget.addItems(files.size, BATCH_STAGE);
+    for (const [name, content] of files) {
+      if (!name || name === '.' || name === '..' || basename(name) !== name || /[\\/:]/.test(name)) {
+        throw new Error('Invalid batch filename');
+      }
+      budget.addCharacters(content.length, BATCH_STAGE);
+    }
+    if (files.size === 0) return;
+
+    const fullDirectory = this.resolvePath(directory);
+    mkdirSync(fullDirectory, { recursive: true });
+    let completed = 0;
+    let lockLost: Error | undefined;
+    const assertLocked = (): void => {
+      if (!lockLost) return;
+      throw Object.assign(new Error(`Se perdió el bloqueo de la carpeta mientras se escribía: quedaron ${completed} de ${files.size} archivos escritos, todos completos.`, { cause: lockLost }),
+        { code: 'ECOMPROMISED', path: fullDirectory, completed });
+    };
+    const writeAll = async (): Promise<void> => {
+      for (const [name, content] of files) {
+        if (completed % BATCH_TURN === 0) await new Promise<void>(resolve => setImmediate(resolve));
+        assertLocked();
+        budget.checkTime(BATCH_STAGE);
+        await this.replaceFile(join(fullDirectory, name), content);
+        completed += 1;
+      }
+      assertLocked();
+    };
+    try {
+      // Otro lote puede retener la carpeta más de lo que espera `withLock`; mientras quede plazo se vuelve a pedir.
+      for (let locked = false; !locked;) {
+        budget.checkTime(BATCH_STAGE);
+        await this.withLock(fullDirectory, () => {
+          locked = true;
+          return writeAll();
+        }, { onCompromised: (error) => { lockLost = error; } }).catch((error: unknown) => {
+          if (locked || (error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error;
+        });
+      }
+    } catch (error) {
+      if (!(error instanceof ProcessingLimitError)) throw error;
+      throw new ProcessingLimitError(error.code, error.message, { limit: error.limit, max: error.max, completed });
+    }
   }
 
   async exists(path: string): Promise<boolean> {

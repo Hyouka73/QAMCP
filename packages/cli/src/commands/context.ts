@@ -1,4 +1,14 @@
-import { FileSystemStorage } from '@qap/knowledge';
+import { CliError } from '../errors.js';
+import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
+
+interface ModuleContextPayload {
+  description: string;
+  base_url: string;
+  routes: unknown[];
+  rules: Array<Record<string, unknown>>;
+  /** Con el valor ya en texto: por JSON no viajan todos los que admite YAML. */
+  variables: Array<{ name: string; value: string }>;
+}
 
 function asDisplayString(value: unknown, fallback: string): string {
   if (typeof value === 'string' && value.length > 0) return value;
@@ -7,23 +17,14 @@ function asDisplayString(value: unknown, fallback: string): string {
 }
 
 export async function handleContext(moduleName: string): Promise<void> {
-  const storage = new FileSystemStorage();
-
-  const exists = await storage.exists(`.qa/modules/${moduleName}/context.yaml`);
-  if (!exists) {
-    throw new Error(`El módulo '${moduleName}' no existe en .qa/modules/`);
+  if (!moduleName || !hasQaDirectory()) {
+    throw new CliError(`El módulo '${moduleName}' no existe en .qa/modules/`);
   }
 
-  const context = await storage.getModuleContext(moduleName);
-  const rawContext = context as unknown as Record<string, unknown>;
-
-  const description = (rawContext.description as string) || 'Sin descripción';
-  const baseUrl = (rawContext.baseUrl as string) || (rawContext.base_url as string) || 'N/A';
-  const routes = Array.isArray(context.routes) ? context.routes : [];
-  const rules = Array.isArray(rawContext.rules) ? (rawContext.rules as Array<Record<string, unknown>>) : [];
-  const variables = typeof rawContext.variables === 'object' && rawContext.variables !== null
-    ? (rawContext.variables as Record<string, unknown>)
-    : {};
+  const context = await callModuleTool('qap_project', { action: 'module_context', module_key: moduleName }) as unknown as ModuleContextPayload;
+  const { routes, rules, variables } = context;
+  const description = context.description || 'Sin descripción';
+  const baseUrl = context.base_url || 'N/A';
 
   console.log(`\n=== Contexto del Módulo: ${moduleName} ===`);
   console.log(`Descripción: ${description}`);
@@ -55,10 +56,9 @@ export async function handleContext(moduleName: string): Promise<void> {
   }
 
   console.log(`\n--- Variables ---`);
-  const varKeys = Object.keys(variables);
-  if (varKeys.length > 0) {
-    varKeys.forEach((key) => {
-      console.log(`  • ${key}: ${String(variables[key])}`);
+  if (variables.length > 0) {
+    variables.forEach(({ name, value }) => {
+      console.log(`  • ${name}: ${value}`);
     });
   } else {
     console.log('  (No hay variables definidas)');

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { ModuleSelectors } from '@qap/engine';
+import { ProcessingBudget, type ModuleSelectors, type ProcessingOptions } from '@qap/engine';
 import type { RuleEntry, TCCase, TCStep } from '@qap/shared';
 
 /**
@@ -16,6 +16,8 @@ function generateDeterministicUuid(seed: string): string {
 
   return `${timeLow}-${timeMid}-${timeHighAndVersion}-${clockSeq}-${node}`;
 }
+
+const STAGE = 'casos de valores límite';
 
 /** Categorías de regla sobre las que aplica BVA (enum real de rules.schema.json + legacy sin categoría). */
 const BVA_CATEGORIES: ReadonlyArray<string | undefined> = ['campo', 'dato', 'error', undefined];
@@ -70,12 +72,14 @@ const ATTR_NUM_STEP = new RegExp(`(?:^|[\\s,;.])\\bstep\\b\\s*[=:]\\s*${ATTR_VAL
 
 // Nivel 2: texto libre (description y condition):
 // Unifica el token numérico completo y su unidad opcional (caracteres/letras) sin retroceso parcial sobre dígitos.
+// `(?:(?<!\.)|(?!\.))` no prueba a terminar el token en medio de una serie de puntos: nunca es ahí donde termina, y probar en
+// cada uno es cuadrático.
 const TEXT_RANGE_PHRASE =
-  /\bentre\s+([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?\s+y\s+([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
+  /\bentre\s+([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=(?:(?<!\.)|(?!\.))[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?\s+y\s+([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=(?:(?<!\.)|(?!\.))[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
 const TEXT_MIN_PHRASE =
-  /\bm[ií]nim[oa]\s*(?:de\b\s*)?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
+  /\bm[ií]nim[oa]\s*(?:de\b\s*)?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=(?:(?<!\.)|(?!\.))[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
 const TEXT_MAX_PHRASE =
-  /\bm[aá]xim[oa]\s*(?:de\b\s*)?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
+  /\bm[aá]xim[oa]\s*(?:de\b\s*)?([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?\d[^\s,;:!?()[\]"']*?)(?=(?:(?<!\.)|(?!\.))[.,;:!?)\]]*(?:\s|$)|\s*(?:caracteres?|letras?)\b)(?:\s*(caracteres?|letras?)\b)?/gi;
 
 function parseExtractedNumber(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
@@ -310,10 +314,11 @@ function extractRuleBounds(rule: RuleEntry): Bounds {
  * Agrupa las reglas por rule.field y combina sus límites.
  * Detecta y registra contradicciones (internas en una regla o entre reglas del mismo campo).
  */
-function groupRulesByField(rules: RuleEntry[]): FieldGroup[] {
+function groupRulesByField(rules: RuleEntry[], budget: ProcessingBudget): FieldGroup[] {
   const groups = new Map<string, FieldGroup>();
 
   for (const rule of rules) {
+    budget.checkTime(STAGE);
     const field = rule.field;
     if (!field) continue;
 
@@ -684,12 +689,14 @@ function matchesExpectedValidity(fillValue: string, bounds: Bounds, expectedVali
  * 5. Oráculo de error visible para casos inválidos (NUNCA not_visible).
  * 6. Detección y rechazo fail-closed de contradicciones internas o entre reglas.
  * 7. Emite únicamente casos ejecutables con procedencia y oráculos acreditados.
+ * 8. Termina dentro de `budget` o lanza `ProcessingLimitError`; nunca omite un caso por volumen.
  */
 export function generateBvaCases(
   moduleName: string,
   rules: RuleEntry[],
   selectors: ModuleSelectors,
-  baseRoute?: string
+  baseRoute?: string,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): TCCase[] {
   const bvaCases: TCCase[] = [];
   const route = baseRoute ?? '/';
@@ -700,6 +707,7 @@ export function generateBvaCases(
     return [];
   }
 
+  budget.addItems(rules.length, STAGE);
   const targetRules = rules.filter(
     (rule) =>
       rule.status === 'confirmed' &&
@@ -707,7 +715,7 @@ export function generateBvaCases(
       BVA_CATEGORIES.includes(rule.category)
   );
 
-  for (const group of groupRulesByField(targetRules)) {
+  for (const group of groupRulesByField(targetRules, budget)) {
     // Si hay contradicción de reglas o no hay límites, omitir fail-closed
     if (group.hasConflict) continue;
     const { min, max, valueType } = group.bounds;
@@ -734,6 +742,10 @@ export function generateBvaCases(
         continue;
       }
 
+      // El texto se cuenta antes de crearlo: una regla puede pedir cientos de millones de caracteres.
+      const fillLength = valueType === 'string' ? Math.max(0, boundary.value) : 0;
+      budget.addCharacters(fillLength + 2 * (sourceRule.id.length + group.field.length), STAGE);
+      budget.addItems(1, STAGE);
       const fillValue = generateBoundaryValue(boundary, valueType);
       if (fillValue === null) {
         continue;

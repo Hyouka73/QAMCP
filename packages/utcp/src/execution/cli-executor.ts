@@ -2,10 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 
 import type { CliContract } from '../contracts.js';
+import type { JsonObject } from '../json.js';
 import { REDACTED, redactText, SecretValues, type NameMatcher } from '../redaction.js';
 
-import { createResult, type CliEvidence, type ContractRef, type UtcpExecutionResult } from './result.js';
-import { capture, checkOutput, InvocationRejected, parseOutput, scalarText, type UtcpClock } from './support.js';
+import { createResult, type CliEvidence, type ContractRef, type UtcpExecutionResult, type WithheldCliEvidence } from './result.js';
+import { capture, checkOutput, InvocationRejected, parseOutput, scalarText, withheldDuration, type UtcpClock } from './support.js';
 import type { SensitiveArguments } from './sensitive-args.js';
 
 export interface CliCommand {
@@ -29,7 +30,13 @@ export interface CliExecutionInput {
   readonly ref: ContractRef;
   readonly args: Readonly<Record<string, unknown>>;
   readonly sensitive: SensitiveArguments;
+  /** Esquema con el que se comprueba la salida, o null si no se comprueba. */
+  readonly outputs: JsonObject | null;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
+  readonly sensitiveInputs: boolean;
+  /** Retiene lo que escriba el programa: véase `withheldEvidence`. */
+  readonly withhold: boolean;
   /** Null si no se piden extractos. */
   readonly excerptChars: number | null;
 }
@@ -92,28 +99,36 @@ export async function executeCli(input: CliExecutionInput, config: CliExecutorCo
   const command = Object.hasOwn(config.commands, name) ? config.commands[name] : undefined;
   const allowed = command !== undefined && (command.argsPrefix ?? []).every((expected, i) => argv[i] === expected);
 
-  const run = allowed ? await runProcess(command.executable, argv, input.timeoutMs, config) : null;
-  const stdout = Buffer.concat(run?.stdout ?? []);
-  const captureOptions = { excerptChars: input.excerptChars, secrets, complete: !run?.stop, contentType: null };
-  const evidence: CliEvidence = {
+  const run = allowed ? await runProcess(command.executable, argv, input, config) : null;
+  const durationMs = Math.max(0, clock.monotonic() - started);
+  // Nada de aquí sale del texto del programa: es también todo lo que se publica si se retiene.
+  const known: WithheldCliEvidence = {
     kind: 'cli',
     contract: input.ref,
     dispatched: run?.spawned ?? false,
     command: name,
-    executable: allowed ? command.executable : null,
     argv: shown.map((element) => redactText(element, secrets)),
-    cwd: allowed ? config.cwd : null,
     envNames: Object.keys(config.env).sort(),
+    timedOut: run?.stop === 'timeout',
+    killConfirmed: run?.stop && run.spawned ? run.exited : null,
+    timing: { startedAt, durationMs: input.withhold ? withheldDuration(durationMs) : durationMs, timeoutMs: input.timeoutMs },
+  };
+  const stdout = Buffer.concat(run?.stdout ?? []);
+  const captureOptions = { excerptChars: input.excerptChars, secrets, complete: !run?.stop, contentType: null };
+  const fullEvidence = (): CliEvidence => ({
+    ...known,
+    executable: allowed ? command.executable : null,
+    cwd: allowed ? config.cwd : null,
     exitCode: run?.exitCode ?? null,
     signal: run?.signal ?? null,
-    timedOut: run?.stop === 'timeout',
-    killConfirmed: run?.stop ? run.exited : null,
     stdout: capture(stdout, captureOptions),
     stderr: capture(Buffer.concat(run?.stderr ?? []), captureOptions),
     redaction: { valuesNotSearched: secrets.notSearched },
-    timing: { startedAt, durationMs: Math.max(0, clock.monotonic() - started), timeoutMs: input.timeoutMs },
+  });
+  const context = {
+    contract: input.ref, sensitiveInputs: input.sensitiveInputs, unredactedArgv: argv,
+    ...(input.withhold ? { evidence: null, withheldEvidence: known } : { evidence: fullEvidence() }),
   };
-  const context = { contract: input.ref, evidence, unredactedArgv: argv };
 
   if (!run) {
     return createResult({
@@ -122,7 +137,10 @@ export async function executeCli(input: CliExecutionInput, config: CliExecutorCo
     });
   }
   if (run.spawnError !== null) {
-    return createResult({ ...context, status: 'error', code: 'cli_spawn_failed', message: 'No se pudo iniciar el proceso', output: null, cause: run.spawnError });
+    return createResult({ ...context, status: 'error', code: 'cli_spawn_failed', message: 'No se pudo iniciar el proceso', output: null, cause: input.withhold ? null : run.spawnError });
+  }
+  if (run.stop === 'cancelled') {
+    return createResult({ ...context, status: 'error', code: 'cancelled', message: 'Invocación cancelada', output: null, cause: null });
   }
   if (run.stop === 'timeout') {
     return createResult({ ...context, status: 'timeout', code: 'cli_timeout', message: `Plazo de ${input.timeoutMs} ms agotado` });
@@ -132,6 +150,16 @@ export async function executeCli(input: CliExecutionInput, config: CliExecutorCo
       ...context, status: 'error', code: 'cli_output_limit_exceeded', message: `La salida supera ${config.maxOutputBytes} bytes`, output: null, cause: null,
     });
   }
+  if (input.withhold) {
+    // Ni el código de salida ni la señal: los elige el programa.
+    if (run.signal !== null) {
+      return createResult({ ...context, status: 'error', code: 'cli_terminated_by_signal', message: 'El comando terminó por una señal.', output: null, cause: null });
+    }
+    if (run.exitCode !== 0) {
+      return createResult({ ...context, status: 'error', code: 'cli_nonzero_exit', message: 'El comando terminó con un código distinto de cero.', output: null, cause: null });
+    }
+    return createResult({ ...context, status: 'ok', code: 'ok', message: 'Invocación completada', output: null });
+  }
   const read = parseOutput(stdout);
   const { output } = read;
   if (run.signal !== null) {
@@ -140,7 +168,7 @@ export async function executeCli(input: CliExecutionInput, config: CliExecutorCo
   if (run.exitCode !== 0) {
     return createResult({ ...context, status: 'error', code: 'cli_nonzero_exit', message: `Código de salida ${run.exitCode}`, output, cause: String(run.exitCode) });
   }
-  const violations = checkOutput(input.contract.outputs, read, null, secrets);
+  const violations = checkOutput(input.outputs, read, null, secrets);
   if (violations.length > 0) {
     return createResult({ ...context, status: 'contract_violation', code: 'output_schema_mismatch', message: 'La salida no cumple el esquema', violations });
   }
@@ -153,15 +181,18 @@ interface ProcessRun {
   exited: boolean;
   exitCode: number | null;
   signal: string | null;
-  stop: 'timeout' | 'output_limit' | null;
+  stop: 'timeout' | 'output_limit' | 'cancelled' | null;
   stdout: Buffer[];
   stderr: Buffer[];
 }
 
-function runProcess(executable: string, argv: string[], timeoutMs: number, config: CliExecutorConfig): Promise<ProcessRun> {
+function runProcess(
+  executable: string, argv: string[], { timeoutMs, signal, withhold }: Pick<CliExecutionInput, 'timeoutMs' | 'signal' | 'withhold'>, config: CliExecutorConfig,
+): Promise<ProcessRun> {
   const run: ProcessRun = {
     spawned: false, spawnError: null, exited: false, exitCode: null, signal: null, stop: null, stdout: [], stderr: [],
   };
+  if (signal?.aborted) return Promise.resolve({ ...run, stop: 'cancelled' });
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
@@ -183,22 +214,25 @@ function runProcess(executable: string, argv: string[], timeoutMs: number, confi
     const timers: (() => void)[] = [];
     const done = (): void => {
       for (const cancel of timers) cancel();
+      signal?.removeEventListener('abort', onAbort);
       child.stdout?.destroy();
       child.stderr?.destroy();
       resolve(run);
     };
-    const stop = (reason: 'timeout' | 'output_limit'): void => {
+    const stop = (reason: NonNullable<ProcessRun['stop']>): void => {
       if (run.stop) return;
       run.stop = reason;
       killTree(child);
       // Un descendiente huérfano puede retener los flujos: no se espera a 'close' indefinidamente.
       timers.push(config.clock.schedule(done, KILL_GRACE_MS));
     };
+    const onAbort = (): void => stop('cancelled');
+    signal?.addEventListener('abort', onAbort, { once: true });
     const collect = (chunks: Buffer[]) => {
       let size = 0;
       return (chunk: Buffer): void => {
         const room = config.maxOutputBytes - size;
-        if (room > 0) chunks.push(chunk.subarray(0, room));
+        if (room > 0 && !withhold) chunks.push(chunk.subarray(0, room));
         size += chunk.length;
         if (size > config.maxOutputBytes) stop('output_limit');
       };

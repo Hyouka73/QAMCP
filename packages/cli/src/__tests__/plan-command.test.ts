@@ -1,15 +1,19 @@
+import { createHash } from 'node:crypto';
 import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
+import { ProcessingBudget, ProcessingLimitError } from '@qap/engine';
 import { callLocalQapTool } from '@qap/mcp';
 import { FileSystemStorage, generateBvaCases } from '@qap/knowledge';
-import { SchemaValidator, type RuleEntry } from '@qap/shared';
+import { SchemaValidator, normalizeSlug, type RuleEntry } from '@qap/shared';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
 
 import { handlePlan } from '../commands/plan.js';
 import { ExitCode, type CliError } from '../errors.js';
-import { OutOfTimeError, ParseBudget } from '../lib/project-tool.js';
+import { OutOfTimeError, ParseBudget, type ProjectFile } from '../lib/project-tool.js';
 
 import { authorizeProject, makeProject } from './helpers/authorized-project.js';
 
@@ -217,8 +221,20 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
         expect(existsSync(join(testsDir, 'plan.json'))).toBe(false);
     });
 
+    it('miles de dependencias ausentes de un caso con id largo: código 65 y un mensaje corto', async () => {
+        seedModule('checkout');
+        const tests = join(tempDir, '.qa/modules/checkout/tests');
+        mkdirSync(tests, { recursive: true });
+        writeFileSync(join(tests, 'TC-A.yaml'), `id: ${'x'.repeat(4_000)}\nname: a\nsteps: [{type: navigate, url: /}]\ndepends_on: [${'a,'.repeat(59_999)}a]\n`);
+        const error = await handlePlan('checkout').then(() => undefined, (reason: unknown) => reason as CliError);
+        expect(error?.exitCode).toBe(ExitCode.DATA_ERROR);
+        expect(error?.message).toMatch(/^missing_dependencies: [^]* y 59980 más$/);
+        expect(error?.message.length).toBeLessThan(5_000);
+    });
+
     describe('nunca escribe un caso que después rechaza', () => {
         const CASES = '.qa/modules/checkout/tests/cases';
+        const METADATA = { generated_at: '', source: 'x' };
         const rule = (id: string, description: string, extra: Record<string, unknown> = {}) =>
             ({ id, field: 'c', status: 'confirmed', source: 'user', category: 'campo', description, ...extra });
         const seed = (rules: unknown[], selectors: Record<string, string> = { c: '#c' }): void => {
@@ -265,7 +281,6 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
             const PAIRS = [['300000', '400000'], ['400000', '300000'], ['3', '400000'], ['300000', '9'], ['300000', '300000'], ['300000.0', '4e5'], ['300000.5', '400000'],
                 ['300000', '262143'], ['300000', '262144'], ['300000', '262145'], ['262143', '300000'], ['262144', '300000'], ['262145', '300000'],
                 ['262144', '262144'], ['262145', '262144'], ['262145', '262145'], ['262146', '262145'], ['262144.5', '262145'], ['200000', '210000']] as const;
-            const METADATA = { generated_at: '', source: 'x' };
             /** Lo exigido: se rechaza si, y solo si, el generador da con la regla original un caso que no cabe. */
             const expectSameAsGenerator = async (fields: Record<string, unknown>, all: Record<string, string>): Promise<boolean> => {
                 const only = rule('r1', '', fields);
@@ -356,6 +371,44 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
             expect(callLocalQapTool).not.toHaveBeenCalled();
         }, 120_000);
 
+        it('los textos cuentan una vez: 71 millones de caracteres caben en 128', async () => {
+            const rules = Array.from({ length: 60 }, (_, index) => rule(`r${index}`, 'entre 249998 y 250000 caracteres', { field: `f${index}` }));
+            const fields = Object.fromEntries(rules.map(({ field }) => [field, '#f']));
+            seed(rules, fields);
+            // Los casos ya están, protegidos y cortos: los generados no se escriben, así que solo cuenta lo que piden las reglas.
+            const generated = generateBvaCases('checkout', rules as unknown as RuleEntry[], { selectors: { submit: '#s', success: '#o', error: '#e', ...fields }, metadata: METADATA });
+            const characters = generated.reduce((sum, { steps }) => sum + steps.reduce((total, { value }) => total + (typeof value === 'string' ? value.length : 0), 0), 0);
+            expect(characters).toBeGreaterThan(64 * 1024 * 1024);
+            expect(characters).toBeLessThan(128 * 1024 * 1024);
+            mkdirSync(join(tempDir, CASES), { recursive: true });
+            for (const { id, name } of generated) {
+                writeFileSync(join(tempDir, CASES, `${normalizeSlug(name)}-${createHash('sha256').update(id).digest('hex').slice(0, 6)}.yaml`),
+                    JSON.stringify({ id, name, manually_edited: true, steps: [{ type: 'navigate', url: '/' }] }));
+            }
+            expect(await failure()).toBeUndefined();
+            expect(written()).toHaveLength(generated.length + 1);
+        });
+
+        it('dos reglas con el mismo id: queda el último caso, y repetir el plan no cambia nada', async () => {
+            const rules = [rule('r1', 'entre 2 y 9 caracteres'), rule('r1', 'entre 3 y 7 caracteres', { field: 'd' })];
+            seed(rules, { c: '#c', d: '#d' });
+            const last = new Map(generateBvaCases('checkout', rules as unknown as RuleEntry[], { selectors: { submit: '#s', success: '#o', error: '#e', c: '#c', d: '#d' }, metadata: METADATA })
+                .map((testCase) => [testCase.id, testCase.steps]));
+            const state = (): unknown => {
+                const plan = JSON.parse(readFileSync(join(tempDir, '.qa/modules/checkout/tests/plan.json'), 'utf8')) as Record<string, unknown>;
+                return [plan.cases_fingerprint, plan.matrix, Object.fromEntries(written().map((name) => [name, readFileSync(join(tempDir, CASES, name), 'utf8')]))];
+            };
+            expect(await failure()).toBeUndefined();
+            const first = state();
+            const bva = written().filter((name) => name.startsWith('bva_')).map((name) => YAML.parse(readFileSync(join(tempDir, CASES, name), 'utf8')) as { id: string; steps: unknown });
+            expect(bva).toHaveLength(last.size);
+            for (const { id, steps } of bva) expect(steps).toEqual(last.get(id));
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                expect(await failure()).toBeUndefined();
+                expect(state()).toEqual(first);
+            }
+        });
+
         it('un caso protegido no se reescribe', async () => {
             seed([rule('r1', 'entre 2 y 9')]);
             expect(await failure()).toBeUndefined();
@@ -437,6 +490,123 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
         });
     });
 
+    describe('900 reglas de rango', () => {
+        const CASES = '.qa/modules/checkout/tests/cases';
+        const seed = (count: number): void => {
+            seedModule('checkout');
+            const module = join(tempDir, '.qa/modules/checkout');
+            const rules = Array.from({ length: count }, (_, index) => ({ id: `r${index}`, field: `f${index}`, status: 'confirmed', source: 'user', category: 'campo', description: 'entre 2 y 9' }));
+            writeFileSync(join(module, 'rules.yaml'), YAML.stringify({ rules }));
+            writeFileSync(join(module, 'selectors.json'), JSON.stringify({ selectors: { submit: '#s', success: '#o', error: '#e', ...Object.fromEntries(rules.map(({ field }) => [field, '#f'])) } }));
+        };
+        const failure = (options = {}): Promise<CliError | undefined> => handlePlan('checkout', options).then(() => undefined, (error: unknown) => error as CliError);
+        /** Vence el plazo en la comprobación número `after` de las etapas que cumplen `matches`, sin depender de la máquina. */
+        const expire = (matches: (stage: string) => boolean, after: number) => {
+            const original = ProcessingBudget.prototype.checkTime;
+            let checks = 0;
+            return vi.spyOn(ProcessingBudget.prototype, 'checkTime').mockImplementation(function (this: ProcessingBudget, stage: string) {
+                if (matches(stage) && (checks += 1) >= after) throw new ProcessingLimitError('TIME_EXCEEDED', 'x', { limit: 'timeout_ms', max: this.limits.timeout_ms });
+                original.call(this, stage);
+            });
+        };
+
+        it('se generan, validan y miden dentro de los límites', async () => {
+            seed(900);
+            const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+            const error = await failure({ preview: true });
+            const [first] = log.mock.calls[0] as [string];
+            log.mockRestore();
+            expect(error).toBeUndefined();
+            expect(first).toBe("[Preview] 4501 caso(s) planificados para 'checkout':");
+        });
+
+        it.each(['casos de valores límite', 'normalización de los casos', 'validación de los casos'])('si vence el plazo en «%s», no escribe nada', async (stage) => {
+            seed(900);
+            const spy = expire((name) => name === stage, 900);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR,
+                "test_case_limit_exceeded: generar los casos de 'checkout' con sus reglas y roles tarda más de 10 s. Repártelos en varios módulos."]);
+            expect(existsSync(join(tempDir, CASES))).toBe(false);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
+        });
+
+        it('si vence al escribir, deja casos completos, lo dice y repetir el comando termina', async () => {
+            seed(2);
+            // Once casos: una comprobación por el número de archivos, once por su tamaño, una antes del bloqueo y una antes de escribir cada uno.
+            const spy = expire((name) => name === 'escritura de archivos', 1 + 11 + 1 + 5);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR, "test_case_limit_exceeded: preparar y escribir los casos de 'checkout' tarda más de 30 s. " +
+                'Quedaron 4 de 11 archivos escritos, todos completos, y el plan anterior no ha cambiado. Repite el comando o reparte las reglas en varios módulos.']);
+            const written = readdirSync(join(tempDir, CASES));
+            expect(written).toHaveLength(4);
+            for (const name of written) expect(new SchemaValidator().validateTcCase(YAML.parse(readFileSync(join(tempDir, CASES, name), 'utf8'))).valid).toBe(true);
+            expect(existsSync(join(tempDir, '.qa/modules/checkout/tests/plan.json'))).toBe(false);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
+
+            expect(await failure()).toBeUndefined();
+            expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
+        });
+
+        it('si se pierde el bloqueo al escribir, dice cuántos casos quedaron', async () => {
+            seed(2);
+            const write = vi.spyOn(FileSystemStorage.prototype, 'writeFiles').mockRejectedValue(Object.assign(new Error('x'), { code: 'ECOMPROMISED', completed: 4 }));
+            const error = await failure();
+            write.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.UNAVAILABLE, 'project_files_unusable: se perdió el bloqueo de la carpeta de casos mientras se escribía. ' +
+                'Quedaron 4 de 11 archivos escritos, todos completos, y el plan anterior no ha cambiado. Comprueba que no haya otro comando en marcha y repítelo.']);
+        });
+
+        it('repetir el comando solo escribe lo que falta o ha cambiado', async () => {
+            seed(2);
+            const write = vi.spyOn(FileSystemStorage.prototype, 'writeFiles');
+            expect(await failure()).toBeUndefined();
+            const plan = (): unknown => (JSON.parse(readFileSync(join(tempDir, '.qa/modules/checkout/tests/plan.json'), 'utf8')) as { matrix: unknown }).matrix;
+            const first = plan();
+            const [missing, stale] = readdirSync(join(tempDir, CASES));
+            const original = readFileSync(join(tempDir, CASES, stale), 'utf8');
+            rmSync(join(tempDir, CASES, missing));
+            writeFileSync(join(tempDir, CASES, stale), original.replace(/^name: .*$/m, 'name: otro'));
+            expect(await failure()).toBeUndefined();
+            expect(await failure()).toBeUndefined();
+            const batches = write.mock.calls.map(([, files]) => [...files.keys()].sort());
+            write.mockRestore();
+            expect(batches.map((names) => names.length)).toEqual([11, 2, 0]);
+            expect(batches[1]).toEqual([missing, stale].sort());
+            expect(readFileSync(join(tempDir, CASES, stale), 'utf8')).toBe(original);
+            expect(plan()).toEqual(first);
+        });
+
+        it.each(['lectura de los casos', 'orden de los casos', 'formato de los casos', 'tamaño de los casos'])('si el plazo del comando vence en «%s», no escribe nada', async (stage) => {
+            seed(2);
+            const existing = '.qa/modules/checkout/tests/TC-A.yaml';
+            mkdirSync(join(tempDir, existing, '..'), { recursive: true });
+            writeFileSync(join(tempDir, existing), JSON.stringify({ id: 'TC-A', name: 'a', steps: [{ type: 'navigate', url: '/' }] }));
+            const spy = expire((name) => name === stage, 1);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR,
+                "test_case_limit_exceeded: leer y preparar los casos de 'checkout' tarda más de 30 s. No se ha escrito ninguno. Repite el comando o repártelos en varios módulos."]);
+            expect(existsSync(join(tempDir, CASES))).toBe(false);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
+        });
+
+        it('si qap_plan agota su plazo, los casos quedan escritos, el plan anterior no cambia y el código es el mismo', async () => {
+            seed(2);
+            expect(await failure()).toBeUndefined();
+            const path = join(tempDir, '.qa/modules/checkout/tests/plan.json');
+            const before = readFileSync(path, 'utf8');
+            const spy = expire((name) => name === 'huella de los casos', 1);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR,
+                'test_case_limit_exceeded: Calcular el plan del módulo tarda más de 30 s. Reparte sus casos en varios módulos. No se ha guardado ningún plan nuevo.']);
+            expect(readFileSync(path, 'utf8')).toBe(before);
+            expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
+        });
+    });
+
     describe('bloqueos con código, antes de escribir o de llamar a qap_plan', () => {
         const MODULE = '.qa/modules/checkout';
         const put = (path: string, content: string): void => {
@@ -498,11 +668,134 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
                 expect((await failure())[1]).toMatch(/^corrupt_test_case: /);
             }, 90_000);
 
+        describe('los casos que ya hay no se acumulan en memoria', () => {
+            /** Todo lo que devuelve el analizador, sin espiarlo: un espía retendría lo que se quiere ver liberado. */
+            const watch = (): { parsed: Array<WeakRef<object>>; restore: () => void } => {
+                const prototype = ParseBudget.prototype;
+                const original = prototype.run;
+                const parsed: Array<WeakRef<object>> = [];
+                prototype.run = function <T>(this: ParseBudget, work: () => T): T {
+                    const file = original.call(this, work) as T;
+                    const { value } = (file ?? {}) as ProjectFile;
+                    if (typeof value === 'object' && value !== null && 'steps' in value) parsed.push(new WeakRef(value));
+                    return file;
+                };
+                return { parsed, restore: () => { prototype.run = original; } };
+            };
+            const step = { type: 'navigate', url: '/' };
+
+            it('deja de leer en cuanto suman más de 32 MB', async () => {
+                // 128 archivos de 256 KB son 32 MB justos.
+                for (let index = 0; index < 140; index += 1) {
+                    put(`${MODULE}/tests/TC-${index}.yaml`, JSON.stringify({ id: `TC-${index}`, name: 'x', steps: [step] }).padEnd(256 * 1024));
+                }
+                const { parsed, restore } = watch();
+                const [code, message] = await failure().finally(restore);
+                expect([code, message]).toEqual([ExitCode.DATA_ERROR, "test_case_limit_exceeded: los casos de 'checkout' sumarían más de 32 MB. Repártelos en varios módulos."]);
+                expect(parsed).toHaveLength(128);
+                expect(callLocalQapTool).not.toHaveBeenCalled();
+                expect(existsSync(join(tempDir, MODULE, 'tests', 'cases'))).toBe(false);
+            });
+
+            it('al escribir no queda ninguno retenido, tampoco los que se comparan', async () => {
+                expect(await failure()).toEqual([undefined, undefined]);
+                const [generated] = readdirSync(join(tempDir, MODULE, 'tests', 'cases'));
+                const path = `${MODULE}/tests/cases/${generated}`;
+                put(path, readFileSync(join(tempDir, path), 'utf8').replace('manually_edited: false', 'manually_edited: true'));
+                for (let index = 0; index < 5; index += 1) put(`${MODULE}/tests/TC-${index}.yaml`, JSON.stringify({ id: `TC-${index}`, name: 'x', steps: [step] }));
+                setFlagsFromString('--expose-gc');
+                const collect = runInNewContext('gc') as () => void;
+                const { parsed, restore } = watch();
+                let retained: number | undefined;
+                const write = vi.spyOn(FileSystemStorage.prototype, 'writeFiles').mockImplementation(async () => {
+                    await new Promise((resolve) => setImmediate(resolve));
+                    collect();
+                    retained = parsed.filter((reference) => reference.deref() !== undefined).length;
+                });
+                expect(await failure().finally(() => { restore(); write.mockRestore(); })).toEqual([undefined, undefined]);
+                expect([parsed.length, retained]).toEqual([6, 0]);
+            });
+        });
+
         it('un YAML que agota su tiempo de análisis detiene el plan con un código de la lista', async () => {
             const slow = vi.spyOn(ParseBudget.prototype, 'run').mockImplementationOnce(() => new ParseBudget(50, 50).run(() => { for (;;) { /* No termina. */ } }));
             const [code, message] = await failure();
             slow.mockRestore();
             expect([code, message]).toEqual([ExitCode.DATA_ERROR, `project_file_too_large: ${MODULE}/context.yaml tarda más de 5 s en analizarse.`]);
+        });
+
+        const TOO_NESTED = 'anida o repite con alias demasiados elementos para analizarlo.';
+        const EXHAUSTING: ReadonlyArray<readonly [string, string]> = [
+            ['100 alias', `zz: &e SECRETO\nzy: [${Array(100).fill('*e').join(', ')}]\n`],
+            ['100 000 niveles', `zz: ${'['.repeat(100_000)}${']'.repeat(100_000)}\n`],
+        ];
+        it.each([`${MODULE}/rules.yaml`, `${MODULE}/context.yaml`, `${MODULE}/views/default/context.yaml`, '.qa/project/context.yaml', `${MODULE}/tests/TC-1.yaml`]
+            .flatMap((path) => EXHAUSTING.map(([name, content]) => [path, name, content] as const)))('%s con %s detiene el plan, no cuenta como vacío', async (path, _caso, content) => {
+            put(path, content);
+            expect(await failure()).toEqual([ExitCode.DATA_ERROR, `project_file_too_large: ${path} ${TOO_NESTED}`]);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
+            expect(existsSync(join(tempDir, MODULE, 'tests', 'cases'))).toBe(false);
+        });
+
+        it.each(EXHAUSTING)('un caso con el nombre de uno generado y %s es un límite, no un caso roto', async (_caso, content) => {
+            expect(await failure()).toEqual([undefined, undefined]);
+            const [generated] = readdirSync(join(tempDir, MODULE, 'tests', 'cases'));
+            const path = `${MODULE}/tests/cases/${generated}`;
+            put(path, content);
+            const expected = [ExitCode.DATA_ERROR, `project_file_too_large: ${path} ${TOO_NESTED}`];
+            expect(await failure()).toEqual(expected);
+            expect(await failure({ preview: true })).toEqual(expected);
+            expect(readFileSync(join(tempDir, path), 'utf8')).toBe(content);
+        });
+
+        it('99 alias, los que admite qap_plan, dan lo mismo que el texto repetido', async () => {
+            const rule = (index: number, text: string): string =>
+                `  - {id: r${index}, field: f${index}, status: confirmed, source: user, category: campo, description: ${text}}\n`;
+            const rules = (text: string): string => Array.from({ length: 99 }, (_, index) => rule(index, text)).join('');
+            put(`${MODULE}/selectors.json`, JSON.stringify({ selectors: { submit: '#s', success: '#o', error: '#e', ...Object.fromEntries(Array.from({ length: 99 }, (_, index) => [`f${index}`, '#f'])) } }));
+            const preview = async (content: string): Promise<unknown[]> => {
+                put(`${MODULE}/rules.yaml`, content);
+                const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+                const result = await failure({ preview: true });
+                const lines = log.mock.calls.flat();
+                log.mockRestore();
+                expect(result).toEqual([undefined, undefined]);
+                return lines;
+            };
+            const aliased = await preview(`e: &e entre 2 y 9\nrules:\n${rules('*e')}`);
+            expect(aliased[0]).toBe("[Preview] 496 caso(s) planificados para 'checkout':");
+            expect(aliased).toEqual(await preview(`rules:\n${rules('entre 2 y 9')}`));
+        });
+
+        it('un caso existente con 60 alias se planifica, como en qap_plan', async () => {
+            put(`${MODULE}/tests/TC-1.yaml`, `id: TC-1\nname: x\ntags: []\nurl: &u /a\nsteps:\n${'  - {type: navigate, url: *u }\n'.repeat(60)}`);
+            expect(await failure()).toEqual([undefined, undefined]);
+        });
+
+        it('la vista previa recorta lo que muestra de un caso protegido y admite un nombre que no es texto', async () => {
+            expect(await failure()).toEqual([undefined, undefined]);
+            const [generated] = readdirSync(join(tempDir, MODULE, 'tests', 'cases'));
+            const path = `${MODULE}/tests/cases/${generated}`;
+            const original = YAML.parse(readFileSync(join(tempDir, path), 'utf8')) as Record<string, unknown>;
+            const preview = async (fields: Record<string, unknown>): Promise<[unknown, string[]]> => {
+                put(path, JSON.stringify({ ...original, manually_edited: true, ...fields }));
+                const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+                const result = await failure({ preview: true });
+                const lines = log.mock.calls.flat() as string[];
+                log.mockRestore();
+                return [result, lines];
+            };
+            const base = generated.replace('.yaml', '');
+            for (const [category, shown] of [['happy_path', 'happy_path'], [undefined, 'sin categoría'], [`\u001b[31m${'a'.repeat(200_000)}`, `[31m${'a'.repeat(75)}`], [['a'.repeat(200_000)], 'no válida']]) {
+                const [result, lines] = await preview({ case_category: category });
+                expect(result).toEqual([undefined, undefined]);
+                expect(lines.at(-1)).toBe(`  - ${base}  (${String(shown)})`);
+            }
+            for (const name of [['x'], 5, undefined]) {
+                const [result, lines] = await preview({ name });
+                expect(result).toEqual([undefined, undefined]);
+                expect(lines.at(-1)).toBe(`  - caso-${base.slice(-6)}  (happy_path)`);
+            }
         });
 
         it('caso roto: lo rechaza qap_plan, y si es uno de los generados, no se sobrescribe', async () => {
