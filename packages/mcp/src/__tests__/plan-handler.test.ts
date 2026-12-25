@@ -13,6 +13,7 @@ import { ApplicationServiceError } from '../application/application-service.js';
 import { McpToolError } from '../dispatcher.js';
 import { PlanHandler } from '../handlers/plan.handler.js';
 import { projectRoot } from '../handlers/state-services.js';
+import { ParseBudget } from '../handlers/status.handler.js';
 import { ProjectOperationError } from '../project-reset.js';
 import { createAuthorizedMcpServer, testHost } from './fixtures/authorized-host.js';
 import type { McpServerOptions } from '../server.js';
@@ -391,7 +392,7 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
   });
 
   // Criterion 8: Real MCP integration via ToolDispatcher and InMemoryTransport
-  it('integrates completely with createMcpServer, exposes exactly 19 tools and dispatches qap_plan cleanly', async () => {
+  it('integrates completely with createMcpServer, exposes exactly 22 tools and dispatches qap_plan cleanly', async () => {
     const root = initProject();
     seedModule(root, 'orders');
     seedTestCase(root, 'orders', 'TC-001', { depends_on: [] });
@@ -399,11 +400,11 @@ describe('PlanHandler Real Declarative Implementation (VNEXT-014-B)', () => {
 
     const client = await connect({ projectRoots: [root] });
 
-    // 1. Verify exact 19 unique tools exposed
+    // 1. Verify exact 22 unique tools exposed
     const toolsResult = await client.listTools();
-    expect(toolsResult.tools.length).toBe(19);
+    expect(toolsResult.tools.length).toBe(22);
     const toolNames = toolsResult.tools.map(t => t.name);
-    expect(new Set(toolNames).size).toBe(19);
+    expect(new Set(toolNames).size).toBe(22);
     expect(toolNames).toContain('qap_plan');
     expect(toolNames).toContain('qap_test');
     expect(toolNames).toContain('qap_status');
@@ -1012,8 +1013,9 @@ describe('R1 Deterministic Regressions — Plan Integrity & DAG Validation (VNEX
 describe('qap_plan termina siempre con un resultado o un bloqueo con código', () => {
   type Payload = Record<string, unknown> & { code?: string; status: string };
   type Dependencies = ConstructorParameters<typeof PlanHandler>[0];
+  // Aquí no se prueba el plazo de la llamada (eso está en processing-limits.test.ts): su reloj está parado.
   const plan = async (root: string, dependencies: Partial<Dependencies> = {}): Promise<{ isError: boolean; data: Payload }> => {
-    const response = await new PlanHandler({ projectRoots: [root], ...dependencies }).execute({ targetPath: root, module: 'checkout' }, { requestId: 1, signal: new AbortController().signal });
+    const response = await new PlanHandler({ projectRoots: [root], ...dependencies }, { clock: () => 0 }).execute({ targetPath: root, module: 'checkout' }, { requestId: 1, signal: new AbortController().signal });
     const [item] = response.content;
     return { isError: response.isError ?? false, data: JSON.parse(item.type === 'text' ? item.text : '') as Payload };
   };
@@ -1025,8 +1027,15 @@ describe('qap_plan termina siempre con un resultado o un bloqueo con código', (
   };
   const testCase = (fields: Record<string, unknown>): string => JSON.stringify({ id: 'TC-1', name: 'x', steps: [{ type: 'navigate', url: '/' }], ...fields });
 
-  /** Un módulo con esos casos sin escribir miles de archivos: se simulan el listado y la lectura. */
-  const virtual = (cases: ReadonlyArray<{ id: string; depends_on?: string[] }>): void => {
+  /** Los YAML se analizan de verdad, pero sin el reloj real de `ParseBudget`: con muchos casos, sus 15 s dependen de la carga de la máquina. */
+  const parseWithoutClock = () => vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(work => work());
+  /**
+   * Un módulo con esos casos sin escribir miles de archivos: se simulan el listado y la lectura. Con la carpeta `tests` creada y
+   * vacía, tampoco se buscan ahí uno a uno.
+   */
+  const virtual = (root: string, cases: ReadonlyArray<{ id: string; depends_on?: string[] }>): void => {
+    parseWithoutClock();
+    mkdirSync(join(root, '.qa', 'modules', 'checkout', 'tests'), { recursive: true });
     const real = FileSystemStorage.prototype.read;
     const byPath = new Map(cases.map(({ id, depends_on }) => [`${id}.yaml`, testCase({ id, depends_on })]));
     vi.spyOn(FileSystemStorage.prototype, 'listTestCases').mockResolvedValue(cases.map(({ id }) => id));
@@ -1062,18 +1071,18 @@ describe('qap_plan termina siempre con un resultado o un bloqueo con código', (
 
   it('una cadena de dependencias se ordena hasta el límite y termina con código por encima', async () => {
     const root = project();
-    virtual(chain(3_000));
+    virtual(root, chain(3_000));
     const { data } = await plan(root);
     expect(data).toMatchObject({ status: 'success', total_cases: 3_000 });
     expect((data.order as string[]).slice(0, 2)).toEqual(['k2999', 'k2998']);
     vi.restoreAllMocks();
-    virtual(chain(3_001));
+    virtual(root, chain(3_001));
     expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
   }, 60_000);
 
   it('más de 5000 casos terminan con código sin leer ninguno', async () => {
     const root = project();
-    virtual(chain(5_001));
+    virtual(root, chain(5_001));
     const read = vi.spyOn(FileSystemStorage.prototype, 'read');
     expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
     expect(read).not.toHaveBeenCalled();
@@ -1082,7 +1091,7 @@ describe('qap_plan termina siempre con un resultado o un bloqueo con código', (
   it('un grafo con una cantidad cuadrática de ciclos nombra uno', async () => {
     const root = project();
     const ids = Array.from({ length: 600 }, (_, index) => `k${index}`);
-    virtual(ids.map(id => ({ id, depends_on: ids })));
+    virtual(root, ids.map(id => ({ id, depends_on: ids })));
     const { data } = await plan(root);
     expect(data).toMatchObject({ status: 'error', code: 'cyclic_dependency', has_cycles: true });
     const [cycle, ...others] = data.cycles as string[][];
@@ -1116,6 +1125,7 @@ describe('qap_plan termina siempre con un resultado o un bloqueo con código', (
 
   it('los casos de un módulo suman 32 MB como mucho', async () => {
     const root = project();
+    parseWithoutClock();
     for (let index = 0; index < 129; index += 1) write(root, `TC-${index}.yaml`, testCase({ id: `TC-${index}` }).padEnd(256 * 1024));
     expect(await plan(root)).toMatchObject({ isError: true, data: { status: 'error', code: 'test_case_limit_exceeded' } });
     rmSync(join(root, '.qa', 'modules', 'checkout', 'tests', 'TC-0.yaml'));

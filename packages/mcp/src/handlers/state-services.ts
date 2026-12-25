@@ -175,11 +175,15 @@ function contained(root: string, path: string): boolean {
 /** Deny links even within scope: ownership of their targets is not implied. */
 function noLinks(root: string, path: string): void {
   if (!contained(root, path)) throw new McpToolError('invalid_arguments');
-  let current = root;
+  let current = root, deepest = root;
   for (const part of relative(root, path).split(sep).filter(Boolean)) {
     current = join(current, part);
-    if (existsSync(current) && (lstatSync(current).isSymbolicLink() || !contained(root, realpathSync(current)))) throw new McpToolError('invalid_arguments');
+    if (!existsSync(current)) continue;
+    if (lstatSync(current).isSymbolicLink()) throw new McpToolError('invalid_arguments');
+    deepest = current;
   }
+  // One resolution of the deepest existing path covers every ancestor (see assertSafeHostPath).
+  if (deepest !== root && !contained(root, realpathSync(deepest))) throw new McpToolError('invalid_arguments');
 }
 export function projectRoot(raw: unknown, dependencies: StateDependencies, write: boolean): string {
   const args = (raw ?? {}) as { targetPath?: string };

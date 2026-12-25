@@ -191,7 +191,12 @@ class Screen {
   /** Nodo con foco más profundo; `undefined` si no hay exactamente uno. */
   focused(): UiNode | undefined {
     const focused = this.nodes.filter((node) => node.focused);
-    const deepest = focused.filter((node) => !focused.some((other) => other.path.startsWith(`${node.path}/`)));
+    // Cada nodo se marca una sola vez: comparar los enfocados entre sí sería cuadrático.
+    const ancestors = new Set<UiNode>();
+    for (const node of focused) {
+      for (let up = this.parent(node); up && !ancestors.has(up); up = this.parent(up)) ancestors.add(up);
+    }
+    const deepest = focused.filter((node) => !ancestors.has(node));
     return deepest.length === 1 ? deepest[0] : undefined;
   }
 

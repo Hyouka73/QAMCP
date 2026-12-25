@@ -1,6 +1,6 @@
 import type http from 'node:http';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createUtcpEngine, sha256Hex, type DnsResolver, type UtcpPolicy } from '../src/index.js';
 
@@ -24,6 +24,23 @@ const noDns: DnsResolver = async (hostname) => {
   throw new Error(`DNS inesperado: ${hostname}`);
 };
 const engineFor = (http: UtcpPolicy['http'], resolver: DnsResolver = noDns) => createUtcpEngine({ policy: { http }, resolver });
+
+describe('outputValidation', () => {
+  const outputs = { type: 'object', required: ['ausente'] };
+  it.each([
+    ['always', { id: 'x' }, 'output_schema_mismatch'], [undefined, { id: 'x' }, 'output_schema_mismatch'], ['never', { id: 'x' }, 'ok'],
+    ['unless_sensitive', { id: 'x' }, 'output_schema_mismatch'], ['unless_sensitive', { api_key: 'x' }, 'ok'],
+    ['otra', { id: 'x' }, 'execution_options_invalid'],
+  ] as const)('%s con %j → %s', async (outputValidation, args, code) => {
+    const server = await okServer();
+    const engine = engineFor({ allowPrivate: [`127.0.0.1:${server.port}`] });
+    const inputs = { type: 'object', properties: { id: { type: 'string' }, api_key: { type: 'string' } } };
+    const ref = registerHttp(engine, `http://127.0.0.1:${server.port}/`, {}, { inputs, outputs });
+    const request = { ...ref, args, outputValidation } as Parameters<typeof engine.execute>[0];
+    expect((await engine.execute(request)).code).toBe(code);
+    expect(server.requests).toHaveLength(outputValidation === 'otra' ? 0 : 1);
+  });
+});
 
 describe('invocación HTTP', () => {
   it('envía la petición tipada y captura evidencia completa con secretos redactados', async () => {
@@ -163,6 +180,70 @@ describe('invocación HTTP', () => {
   );
 });
 
+describe('cancelación HTTP', () => {
+  const cancelled = { status: 'error', code: 'cancelled', output: null, cause: null };
+
+  it('con la señal ya abortada no resuelve ni conecta', async () => {
+    const server = await okServer();
+    const resolver = vi.fn<DnsResolver>(async () => ['127.0.0.1']);
+    const engine = engineFor({ allowPrivate: [`api.test:${server.port}`] }, resolver);
+    const result = await engine.execute({ ...registerHttp(engine, `http://api.test:${server.port}/`), signal: AbortSignal.abort() });
+    expect(result).toMatchObject({ ...cancelled, evidence: { dispatched: false, response: null } });
+    expect(resolver).not.toHaveBeenCalled();
+    expect(server.connections()).toBe(0);
+  });
+
+  it('abortar durante la resolución DNS termina sin despachar', async () => {
+    const controller = new AbortController();
+    const engine = engineFor({}, () => {
+      controller.abort();
+      return new Promise(() => undefined);
+    });
+    expect(await engine.execute({ ...registerHttp(engine, 'http://lento.test/'), signal: controller.signal })).toMatchObject({ ...cancelled, evidence: { dispatched: false } });
+  });
+
+  it.each([['antes de la respuesta', false], ['a mitad del cuerpo', true]])('abortar %s cierra el socket y declara el despacho', async (_name, partial) => {
+    const controller = new AbortController();
+    let closed = false;
+    const server = await serve((_req, res) => {
+      res.on('close', () => {
+        closed = true;
+      });
+      if (partial) res.write('{', () => controller.abort());
+      else controller.abort();
+    });
+    const engine = engineFor({ allowPrivate: [`127.0.0.1:${server.port}`] });
+    const result = await engine.execute({ ...registerHttp(engine, `http://127.0.0.1:${server.port}/`), signal: controller.signal });
+    expect(result).toMatchObject({ ...cancelled, evidence: { dispatched: true } });
+    await expect.poll(() => closed).toBe(true);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it('abortar en una redirección impide el salto siguiente', async () => {
+    const controller = new AbortController();
+    const target = await okServer();
+    const origin = await redirectTo(`http://destino.test:${target.port}/`);
+    const engine = engineFor({ allowPrivate: [`127.0.0.1:${origin.port}`, `destino.test:${target.port}`], followRedirects: true }, async () => {
+      controller.abort();
+      return ['127.0.0.1'];
+    });
+    const result = await engine.execute({ ...registerHttp(engine, `http://127.0.0.1:${origin.port}/`), signal: controller.signal });
+    expect(result).toMatchObject({ ...cancelled, evidence: { dispatched: true } });
+    expect(target.connections()).toBe(0);
+  });
+
+  it('una señal que no se aborta no altera el resultado ni conserva escuchadores', async () => {
+    const server = await okServer();
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    const engine = engineFor({ allowPrivate: [`127.0.0.1:${server.port}`] });
+    expect(await engine.execute({ ...registerHttp(engine, `http://127.0.0.1:${server.port}/`), signal })).toMatchObject({ status: 'ok' });
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed.mock.calls).toEqual([['abort', added.mock.calls[0]?.[1]]]);
+  });
+});
+
 describe('ataques SSRF', () => {
   it('sin allowlist, 127.0.0.1 y localhost quedan bloqueados y no reciben conexión', async () => {
     const server = await okServer();
@@ -296,6 +377,16 @@ describe('ataques SSRF', () => {
       ['/', undefined, undefined, undefined, '1'],
     ]);
     expect(httpEvidence(result).redirects.map((hop) => hop.strippedHeaders)).toEqual([[], ['authorization', 'cookie', 'x-interna'], []]);
+  });
+
+  it('allowedOrigins también limita los saltos', async () => {
+    const target = await okServer();
+    const start = await redirectTo(`http://127.0.0.1:${target.port}/`);
+    const engine = engineFor({
+      allowPrivate: [`127.0.0.1:${start.port}`, `127.0.0.1:${target.port}`], followRedirects: true, allowedOrigins: [`http://127.0.0.1:${start.port}`],
+    });
+    expect(await engine.execute(registerHttp(engine, `http://127.0.0.1:${start.port}/`))).toMatchObject({ status: 'blocked', code: 'blocked_origin_not_allowed' });
+    expect(target.connections()).toBe(0);
   });
 
   it('limita el número de saltos', async () => {

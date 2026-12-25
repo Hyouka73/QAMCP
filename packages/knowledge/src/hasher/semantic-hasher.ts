@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
+import { ProcessingBudget, type ProcessingOptions } from "@qap/engine";
 import type { Selectors, SemanticHash } from "@qap/shared";
+
+const STAGE = 'huella semántica';
 
 
 /**
@@ -9,16 +12,18 @@ import type { Selectors, SemanticHash } from "@qap/shared";
  * el orden en que las propiedades fueron definidas originalmente.
  */
 
-function normalizeForHashing(value: unknown): unknown {
+function normalizeForHashing(value: unknown, budget: ProcessingBudget, depth = 1): unknown {
+    budget.checkDepth(depth, STAGE);
+    budget.addItems(1, STAGE);
     if (Array.isArray(value)) {
-        return value.map(normalizeForHashing);
+        return value.map((item) => normalizeForHashing(item, budget, depth + 1));
     }
 
     if (value !== null && typeof value == 'object'){
         const sortedKeys = Object.keys(value).sort();
         const normalized: Record<string, unknown>= {};
         for (const key of sortedKeys) {
-            normalized[key] = normalizeForHashing((value as Record<string, unknown>)[key]);
+            normalized[key] = normalizeForHashing((value as Record<string, unknown>)[key], budget, depth + 1);
         }
         return normalized;
     }
@@ -42,9 +47,11 @@ export class SemanticHasher {
     /**
      * Calcula el has semnatico determinista para un input dado.
      */
-    computeHash(input: SemanticHashInput): string {
+    computeHash(input: SemanticHashInput, { budget = new ProcessingBudget() }: ProcessingOptions = {}): string {
+        // Solo para contarlas: entran en la huella tal cual, porque ordenar las claves de una ruta la cambiaria.
+        normalizeForHashing(input.routes ?? [], budget);
         const normalizedRoutes = [...(input.routes ?? [])].sort();
-    const normalizedSelectors = normalizeForHashing(input.selectors ?? {});
+    const normalizedSelectors = normalizeForHashing(input.selectors ?? {}, budget);
 
     const canonicalPayload = JSON.stringify({
         routes: normalizedRoutes,
@@ -57,9 +64,9 @@ export class SemanticHasher {
    * Genera el objeto SemanticHash completo (hash + metadata) listo
    * para persistirse en semantic-hash.json via IStorage.
    */
-  generate(input: SemanticHashInput, computedFrom: string[] = []): SemanticHash {
+  generate(input: SemanticHashInput, computedFrom: string[] = [], options: ProcessingOptions = {}): SemanticHash {
     return {
-      hash: this.computeHash(input),
+      hash: this.computeHash(input, options),
       timestamp: new Date().toISOString(),
       computed_from: computedFrom,
       algorithm: 'sha256',
@@ -69,8 +76,8 @@ export class SemanticHasher {
    * Compra un input actual contra un hash previamente guardado.
    *para detectar si hubo combios estructurales reales del mundo.
    */
-  hasChanged(input: SemanticHashInput, previousHash: SemanticHash | null): boolean {
+  hasChanged(input: SemanticHashInput, previousHash: SemanticHash | null, options: ProcessingOptions = {}): boolean {
     if (!previousHash) return true;
-    return this.computeHash(input) !== previousHash.hash;
+    return this.computeHash(input, options) !== previousHash.hash;
   }
 }

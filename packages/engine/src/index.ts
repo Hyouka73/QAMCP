@@ -1,5 +1,6 @@
 // @qap/engine - QA Agent Platform Engine
 
+export * from './processing-budget.js';
 export * from './ports.js';
 export * from './action-target-search.port.js';
 export * from './engine.js';

@@ -45,7 +45,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'qap_project',
-    description: `Gestiona identidad y ciclo de vida explícito multiproyecto por ID o targetPath: crear, listar raíces autorizadas, seleccionar/cambiar de proyecto activamente sin reiniciar el MCP, reanudar campaña, importar .qa versionado, consultar/revocar permisos y ejecutar borrado seguro en dos pasos con vista previa y recuperación. Nunca concede permisos por argumentos MCP ni ejecuta resets generales destructivos. ${UX_DIRECTIVE}`,
+    description: `Gestiona identidad y ciclo de vida explícito multiproyecto por ID o targetPath: crear, listar raíces autorizadas, seleccionar/cambiar de proyecto activamente sin reiniciar el MCP, reanudar campaña, importar .qa versionado, consultar/revocar permisos y ejecutar borrado seguro en dos pasos con vista previa y recuperación. Nunca concede permisos por argumentos MCP ni ejecuta resets generales destructivos. Consulta el contexto y los selectores de un módulo, y actualiza o restaura módulos con vista previa y token de confirmación. ${UX_DIRECTIVE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -71,6 +71,12 @@ export const TOOLS: Tool[] = [
             'resolve_discrepancy',
             'discovery_dossier',
             'continuity',
+            'module_context',
+            'search_selectors',
+            'module_update_preview',
+            'module_update_apply',
+            'module_backups',
+            'module_rollback',
           ],
           description: 'Operación explícita sobre el servicio duradero de proyectos y autoridad',
         },
@@ -97,7 +103,7 @@ export const TOOLS: Tool[] = [
           description: 'Solo true cuando el usuario decide explícitamente recrear sobre un proyecto borrado previo',
         },
         include_deleted: { type: 'boolean', description: 'Incluir tumbas de proyectos borrados al listar' },
-        confirmation_token: { type: 'string', description: 'Token de un solo uso devuelto por delete_preview' },
+        confirmation_token: { type: 'string', description: 'Token devuelto por la vista previa: delete_preview (un solo uso), module_update_preview o module_backups (válido mientras no cambien los archivos)' },
         decision: { type: 'string', description: 'Debe ser "confirm_delete" para confirmar el borrado' },
         purge_workspace_qa: {
           type: 'boolean',
@@ -127,12 +133,15 @@ export const TOOLS: Tool[] = [
         },
         module_key: {
           type: 'string',
-          description: 'Clave de módulo para consultar su expediente de Discovery (para action="discovery_dossier")',
+          description: 'Clave de módulo. Obligatoria en module_context, module_update_preview, module_update_apply y module_rollback; opcional en discovery_dossier, search_selectors y, si se indica backup_id, en module_backups',
         },
         revision_id: {
           type: 'string',
           description: 'ID de revisión específica del expediente de Discovery (para action="discovery_dossier")',
         },
+        query: { type: 'string', maxLength: 4096, description: 'Texto que se busca, sin distinguir mayúsculas, en la clave y la expresión de cada selector (para action="search_selectors")' },
+        include_protected: { type: 'boolean', default: false, description: 'Incluye los archivos con manually_edited: true (para module_update_preview y module_update_apply; debe coincidir en ambas)' },
+        backup_id: { type: 'string', description: 'Identificador del respaldo (para action="module_backups" y action="module_rollback")' },
       },
       required: ['action'],
     },
@@ -720,14 +729,19 @@ export const TOOLS: Tool[] = [
         targetPath: TARGET_PATH_PROP,
         olderThanDays: {
           type: 'number',
-          description: 'Días de antigüedad máxima permitida antes de podar (por defecto: 30)',
+          description: 'Días de antigüedad máxima antes de podar corridas (por defecto: 30). 0 poda todas las corridas sin fijar. Las ejecuciones solo se podan por antigüedad si se indica',
           default: 30,
         },
         dryRun: {
           type: 'boolean',
-          description: 'Si es true, solo audita y reporta el espacio sin eliminar archivos',
+          description: 'Si es true, audita una copia de la base y devuelve los candidatos sin modificar corridas, artefactos, ejecuciones, historial ni base. Un servidor con el proyecto vinculado puede registrar la llamada en .qa/logs',
           default: false,
         },
+        maxEntries: { type: 'integer', minimum: 0, description: 'Número máximo de corridas sin fijar que se conservan y, con includeExecutions, de ejecuciones. 0 o sin indicar: sin límite por cantidad' },
+        maxBytes: { type: 'integer', minimum: 0, description: 'Cuota en bytes de .qa/runtime/runs. Solo elimina videos y trazas de corridas sin fijar, de la más antigua a la más reciente' },
+        includeScreenshots: { type: 'boolean', default: false, description: 'Elimina también las capturas de pantalla (.png, .jpg) de las corridas sin fijar' },
+        includeHashes: { type: 'boolean', default: false, description: 'Elimina los archivos de .qa/cache/hashes con más de 24 horas' },
+        includeExecutions: { type: 'boolean', default: false, description: 'Aplica maxEntries y olderThanDays a .qa/executions y marca execution_exists: false en el historial de .qa/cache/history de las ejecuciones y corridas eliminadas' },
       },
     },
   },
@@ -904,6 +918,159 @@ export const TOOLS: Tool[] = [
         refresh_discovery: { type: 'boolean', description: 'Vuelve a observar la entrada cuando se solicita una actualización del inventario.' },
         conversation_id: { type: 'string', format: 'uuid', description: 'ID emitido por QAP para reanudar una conversación.' },
       },
+    },
+  },
+  {
+    name: 'qap_utcp',
+    description: 'Descubre, registra e invoca contratos HTTP o CLI de forma determinista, solo contra los destinos, comandos y opciones que configuró el operador del host. Flujo: discover_contracts, revisar el contrato, register_contract, invoke con el sha256 revisado. No envíes credenciales. Un resultado correcto acredita la invocación, no el cumplimiento de un requisito.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        targetPath: TARGET_PATH_PROP,
+        action: {
+          type: 'string',
+          enum: ['discover_contracts', 'register_contract', 'list_contracts', 'check_destination', 'invoke'],
+          description: 'discover_contracts exige source; register_contract exige contract; check_destination exige url; invoke exige contract_id y expected_sha256.',
+        },
+        source: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'document'],
+          properties: {
+            type: { type: 'string', enum: ['utcp_manual', 'openapi', 'cli'] },
+            document: { type: 'object', description: 'Documento ya leído, como objeto JSON (máximo 1 048 576 caracteres). No se aceptan URL, rutas ni texto. Si alguna clave se llama password, token, secret o similar, se rechaza entero con invalid_auth_arguments: retira esas partes antes.' },
+            namespace: { type: 'string', minLength: 1, maxLength: 64, description: 'Prefijo de los identificadores de contrato.' },
+            base_url: { type: 'string', maxLength: 2048, description: 'Solo con openapi: sustituye a servers.' },
+          },
+        },
+        contract: { type: 'object', description: 'Contrato completo devuelto por discover_contracts, ya revisado (máximo 262 144 caracteres).' },
+        contract_id: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$', description: 'Contrato a invocar. En discover_contracts limita la respuesta a ese candidato.' },
+        expected_sha256: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Hash que devolvió register_contract. Si el contrato cambió, la invocación se rechaza.' },
+        args: { type: 'object', description: 'Argumentos declarados en el contrato (máximo 65 536 caracteres). Sin credenciales.' },
+        sensitive_args: { type: 'array', maxItems: 64, items: { type: 'string', minLength: 1, maxLength: 200 }, description: 'Nombres de argumentos cuyo valor debe ocultarse en la evidencia. La salida también se retiene.' },
+        timeout_ms: { type: 'integer', minimum: 1, maximum: 60000, description: 'Solo puede reducir el plazo que fijó el operador.' },
+        url: { type: 'string', maxLength: 2048, description: 'URL que se comprueba sin conectar.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'qap_mobile',
+    description: 'Observa y maneja los dispositivos Android que autorizó el operador del host, por adb. Las capturas se guardan en el workspace y la respuesta trae solo su referencia. compile_plan convierte una exploración en un plan reproducible y replay_plan lo ejecuta. No teclees credenciales reales. type_text admite solo ASCII imprimible.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        targetPath: TARGET_PATH_PROP,
+        action: {
+          type: 'string',
+          enum: ['list_devices', 'capture_hierarchy', 'capture_screen', 'find_node', 'wait_for_node', 'tap', 'type_text', 'swipe', 'press_back', 'compile_plan', 'replay_plan'],
+          description: 'Todas exigen device_id salvo list_devices y compile_plan. capture_* exigen artifact_name; find_node y wait_for_node, selector; tap, selector o point; type_text, text; swipe, from, to y duration_ms; compile_plan, events; replay_plan, serialized_plan.',
+        },
+        device_id: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$', description: 'Identificador que devuelve list_devices.' },
+        artifact_name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$', description: 'Nombre sin extensión. No se sobrescribe una captura existente.' },
+        selector: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Criterios combinados con AND; al menos uno además de instance. text y contentDesc admiten una cadena exacta, {exact}, {contains} o {regex, flags}.',
+          properties: {
+            resourceId: { type: 'string', minLength: 1 },
+            className: { type: 'string', minLength: 1 },
+            text: { type: ['string', 'object'] },
+            contentDesc: { type: ['string', 'object'] },
+            bounds: {
+              type: 'object', additionalProperties: false, required: ['x1', 'y1', 'x2', 'y2'],
+              properties: { x1: { type: 'integer' }, y1: { type: 'integer' }, x2: { type: 'integer' }, y2: { type: 'integer' } },
+            },
+            instance: { type: 'integer', minimum: 0 },
+          },
+        },
+        point: {
+          type: 'object', additionalProperties: false, required: ['x', 'y'],
+          properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+        },
+        from: {
+          type: 'object', additionalProperties: false, required: ['x', 'y'],
+          properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+        },
+        to: {
+          type: 'object', additionalProperties: false, required: ['x', 'y'],
+          properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+        },
+        duration_ms: { type: 'integer', minimum: 1, maximum: 10000 },
+        timeout_ms: { type: 'integer', minimum: 0, maximum: 60000, description: 'Plazo de wait_for_node. Por defecto 10000.' },
+        interval_ms: { type: 'integer', minimum: 100, maximum: 5000, description: 'Intervalo de sondeo de wait_for_node. Por defecto 500.' },
+        text: { type: 'string', minLength: 1, maxLength: 1000, description: 'ASCII imprimible, sin la secuencia %s.' },
+        events: {
+          type: 'array', minItems: 1, maxItems: 100,
+          description: 'Acciones de la exploración, en orden. hierarchy_path es el XML capturado justo antes de cada acción.',
+          items: {
+            type: 'object', additionalProperties: false, required: ['kind', 'hierarchy_path'],
+            properties: {
+              kind: { type: 'string', enum: ['tap', 'type', 'swipe', 'back'] },
+              hierarchy_path: { type: 'string', maxLength: 1024, description: 'workspacePath que devolvió capture_hierarchy.' },
+              node_path: { type: 'string', maxLength: 1024, description: 'Solo tap: ruta del nodo. Alternativa a point.' },
+              point: {
+                type: 'object', additionalProperties: false, required: ['x', 'y'],
+                properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+              },
+              text: { type: 'string', minLength: 1, maxLength: 1000 },
+              from: {
+                type: 'object', additionalProperties: false, required: ['x', 'y'],
+                properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+              },
+              to: {
+                type: 'object', additionalProperties: false, required: ['x', 'y'],
+                properties: { x: { type: 'integer', minimum: 0, maximum: 32767 }, y: { type: 'integer', minimum: 0, maximum: 32767 } },
+              },
+              duration_ms: { type: 'integer', minimum: 1, maximum: 10000 },
+            },
+          },
+        },
+        serialized_plan: { type: 'string', minLength: 1, maxLength: 262144, description: 'Texto exacto que devolvió compile_plan. Incluye su hash; cualquier cambio lo invalida.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'qap_document_validate',
+    description: 'Valida un PDF, XLSX o CSV del workspace con aserciones deterministas, en un proceso aislado con tope de 10 s y 512 MB de heap. Devuelve PASS, FAIL, INDETERMINATE o ERROR por aserción y el sha256 de la evidencia. Un resultado INDETERMINATE no es un PASS.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        targetPath: TARGET_PATH_PROP,
+        action: { type: 'string', enum: ['validate'], description: 'Exige path, kind y assertions.' },
+        path: { type: 'string', minLength: 1, maxLength: 1024, description: 'Ruta del documento, relativa al workspace o absoluta dentro de él.' },
+        kind: { type: 'string', enum: ['pdf', 'xlsx', 'csv'] },
+        assertions: {
+          type: 'array', minItems: 1, maxItems: 1000,
+          description: 'Aserciones con id opcional y type. PDF: pdf.textContains, pdf.textAbsent, pdf.textOrder, pdf.textMatches, pdf.pageCount, pdf.metadata. XLSX y CSV: sheet.names, sheet.dimensions, sheet.headers, sheet.cell, sheet.number, sheet.noFormulaErrors, sheet.schema. CSV: csv.wellFormed. Máximo 262 144 caracteres en total.',
+          items: {
+            type: 'object',
+            required: ['type'],
+            properties: {
+              id: { type: 'string', minLength: 1, maxLength: 200 },
+              type: {
+                type: 'string',
+                enum: ['pdf.textContains', 'pdf.textAbsent', 'pdf.textOrder', 'pdf.textMatches', 'pdf.pageCount', 'pdf.metadata',
+                  'sheet.names', 'sheet.dimensions', 'sheet.headers', 'sheet.cell', 'sheet.number', 'sheet.noFormulaErrors', 'sheet.schema', 'csv.wellFormed'],
+              },
+            },
+          },
+        },
+        csv: {
+          type: 'object', additionalProperties: false, description: 'Solo con kind csv.',
+          properties: {
+            delimiter: { type: 'string', minLength: 1, maxLength: 1 },
+            encoding: { type: 'string', enum: ['utf-8', 'windows-1252', 'utf-16le'] },
+            decimalSeparator: { type: 'string', enum: ['.', ','] },
+            thousandsSeparator: { type: 'string', enum: ['.', ',', ' '] },
+          },
+        },
+      },
+      required: ['action', 'path', 'kind', 'assertions'],
     },
   },
 ];

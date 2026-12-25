@@ -220,6 +220,6 @@ describe('la evidencia CLI no contiene secretos conocidos', () => {
     expect(evidence.stderr.excerpt).toBe(`err ${shown} [REDACTED]`);
     expect(JSON.stringify(evidence)).not.toContain(SECRET);
     expect(result.unredactedArgv?.at(-1)).toContain(SECRET);
-    if (result.status === 'ok') expect(result.output.text).toContain(SECRET);
+    if (result.status === 'ok') expect(result.output?.text).toContain(SECRET);
   });
 });

@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto';
 
 import YAML from 'yaml';
 import { SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruthType } from '@qap/shared';
-import { FileSystemStorage, detectarServiciosConEvidencia, detectarDocumentosProyecto } from '@qap/knowledge';
+import { FileSystemStorage } from '@qap/knowledge';
 import { canExitOnboarding, generarRenderTexto, guardPregunta, type Pregunta } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { getPhaseGuidance } from '../guidance.js';
 import { initialInventoryTaskId } from '../application/initial-inventory.js';
+import { findDocuments, findServices } from '../processing-limits.js';
 import type { IMcpToolHandler, McpInvocationContext } from '../dispatcher.js';
 
 import { definition, validateContextArguments, projectRoot, binding, readContext, readEnvironment, readCorrections, type ProjectKnowledgeBinding, type LegacyEnvironment, type ContextArguments, type StateDependencies, contextKnowledge, result, ContextFiles, StateOperationError } from './state-services.js';
@@ -421,8 +422,10 @@ export class ContextHandler implements IMcpToolHandler {
       return curr;
     });
 
-    const serviciosConEvidencia = detectarServiciosConEvidencia(rootDir);
-    const hallazgos = detectarDocumentosProyecto(rootDir);
+    // The context is already saved.
+    const advertencias: string[] = [];
+    const serviciosConEvidencia = findServices(rootDir, advertencias);
+    const hallazgos = findDocuments(rootDir, advertencias);
     hallazgos.servicios = serviciosConEvidencia;
 
     const appService = this.dependencies.applicationService;
@@ -508,6 +511,7 @@ export class ContextHandler implements IMcpToolHandler {
               faltantes: autoTransitioned ? [] : gateRes.faltantes,
               ignored_downgrades: ignoredDowngrades.length > 0 ? ignoredDowngrades : undefined,
               context: existingContext,
+              ...(advertencias.length ? { advertencias } : {}),
               siguiente_accion: guidance.siguiente_accion,
             },
             null,

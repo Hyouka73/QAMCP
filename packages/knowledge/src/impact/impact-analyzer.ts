@@ -1,5 +1,6 @@
-import type {
-  AffectedModule, ImpactDiagnostic, ImpactModule, ImpactPath, ImpactRequest, ImpactResult, ImpactSeed,
+import {
+  ProcessingBudget, type AffectedModule, type ImpactDiagnostic, type ImpactModule, type ImpactPath, type ImpactRequest,
+  type ImpactResult, type ImpactSeed, type ProcessingOptions,
 } from '@qap/engine';
 
 import { detectCycles } from '../graph/cycle-detector.js';
@@ -11,7 +12,9 @@ const uniqueSorted = (values: Iterable<string>): string[] => [...new Set(values)
  * Validates the entire inventory before calculating any impact. No store access,
  * flow inference, revision guarantees, successor substitution or execution.
  */
-export function analyzeImpact(request: ImpactRequest, modules: readonly ImpactModule[]): ImpactResult {
+export function analyzeImpact(
+  request: ImpactRequest, modules: readonly ImpactModule[], { budget = new ProcessingBudget() }: ProcessingOptions = {},
+): ImpactResult {
   const diagnostics: ImpactDiagnostic[] = [];
   const byId = new Map<string, ImpactModule>();
   const byKey = new Map<string, string[]>();
@@ -81,7 +84,7 @@ export function analyzeImpact(request: ImpactRequest, modules: readonly ImpactMo
     for (const dependency of dependencies) inverse.get(dependency)?.push(module.id);
   }
   for (const [id, dependents] of inverse) inverse.set(id, uniqueSorted(dependents));
-  for (const cycle of detectCycles(adjacency).cycles) diagnostics.push({ code: 'CYCLE', module_ids: cycle });
+  for (const cycle of detectCycles(adjacency, { budget }).cycles) diagnostics.push({ code: 'CYCLE', module_ids: cycle });
 
   for (const seed of request.changed_modules) {
     const ids = seed.kind === 'id' ? (byId.has(seed.value) ? [seed.value] : []) : (byKey.get(seed.value) ?? []);
@@ -104,6 +107,7 @@ export function analyzeImpact(request: ImpactRequest, modules: readonly ImpactMo
     const visited = new Set([seedId]);
     for (let index = 0; index < queue.length; index++) {
       const { id, path } = queue[index];
+      budget.checkTime('análisis de impacto');
       const depth = path.length - 1;
       const module = byId.get(id);
       if (module?.is_active) {

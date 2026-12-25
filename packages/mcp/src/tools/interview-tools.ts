@@ -1,7 +1,18 @@
-import { computeCoverage, generateNextInterviewBatch } from '@qap/engine';
+import { ProcessingLimitError, computeCoverage, generateNextInterviewBatch } from '@qap/engine';
+
+import { processingLimitFailure } from '../processing-limits.js';
 
 export interface ToolTextResult {
   content: Array<{ type: 'text'; text: string }>;
+  isError?: boolean;
+}
+
+/** Exceeding the processing limits is an answer of the tool, with its code; any other error is thrown. */
+export function answerLimits(run: () => ToolTextResult): ToolTextResult {
+  try { return run(); } catch (error) {
+    if (!(error instanceof ProcessingLimitError)) throw error;
+    return { isError: true, content: [{ type: 'text', text: JSON.stringify(processingLimitFailure(error)) }] };
+  }
 }
 
 type InterviewBatchParams = Parameters<typeof generateNextInterviewBatch>;
@@ -26,6 +37,10 @@ function asJsonResult(value: unknown): ToolTextResult {
 }
 
 export function handleInterviewTools(name: string, args: Record<string, unknown>): ToolTextResult {
+  return answerLimits(() => runInterviewTool(name, args));
+}
+
+function runInterviewTool(name: string, args: Record<string, unknown>): ToolTextResult {
   if (name === 'generate_next_interview_batch') {
     const a = args as unknown as InterviewBatchToolArgs;
     return asJsonResult(

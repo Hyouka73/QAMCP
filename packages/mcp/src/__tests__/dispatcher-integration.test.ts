@@ -85,8 +85,8 @@ describe('real MCP client/server via linked transports', () => {
     const handler = synthetic();
     const client = await connect({ handlers: [handler] });
     const catalog = await client.listTools();
-    expect(catalog.tools).toHaveLength(20);
-    expect(new Set(catalog.tools.map(tool => tool.name)).size).toBe(20);
+    expect(catalog.tools).toHaveLength(23);
+    expect(new Set(catalog.tools.map(tool => tool.name)).size).toBe(23);
     expect(catalog.tools.at(-1)).toEqual(handler.definition);
     const result = await client.callTool({ name: 'test_synthetic', arguments: { value: 'hello' } });
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ args: { value: 'hello' }, hasSignal: true }) }]);
@@ -96,8 +96,8 @@ describe('real MCP client/server via linked transports', () => {
   it('isolates registries and preserves unknown-tool legacy errors', async () => {
     const extended = await connect({ handlers: [synthetic()] });
     const production = await connect();
-    expect((await extended.listTools()).tools).toHaveLength(20);
-    expect((await production.listTools()).tools).toHaveLength(19);
+    expect((await extended.listTools()).tools).toHaveLength(23);
+    expect((await production.listTools()).tools).toHaveLength(22);
     expect(await production.callTool({ name: 'test_synthetic' })).toEqual({
       isError: true, content: [{ type: 'text', text: 'Tool no reconocida: test_synthetic' }],
     });
@@ -174,13 +174,14 @@ describe('real MCP client/server via linked transports', () => {
       additionalProperties: false, required: ['targetPath', 'phase'], properties: { phase: { enum: ['preview', 'confirm'] } },
     });
     // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
-    expect(tools).toHaveLength(19);
-    expect(new Set(tools.map(t => t.name)).size).toBe(19);
+    expect(tools).toHaveLength(22);
+    expect(new Set(tools.map(t => t.name)).size).toBe(22);
     expect(tools.map(t => t.name)).toEqual([
       'qap_status', 'qap_init', 'qap_project', 'qap_auth_add', 'qap_auth_provision', 'qap_auth_list',
       'qap_context_set', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_plan',
       'qap_test', 'qap_report', 'qap_prune', 'qap_rules_set',
       'qap_module_close', 'qap_session_close', 'qap_project_reset', 'qap_start',
+      'qap_utcp', 'qap_mobile', 'qap_document_validate',
     ]);
     // Block 1 retired contradictory qap_clean in favor of qap_project.
     expect(tools.find(t => t.name === 'qap_clean')).toBeUndefined();
@@ -209,7 +210,23 @@ describe('real MCP client/server via linked transports', () => {
     properties('qap_discover').restart_inventory = { type: 'boolean',
       description: 'Inicia una nueva captura del inventario inicial en el mismo alcance cuando se solicita actualizarlo explícitamente.' };
     properties('qap_test').module.description = 'Módulo del plan vigente';
-    expect({ tools: tools.filter(tool => !['qap_start', 'qap_auth_provision', 'qap_project_reset'].includes(tool.name)).map(tool => {
+    // qap_prune took over what `qap prune` did by itself; the new options are off unless requested.
+    properties('qap_prune').olderThanDays.description =
+      'Días de antigüedad máxima antes de podar corridas (por defecto: 30). 0 poda todas las corridas sin fijar. Las ejecuciones solo se podan por antigüedad si se indica';
+    properties('qap_prune').dryRun.description =
+      'Si es true, audita una copia de la base y devuelve los candidatos sin modificar corridas, artefactos, ejecuciones, historial ni base. Un servidor con el proyecto vinculado puede registrar la llamada en .qa/logs';
+    Object.assign(properties('qap_prune'), {
+      maxEntries: { type: 'integer', minimum: 0,
+        description: 'Número máximo de corridas sin fijar que se conservan y, con includeExecutions, de ejecuciones. 0 o sin indicar: sin límite por cantidad' },
+      maxBytes: { type: 'integer', minimum: 0,
+        description: 'Cuota en bytes de .qa/runtime/runs. Solo elimina videos y trazas de corridas sin fijar, de la más antigua a la más reciente' },
+      includeScreenshots: { type: 'boolean', default: false,
+        description: 'Elimina también las capturas de pantalla (.png, .jpg) de las corridas sin fijar' },
+      includeHashes: { type: 'boolean', default: false, description: 'Elimina los archivos de .qa/cache/hashes con más de 24 horas' },
+      includeExecutions: { type: 'boolean', default: false,
+        description: 'Aplica maxEntries y olderThanDays a .qa/executions y marca execution_exists: false en el historial de .qa/cache/history de las ejecuciones y corridas eliminadas' },
+    });
+    expect({ tools: tools.filter(tool => !['qap_start', 'qap_auth_provision', 'qap_project_reset', 'qap_utcp', 'qap_mobile', 'qap_document_validate'].includes(tool.name)).map(tool => {
       if (tool.name === 'qap_project') {
         return oldTools.find(t => t.name === 'qap_clean')!;
       }

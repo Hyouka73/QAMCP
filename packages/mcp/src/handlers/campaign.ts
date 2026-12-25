@@ -152,7 +152,7 @@ export async function runCampaign(revision: DiscoveryRevisionRecord, reads: Revi
             const file = resolveContainedPath(root, '.qa/modules/' + module + '/tests/TC-' + caseId + '.yaml');
             if (!existsSync(file)) await storage.saveTestCase(module, tc, 'TC-' + caseId);
           });
-          return new PlanHandler(deps).execute({ targetPath: root, module, environment: 'local' }, context);
+          return new PlanHandler(deps, { limits: options.planLimits }).execute({ targetPath: root, module, environment: 'local' }, context);
         });
         if (ready.isError) { stop(parse(ready).code ?? 'plan_unavailable'); continue; }
         executable++;

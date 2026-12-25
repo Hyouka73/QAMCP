@@ -6,6 +6,9 @@ import {
   type RequestId,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
+import { ProcessingLimitError } from '@qap/engine';
+
+import { processingLimitFailure } from './processing-limits.js';
 
 export interface McpInvocationContext {
   readonly requestId: RequestId;
@@ -110,6 +113,9 @@ export class ToolDispatcher {
       return result.success ? result.data : failure('invalid_result');
     } catch (error: unknown) {
       context.onException?.(error);
+      if (error instanceof ProcessingLimitError) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify(processingLimitFailure(error)) }] };
+      }
       return failure(error instanceof McpToolError && Object.hasOwn(ERROR_MESSAGES, error.code)
         ? error.code : 'execution_failed');
     }

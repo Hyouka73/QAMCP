@@ -34,7 +34,7 @@ Para registrar el servidor en el cliente MCP, apuntar a la ruta absoluta del nue
 }
 ```
 
-Tras recargar el cliente, comprobar el catálogo en `tools/list` y la versión con `qap_server`. El servidor directo y la entrada CLI `mcp` expusieron **20 herramientas**. `qap_start` aparece en `prompts/list`. La raíz absoluta que recibe cada tool corresponde al proyecto QA que se va a probar. La preparación de la carpeta y el perfil en una máquina nueva es del operador del host, antes de la prueba conversacional. [Instalación y troubleshooting](../../AGENTS.md) · [Composición con host privado](uso/DEV-MVP-02_CLIENTE_MCP.md)
+Tras recargar el cliente, comprobar el catálogo en `tools/list` y la versión con `qap_server`. El servidor directo y la entrada CLI `mcp` expusieron **22 herramientas**. `qap_start` aparece en `prompts/list`. La raíz absoluta que recibe cada tool corresponde al proyecto QA que se va a probar. La preparación de la carpeta y el perfil en una máquina nueva es del operador del host, antes de la prueba conversacional. [Instalación y troubleshooting](../../AGENTS.md) · [Composición con host privado](uso/DEV-MVP-02_CLIENTE_MCP.md)
 
 El remoto lleva código, pruebas y decisiones documentadas. Para continuar una campaña real en otro equipo, se necesita el estado operativo y Knowledge privado del proyecto, sus archivos `.qa` y la configuración del host con las rutas del equipo nuevo. La portabilidad de una campaña protegida requiere verificación específica. Empezar las pruebas de esta ronda en un fixture local nuevo y reprovisionar los accesos de prueba para el entorno acordado. Las sesiones, claves, registros del host y archivos de proyectos externos quedan bajo control del operador.
 

@@ -197,7 +197,7 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
     const f = await fixture(); const spy = vi.spyOn(DiscoveryHandler.prototype, 'execute');
     const client = await connect(f.options); const tools = (await client.listTools()).tools;
     // G0-01: qap_server and qap_validate stay in the catalog but are disabled, so they are never offered to clients.
-    expect(tools).toHaveLength(19); expect(tools.map(t => t.name)).not.toEqual(expect.arrayContaining(['qap_server']));
+    expect(tools).toHaveLength(22); expect(tools.map(t => t.name)).not.toEqual(expect.arrayContaining(['qap_server']));
     expect(tools.map(t => t.name)).not.toEqual(expect.arrayContaining(['qap_validate'])); expect(tools.filter(t => t.name === 'qap_discover')).toHaveLength(1);
     expect(tools.findIndex(t => t.name === 'qap_discover')).toBe(9);
     expect(() => createAuthorizedMcpServer({ handlers: [new DiscoveryHandler({})] })).toThrow();

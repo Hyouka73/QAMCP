@@ -264,6 +264,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           'dist/assets/dialogs/qap-interactive-test-dialog.ps1',
           'dist/assets/scripts/qap-authorize-workspace.mjs',
           'dist/template/index.html',
+          'dist/document-evaluation-child.js',
         ];
         const assetDigests: Record<string, string> = {};
         for (const rel of requiredAssets) {
@@ -370,6 +371,14 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           const readyStatus = await callJson(client, 'qap_status', { targetPath: coldWorkspace });
           expect(readyStatus.isError).toBe(false);
           expect(existsSync(join(coldWorkspace, '.qa'))).toBe(true);
+
+          // The installed package launches its own document evaluation process.
+          writeFileSync(join(coldWorkspace, 'pedidos.csv'), 'id,total\n1,10\n');
+          const validated = await callJson(client, 'qap_document_validate', {
+            targetPath: coldWorkspace, action: 'validate', path: 'pedidos.csv', kind: 'csv',
+            assertions: [{ type: 'sheet.cell', cell: 'B2', equals: '10' }],
+          });
+          expect(validated.data).toMatchObject({ status: 'success', verdict: 'PASS' });
 
           const projects = await callJson(client, 'qap_project', {
             action: 'list',

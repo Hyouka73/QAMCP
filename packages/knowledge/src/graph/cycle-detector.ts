@@ -1,4 +1,8 @@
+import { ProcessingBudget, type ProcessingOptions } from '@qap/engine';
+
 import type { CapabilityDefinition } from '../types.js';
+
+const STAGE = 'grafo de dependencias';
 
 export const NodeColor = {
   WHITE: 0, // No visitado
@@ -33,7 +37,8 @@ export interface CycleValidationResult {
  * e identifica referencias rotas hacia capacidades inexistentes.
  */
 export function buildDependencyGraph(
-  capabilities: CapabilityDefinition[]
+  capabilities: CapabilityDefinition[],
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): DependencyGraphResult {
   const knownCapabilityIds = new Set<string>();
   const adjacencyList = new Map<string, string[]>();
@@ -47,12 +52,14 @@ export function buildDependencyGraph(
   }
 
   for (const cap of capabilities) {
+    budget.addItems(1, STAGE);
     const dependencies = new Set<string>();
 
     if (cap.prerequisiteGroups) {
       for (const group of cap.prerequisiteGroups) {
         if (group.requirements) {
           for (const req of group.requirements) {
+            budget.addItems(1, STAGE);
             if (!knownCapabilityIds.has(req.capabilityId)) {
               missingReferences.push({
                 fromCapabilityId: cap.id,
@@ -80,9 +87,11 @@ export function buildDependencyGraph(
 /**
  * Ejecuta el algoritmo de detección de ciclos por DFS de 3 colores.
  * Reporta la ruta visual exacta de cada ciclo detectado (ej. `A → B → C → A`).
+ * Es iterativo: la profundidad de una cadena no depende de la pila de llamadas.
  */
 export function detectCycles(
-  adjacencyList: Map<string, string[]>
+  adjacencyList: Map<string, string[]>,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): { cycles: string[][]; formattedCycles: string[] } {
   const colors = new Map<string, NodeColor>();
   for (const id of adjacencyList.keys()) {
@@ -92,41 +101,54 @@ export function detectCycles(
   const cycles: string[][] = [];
   const formattedCycles: string[] = [];
   const currentPath: string[] = [];
+  const positionInPath = new Map<string, number>();
   const visitedCycleSignatures = new Set<string>();
 
-  function dfs(node: string): void {
+  /** Vecinos que faltan por recorrer de cada nodo de la rama activa; en paralelo con `currentPath`. */
+  const pending: Array<Iterator<string>> = [];
+  const enter = (node: string): void => {
+    budget.addItems(1, STAGE);
     colors.set(node, NodeColor.GRAY);
+    positionInPath.set(node, currentPath.length);
     currentPath.push(node);
-
-    const neighbors = adjacencyList.get(node) || [];
-    for (const neighbor of neighbors) {
-      const neighborColor = colors.get(neighbor) ?? NodeColor.WHITE;
-
-      if (neighborColor === NodeColor.GRAY) {
-        // Ciclo detectado: neighbor ya está en la pila de recursión
-        const cycleStartIndex = currentPath.indexOf(neighbor);
-        if (cycleStartIndex !== -1) {
-          const cyclePath = currentPath.slice(cycleStartIndex).concat(neighbor);
-          const signature = cyclePath.join('->');
-
-          if (!visitedCycleSignatures.has(signature)) {
-            visitedCycleSignatures.add(signature);
-            cycles.push(cyclePath);
-            formattedCycles.push(cyclePath.join(' → '));
-          }
-        }
-      } else if (neighborColor === NodeColor.WHITE) {
-        dfs(neighbor);
-      }
-    }
-
-    currentPath.pop();
+    pending.push((adjacencyList.get(node) || [])[Symbol.iterator]());
+  };
+  const leave = (node: string): void => {
     colors.set(node, NodeColor.BLACK);
-  }
+    positionInPath.delete(node);
+    currentPath.pop();
+    pending.pop();
+  };
 
-  for (const node of adjacencyList.keys()) {
-    if (colors.get(node) === NodeColor.WHITE) {
-      dfs(node);
+  for (const root of adjacencyList.keys()) {
+    if (colors.get(root) !== NodeColor.WHITE) continue;
+    enter(root);
+
+    for (let neighbors = pending.at(-1); neighbors; neighbors = pending.at(-1)) {
+      const next = neighbors.next();
+      if (next.done) {
+        leave(currentPath[currentPath.length - 1]);
+        continue;
+      }
+
+      budget.addItems(1, STAGE);
+      const neighbor = next.value;
+      const cycleStartIndex = positionInPath.get(neighbor);
+      if (cycleStartIndex !== undefined) {
+        // Ciclo detectado: neighbor ya está en la rama activa. La suma de las longitudes de los ciclos puede ser cuadrática.
+        budget.addItems(currentPath.length - cycleStartIndex, STAGE);
+        const cyclePath = currentPath.slice(cycleStartIndex).concat(neighbor);
+        const signature = cyclePath.join('->');
+        budget.addCharacters(2 * signature.length, STAGE);
+
+        if (!visitedCycleSignatures.has(signature)) {
+          visitedCycleSignatures.add(signature);
+          cycles.push(cyclePath);
+          formattedCycles.push(cyclePath.join(' → '));
+        }
+      } else if ((colors.get(neighbor) ?? NodeColor.WHITE) === NodeColor.WHITE) {
+        enter(neighbor);
+      }
     }
   }
 
@@ -141,10 +163,11 @@ export function detectCycles(
  * @returns Resultado estructurado con booleano valid y listado de errores descriptivos.
  */
 export function validateDependencyGraph(
-  capabilities: CapabilityDefinition[]
+  capabilities: CapabilityDefinition[],
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): CycleValidationResult {
-  const { adjacencyList, missingReferences } = buildDependencyGraph(capabilities);
-  const { cycles, formattedCycles } = detectCycles(adjacencyList);
+  const { adjacencyList, missingReferences } = buildDependencyGraph(capabilities, { budget });
+  const { cycles, formattedCycles } = detectCycles(adjacencyList, { budget });
 
   const errors: string[] = [];
 

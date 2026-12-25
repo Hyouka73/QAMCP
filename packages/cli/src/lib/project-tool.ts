@@ -152,6 +152,8 @@ export const MAX_YAML_BYTES = 256 * 1024;
 const MAX_BYTES = { YAML: MAX_YAML_BYTES, JSON: 8 * 1024 * 1024 } as const;
 const MAX_YAML_KEYS = 2000;
 const MAX_DEPTH = 100;
+/** Usos de un ancla, contando los que se multiplican entre sí, que admite `qap_status` en los archivos que comprueba. */
+const MAX_ALIASES = 50;
 export const MAX_QA_ENTRIES = 20_000;
 
 export interface ProjectFile {
@@ -202,21 +204,27 @@ function* validTokens(content: string): Generator<YAML.CST.Token> {
   }
 }
 
+const EXHAUSTED: ProjectFile = { problem: 'anida o repite con alias demasiados elementos para analizarlo', tooLarge: true };
+/** Como `parserLimit` de `plan.handler.ts`: la librería no da un código fiable y presenta la pila agotada como un error de sintaxis más. */
+const isExhausted = (error: unknown): boolean =>
+  /^(Maximum call stack size|Excessive alias count)/.test(String((error as { message?: unknown } | undefined)?.message));
+
 /** Como `YAML.parseDocument`, sin dar formato a los errores y parando en el primero que encuentra el analizador. */
-function parseYaml(content: string): ProjectFile {
+function parseYaml(content: string, maxAliasCount: number): ProjectFile {
   const composer = new YAML.Composer({ logLevel: 'error', uniqueKeys: false });
   const [document, ...others] = composer.compose(validTokens(content), true, content.length);
+  if (isExhausted(document.errors[0])) return EXHAUSTED;
   const keys = checkKeys(document.contents);
   if (keys === 'crowded') return { problem: `contiene un objeto con más de ${MAX_YAML_KEYS} claves`, tooLarge: true };
   if (keys || others.length || document.errors.length) return { problem: 'no es YAML válido' };
-  return { value: document.toJS({ maxAliasCount: 50 }) as unknown };
+  return { value: document.toJS({ maxAliasCount }) as unknown };
 }
 
 /**
  * Lee un archivo del proyecto comprobando el tamaño antes de analizarlo; `undefined` si no existe. Los errores y avisos
  * de la librería YAML citan el contenido: no se muestran.
  */
-export function readProjectFile(path: string, format: 'YAML' | 'JSON'): ProjectFile | undefined {
+export function readProjectFile(path: string, format: 'YAML' | 'JSON', maxAliasCount = MAX_ALIASES): ProjectFile | undefined {
   const absolute = join(process.cwd(), path);
   let content: string;
   try {
@@ -230,10 +238,11 @@ export function readProjectFile(path: string, format: 'YAML' | 'JSON'): ProjectF
     return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '') ? undefined : { problem: 'no se puede leer' };
   }
   try {
-    const file: ProjectFile = format === 'JSON' ? { value: JSON.parse(content) as unknown } : budget.run(() => parseYaml(content));
+    const file: ProjectFile = format === 'JSON' ? { value: JSON.parse(content) as unknown } : budget.run(() => parseYaml(content, maxAliasCount));
     return file.problem ? file : tooDeep(file.value) ? { problem: `tiene una estructura demasiado profunda (más de ${MAX_DEPTH} niveles)`, tooLarge: true } : file;
   } catch (error) {
     if (error instanceof OutOfTimeError) return { problem: error.message, tooLarge: true };
+    if (isExhausted(error)) return EXHAUSTED;
     return { problem: `no es ${format} válido` };
   }
 }
@@ -256,14 +265,18 @@ export function assertEntryLimit(): void {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
-function toolError(payload: ToolPayload, root: string, tool: string): CliError {
+/** El texto con el que la herramienta explica un fallo, sin más caracteres de control que los saltos de línea. */
+export const toolMessage = (payload: ToolPayload): string | undefined =>
+  [payload.mensaje, payload.message, payload.razon].map(text).find(Boolean)?.replace(/[^\P{Cc}\n]/gu, '');
+
+export function toolError(payload: ToolPayload, root: string, tool: string): CliError {
   const code = text(payload.code) ?? 'sin código';
   // `execution_failed` e `internal_tool_error` no dicen nada, y un código que no está en la lista no está documentado.
   if (!Object.hasOwn(ERROR_CODES, code)) {
     return codedError('mcp_tool_failed', `${tool} terminó con un fallo no previsto (${printable(code)}).\n` +
       'El detalle está en los registros de QAP, en el directorio del host.');
   }
-  const detail = [payload.mensaje, payload.message, payload.razon].map(text).find(Boolean)?.replace(/[^\P{Cc}\n]/gu, '');
+  const detail = toolMessage(payload);
   const unlock = typeof payload.desbloquear_con === 'object' && payload.desbloquear_con !== null
     ? (payload.desbloquear_con as ToolPayload) : {};
   const command = text(unlock.comando)?.replace('<workspace-absoluto>', () => `"${root}"`);
@@ -277,11 +290,11 @@ function toolError(payload: ToolPayload, root: string, tool: string): CliError {
 }
 
 /**
- * Invoca una herramienta de `@qap/mcp` sobre el proyecto actual; todo resultado no exitoso lanza.
+ * Invoca una herramienta de `@qap/mcp` sobre el proyecto actual y devuelve también las respuestas fallidas.
  * El directorio actual se declara como raíz del cliente porque `targetPath` no selecciona workspace.
  * Declararla no la autoriza: eso lo sigue exigiendo el servidor.
  */
-export async function callProjectTool(name: string, args: ToolPayload = {}): Promise<ToolPayload> {
+export async function requestProjectTool(name: string, args: ToolPayload = {}): Promise<{ payload: ToolPayload; failed: boolean; root: string }> {
   const targetPath = realpathSync(process.cwd());
   const call = () => withLocalQapClient(client => callLocalQapTool(client, name, { targetPath, ...args }), { workspaceRoot: targetPath });
   const response = await yieldProjectGate(async () => {
@@ -290,7 +303,12 @@ export async function callProjectTool(name: string, args: ToolPayload = {}): Pro
     // antes de ejecutar la herramienta y el servidor vuelve a comprobar el permiso: uno realmente revocado falla igual.
     return isFailedResponse(first) && (first.payload as ToolPayload).code === 'capability_access_revoked' ? call() : first;
   });
-  const result = response.payload as ToolPayload;
-  if (isFailedResponse(response)) throw toolError(result, targetPath, name);
-  return result;
+  return { payload: response.payload as ToolPayload, failed: isFailedResponse(response), root: targetPath };
+}
+
+/** Como `requestProjectTool`, pero todo resultado no exitoso lanza. */
+export async function callProjectTool(name: string, args: ToolPayload = {}): Promise<ToolPayload> {
+  const { payload, failed, root } = await requestProjectTool(name, args);
+  if (failed) throw toolError(payload, root, name);
+  return payload;
 }

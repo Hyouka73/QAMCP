@@ -603,7 +603,12 @@ export class QapApplicationService {
 
   /** Legacy tombstones have unknown cleanup state and are never silently upgraded. */
   getRootDeletionState(canonicalRoot: string): RootDeletionState | null {
-    const rootHash = hashCanonicalRoot(assertSafeHostPath(canonicalRoot));
+    return this.#deletionStateOfVerifiedRoot(assertSafeHostPath(canonicalRoot));
+  }
+
+  /** Only for a root, or an ancestor of a root, that assertSafeHostPath accepted in the same synchronous call. */
+  #deletionStateOfVerifiedRoot(root: string): RootDeletionState | null {
+    const rootHash = hashCanonicalRoot(root);
     const row = this.#store.get<{ value: string }>('SELECT value FROM host_session_state WHERE key = ?', deletionStateKey(rootHash));
     const state = row ? parseRootDeletionGeneration(row.value, rootHash) : null;
     const tombstone = this.#store.get<{ project_id: string; canonical_root: string; deleted_at: string }>(
@@ -696,7 +701,7 @@ export class QapApplicationService {
     expected?: RootAuthorizationReference['protected_ancestors']): RootAuthorizationReference['protected_ancestors'] | null {
     const result: Array<{ canonical_root: string; generation: string; grant_id: string }> = [];
     for (let parent = dirname(root); parent !== parse(parent).root; parent = dirname(parent)) {
-      const state = this.getRootDeletionState(parent);
+      const state = this.#deletionStateOfVerifiedRoot(parent);
       if (state?.version === 0 || (state?.version === 1 && state.cleanup_status !== 'completed')) return null;
       if (this.#store.get("SELECT project_id FROM projects WHERE root_hash = ? AND status = 'deleting' LIMIT 1", hashCanonicalRoot(parent))) return null;
       const authority = state ?? this.#initialRootAuthority(parent);
@@ -717,7 +722,7 @@ export class QapApplicationService {
     return this.#operations.run(() => {
       this.#operations.assertBound();
       const root = assertSafeHostPath(canonicalRoot);
-      const state = this.getRootDeletionState(root);
+      const state = this.#deletionStateOfVerifiedRoot(root);
       if (typeof isRegistered !== 'function' || isRegistered(root) !== true) return null;
       const ancestors = this.#ancestorReferences(root, isRegistered);
       if (!ancestors) return null;
@@ -741,7 +746,7 @@ export class QapApplicationService {
       if (root !== reference.canonical_root || typeof isRegistered !== 'function' || !Array.isArray(reference.protected_ancestors) || isRegistered(root) !== true ||
           !this.#ancestorReferences(root, isRegistered, reference.protected_ancestors)) return false;
       if (this.#store.get("SELECT project_id FROM projects WHERE root_hash = ? AND status = 'deleting' LIMIT 1", hashCanonicalRoot(root))) return false;
-      const state = this.getRootDeletionState(root);
+      const state = this.#deletionStateOfVerifiedRoot(root);
       if (state?.version === 0 || (state?.version === 1 && state.cleanup_status !== 'completed')) return false;
       const authority = state ?? this.#initialRootAuthority(root);
       return !!authority && authority.generation === reference.generation && (authority.authorization_grants ?? []).some(g =>

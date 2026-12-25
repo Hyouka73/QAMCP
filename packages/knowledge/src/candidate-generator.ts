@@ -1,9 +1,12 @@
+import { ProcessingBudget, type ProcessingOptions } from '@qap/engine';
 import type {
   ModuleCandidatesFile,
   ModuleCandidate,
   ProjectRepoMap,
   ProposedModuleCandidate,
 } from '@qap/shared';
+
+const STAGE = 'candidatos a módulo';
 
 export interface CandidateGeneratorOptions {
   rawDocContent: string;
@@ -51,7 +54,8 @@ function calculateVocabularyOverlap(aTokens: string[], bTokens: string[]): numbe
 }
 
 export function generateModuleCandidates(
-  options: CandidateGeneratorOptions
+  options: CandidateGeneratorOptions,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): CandidateGenerationResult {
   const { rawDocContent, proposedCandidates = [], repoMap, criticalFlows = [] } = options;
 
@@ -78,10 +82,15 @@ export function generateModuleCandidates(
 
   const allRepoRoutes = repoMap?.rutas || [];
   const matchedRoutePaths = new Set<string>();
+  const routes = allRepoRoutes.map((route) => {
+    budget.addItems(1, STAGE);
+    return { path: route.path, tokens: tokenize(route.path) };
+  });
 
   let idCounter = 1;
 
   for (const proposed of proposedCandidates) {
+    budget.addItems(1, STAGE);
     const rawName = String(proposed.nombre || '').trim();
     if (!rawName) continue;
 
@@ -139,9 +148,9 @@ export function generateModuleCandidates(
       let bestRoute: string | null = null;
       let highestOverlap = 0;
 
-      for (const route of allRepoRoutes) {
-        const routeTokens = tokenize(route.path);
-        const overlap = calculateVocabularyOverlap(nameTokens, routeTokens);
+      for (const route of routes) {
+        budget.checkTime(STAGE);
+        const overlap = calculateVocabularyOverlap(nameTokens, route.tokens);
         if (overlap >= 0.6 && overlap > highestOverlap) {
           highestOverlap = overlap;
           bestRoute = route.path;

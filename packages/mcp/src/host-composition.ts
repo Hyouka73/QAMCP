@@ -10,6 +10,8 @@ import { KeychainCredentialProvider } from '@qap/auth';
 
 import { QapApplicationService } from './application/application-service.js';
 import { atomicWritePrivateFile, normalizePathKey } from './application/safe-storage.js';
+import { INVALID_CAPABILITIES, parseHostCapabilities } from './capability-config.js';
+import type { HostCapabilities } from './capability-runtime.js';
 import { HostReviewQueue } from './host-review.js';
 import { SqliteInterviewDraftStore } from './handlers/interview-draft-store.js';
 import type { SyntheticFixture, TestNavigationAuthorization } from './handlers/test.handler.js';
@@ -298,6 +300,22 @@ function resolveOrProvisionHostSessionKey(directory: string, env: NodeJS.Process
   }
 }
 
+/**
+ * Operator policy for qap_utcp, qap_mobile and qap_document_validate. An invalid file disables what it
+ * could not configure but never stops the server: no other tool depends on it.
+ */
+function loadCapabilities(directory: string): HostCapabilities {
+  const path = resolve(directory, 'capabilities.json');
+  if (!existsSync(path)) return {};
+  let capabilities: HostCapabilities;
+  try { capabilities = parseHostCapabilities(readFileSync(existingFile(path, 'capabilities'), 'utf8')); }
+  catch { capabilities = INVALID_CAPABILITIES; }
+  const names = { utcp: 'utcp', mobile: 'mobile', documentValidation: 'document_validation' } as const;
+  const invalid = (Object.keys(names) as Array<keyof typeof names>).filter(key => capabilities[key] === 'invalid').map(key => names[key]);
+  if (invalid.length > 0) console.error(`[QAP MCP Server] capabilities.json tiene secciones no válidas: ${invalid.join(', ')}. Esas capacidades quedan deshabilitadas.`);
+  return capabilities;
+}
+
 /** No manifest enables root-authorized local bootstrap. Malformed opt-in fails closed. */
 export async function loadHostComposition(
   env: NodeJS.ProcessEnv = process.env
@@ -440,6 +458,7 @@ export async function loadHostComposition(
         hostTestRegistryPath: testRegistry,
         testAuthorizer: isWindowsInteractive ? new WindowsInteractiveTestAuthorizer() : undefined,
         testAuthorizations: persistedTestAuthorizations,
+        capabilities: { config: loadCapabilities(directory) },
         ...(workspaceRoot && env.QAP_MCP_CONTINUITY !== undefined
           ? { continuityPolicy: env.QAP_MCP_CONTINUITY } : {}),
         ...(workspaceRoot && env.NODE_ENV === 'test' && !env.QAP_MCP_CONTINUITY && !env.QAP_MCP_SYNTHETIC_FIXTURE &&

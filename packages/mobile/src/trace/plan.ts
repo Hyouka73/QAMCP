@@ -33,6 +33,21 @@ export function serializePlan(plan: MobilePlan): string {
   return canonicalJson(plan);
 }
 
+/** Un plan real no pasa de seis niveles. */
+const MAX_PLAN_DEPTH = 32;
+
+/** Sin recursión: `JSON.parse` admite anidamientos que desbordarían la pila en `canonicalJson`. */
+function isTooDeep(value: unknown): boolean {
+  const pending = [{ value, depth: 1 }];
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const { value: current, depth } = item;
+    if (typeof current !== 'object' || current === null) continue;
+    if (depth > MAX_PLAN_DEPTH) return true;
+    for (const child of Object.values(current)) pending.push({ value: child as unknown, depth: depth + 1 });
+  }
+  return false;
+}
+
 /** Lee un plan serializado, valida cada paso y comprueba su hash. */
 export function parsePlan(json: string): MobileResult<MobilePlan> {
   let value: unknown;
@@ -41,6 +56,7 @@ export function parsePlan(json: string): MobileResult<MobilePlan> {
   } catch {
     return fail('plan_invalid', 'El plan no es JSON válido.');
   }
+  if (isTooDeep(value)) return fail('plan_invalid', `El plan supera ${MAX_PLAN_DEPTH} niveles de anidamiento.`);
   if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.steps) || typeof value.sha256 !== 'string') {
     return fail('plan_invalid', 'El plan no cumple el formato {schemaVersion: 1, steps, sha256}.');
   }

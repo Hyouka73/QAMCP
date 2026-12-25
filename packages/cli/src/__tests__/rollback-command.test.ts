@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import crypto from 'node:crypto';
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import { handleRollback } from '../commands/rollback.js';
 import { DataError } from '../errors.js';
+
+import { authorizeProject, makeProject } from './helpers/authorized-project.js';
 
 function calculateSha256(content: string): string {
   return crypto.createHash('sha256').update(content).digest('hex');
@@ -17,7 +18,8 @@ describe('qap rollback (S7-008 & S75-016)', () => {
   let originalCwd: string;
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'qap-rollback-test-'));
+    rootDir = makeProject('qap-rollback-test-');
+    authorizeProject(rootDir);
     originalCwd = process.cwd();
     process.chdir(rootDir);
   });

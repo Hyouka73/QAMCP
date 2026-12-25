@@ -184,26 +184,45 @@ function normalizeHttp(value: Record<string, unknown>, inputs: JsonObject): Http
   return { method, urlTemplate, params, bodyParam, headers: Object.fromEntries(headers), authSchemes };
 }
 
-/** Devuelve los marcadores de ruta tras garantizar que el origen de la URL es fijo. */
+/** Con `charCodeAt` y no con una expresión regular: `no-control-regex` es un error de lint en este repositorio. */
+function hasControlOrSpace(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * Devuelve los marcadores de ruta tras garantizar que el origen de la URL es fijo.
+ *
+ * Solo se admite lo que el analizador de URL lee igual que estas comprobaciones: él elimina TAB, LF y CR, trata `\` como `/`
+ * y se salta las barras de más, de modo que `https://<TAB>/api.test{x}/` tendría el marcador en el host y no en la ruta.
+ */
 function assertUrlTemplate(template: string, location: string): Set<string> {
   const fail = (message: string): UtcpError => new UtcpError('contract_url_template_invalid', message, location);
   const names = [...template.matchAll(PLACEHOLDER)].map((match) => match[1] ?? '');
   const placeholders = new Set(names);
   if (placeholders.size !== names.length) throw fail('Marcador repetido en la URL');
   if (/[{}]/.test(template.replace(PLACEHOLDER, ''))) throw fail('Llaves desbalanceadas en la URL');
+  if (hasControlOrSpace(template) || template.includes('\\')) throw fail('No se admiten espacios, caracteres de control ni barras invertidas en la URL');
   if (names.length > 0) {
-    const fixedPrefix = template.slice(0, template.indexOf('{'));
-    if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\\]+\//.test(fixedPrefix)) throw fail('Solo se admiten marcadores en la ruta, no en esquema, host ni puerto');
-    if (/[?#\\]/.test(fixedPrefix) || /[?#][^]*\{/.test(template)) throw fail('No se admiten marcadores en consulta ni fragmento');
+    if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#{}]+\//.test(template)) throw fail('Solo se admiten marcadores en la ruta, no en esquema, host ni puerto');
+    if (/[?#][^]*\{/.test(template)) throw fail('No se admiten marcadores en consulta ni fragmento');
   }
   let url: URL;
+  let other: URL;
   try {
     url = new URL(template.replace(PLACEHOLDER, 'x'));
+    other = new URL(template.replace(PLACEHOLDER, '0.y'));
   } catch {
     throw fail('URL inválida');
   }
+  if (url.protocol !== other.protocol || url.host !== other.host) throw fail('El origen no puede depender de un marcador');
+  if (/^https?:$/.test(url.protocol) && !/^[^:]+:\/\/[^/]/.test(template)) throw fail('La URL debe tener la forma esquema://host/ruta');
   if (url.hash) throw fail('No se admite fragmento en la URL');
-  let embedsSecret = url.username !== '' || url.password !== '';
+  // También sin nombre (`https://@host`), que el analizador descarta en silencio.
+  let embedsSecret = /^[^:]+:\/\/[^/?#]*@/.test(template);
   url.searchParams.forEach((_value, name) => {
     embedsSecret ||= isCredentialName(name);
   });

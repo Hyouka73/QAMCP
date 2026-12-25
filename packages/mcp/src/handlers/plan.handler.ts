@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
@@ -9,7 +9,7 @@ import {
   SemanticHasher,
   type TestNode,
 } from '@qap/knowledge';
-import type { TestCase } from '@qap/engine';
+import { ProcessingBudget, ProcessingLimitError, type ProcessingLimits, type ProcessingOptions, type TestCase } from '@qap/engine';
 import { normalizeTcCase, type ModuleContext } from '@qap/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -22,13 +22,13 @@ import {
 } from '../dispatcher.js';
 
 import { caseWorkflow } from './case-workflow.js';
-import { MAX_JSON_BYTES, MAX_YAML_BYTES, ParseBudget, blockedBy, parseYamlValue } from './status.handler.js';
+import { MAX_JSON_BYTES, MAX_YAML_BYTES, OutOfTimeError, ParseBudget, blockedBy, parseYamlValue } from './status.handler.js';
 import {
   binding,
   definition,
   isObject,
   projectRoot,
-  result,
+  result as stateResult,
   validateBase,
   type StateDependencies,
 } from './state-services.js';
@@ -70,7 +70,9 @@ export interface PlanVigenciaCheck {
     | 'environment_mismatch'
     | 'incompatible_version'
     | 'corrupt_plan'
-    | 'corrupt_test_case';
+    | 'corrupt_test_case'
+    | 'project_file_too_large'
+    | 'test_case_limit_exceeded';
   reason?: string;
   stored_checksum?: string;
   current_checksum?: string;
@@ -87,11 +89,47 @@ export interface InspectPlanOptions {
   currentCases?: TestCase[];
   currentChecksum?: string;
   currentDagOrder?: string[];
+  budget?: ProcessingBudget;
 }
 
 export interface VerifyPlanIntegrityOptions {
   environment?: string;
+  /** Replace those of PLAN_LIMITS, as in `qap_plan`. */
+  limits?: ProcessingLimits;
+  /** Covers the whole check. By default, a new one with `limits`. */
+  budget?: ProcessingBudget;
 }
+
+/** What a message lists of the project: an identifier can take up its whole file and be repeated once per dependency. */
+const MAX_LISTED = 20;
+const MAX_LISTED_ID = 120;
+/** The longest identifier `qap_test` admits in `case_ids`: an answer that is not an error does not cut a usable one. */
+const MAX_USABLE_ID = 128;
+const MAX_LISTED_OPTIONS = 100;
+/** Far above any message of this file. */
+const MAX_TEXT = 10_000;
+/**
+ * Every value of the project in an answer goes through here. It may be of any type and size: with YAML aliases, a list of a
+ * few KB takes megabytes as text. Control characters take six times their size in JSON.
+ */
+const shown = (value: unknown, max = MAX_LISTED_ID): string => {
+  if (typeof value === 'object' && value !== null) return Array.isArray(value) ? 'una lista' : 'un objeto';
+  const text = String(value);
+  return `${text.slice(0, max).replace(/[\p{Cc}\p{Cs}]/gu, '\uFFFD')}${text.length > max ? '…' : ''}`;
+};
+const listed = (values: readonly unknown[], items = MAX_LISTED, length = MAX_LISTED_ID): string[] => values.slice(0, items).map(value => shown(value, length));
+/** The cases of a module, whole: they are never more than MAX_CASES. */
+const listedCases = (ids: readonly unknown[]): string[] => listed(ids, MAX_CASES, MAX_USABLE_ID);
+
+/** Second barrier, for what a field did not cut: names of the host, or a field added later. */
+function bounded(value: unknown): unknown {
+  if (typeof value === 'string') return value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT)}…` : value;
+  if (Array.isArray(value)) return value.slice(0, MAX_CASES).map(bounded);
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, bounded(item)])) : value;
+}
+/** The answers of `qap_plan`, except those of `case_workflow`. */
+const result = (value: Record<string, unknown>, isError = false): CallToolResult => stateResult(bounded(value), isError);
+const andMore = (total: number): string => total > MAX_LISTED ? ` y ${total - MAX_LISTED} más` : '';
 
 export function validatePlanDagIntegrity(
   storedCases: string[],
@@ -134,14 +172,14 @@ export function validatePlanDagIntegrity(
       return {
         valid: false,
         code: 'cases_mismatch',
-        reason: `El caso '${caseId}' está duplicado en matrix.cases.`,
+        reason: `El caso '${shown(caseId)}' está duplicado en matrix.cases.`,
       };
     }
     if (!expectedCasesMap.has(caseId)) {
       return {
         valid: false,
         code: 'cases_mismatch',
-        reason: `El caso '${caseId}' en matrix.cases no existe entre los casos ejecutables del módulo.`,
+        reason: `El caso '${shown(caseId)}' en matrix.cases no existe entre los casos ejecutables del módulo.`,
       };
     }
     positionMap.set(caseId, idx);
@@ -161,7 +199,7 @@ export function validatePlanDagIntegrity(
         return {
           valid: false,
           code: 'dag_order_mismatch',
-          reason: `El caso '${tc.id}' depende de '${depTrimmed}', el cual no está presente en matrix.cases.`,
+          reason: `El caso '${shown(tc.id)}' depende de '${shown(depTrimmed)}', el cual no está presente en matrix.cases.`,
         };
       }
 
@@ -169,7 +207,7 @@ export function validatePlanDagIntegrity(
         return {
           valid: false,
           code: 'dag_order_mismatch',
-          reason: `Violación de dependencias DAG: la dependencia '${depTrimmed}' (índice ${depPos}) debe ejecutarse antes de '${tc.id}' (índice ${casePos}).`,
+          reason: `Violación de dependencias DAG: la dependencia '${shown(depTrimmed)}' (índice ${depPos}) debe ejecutarse antes de '${shown(tc.id)}' (índice ${casePos}).`,
         };
       }
     }
@@ -178,49 +216,56 @@ export function validatePlanDagIntegrity(
   return { valid: true };
 }
 
-function normalizeForHashing(value: unknown): unknown {
+const FINGERPRINT_STAGE = 'huella de los casos';
+
+/** YAML aliases can make a small file expand many times over: what is copied counts, not what was read. */
+function normalizeForHashing(value: unknown, budget: ProcessingBudget, depth = 1): unknown {
+  if (typeof value === 'string') budget.addCharacters(value.length, FINGERPRINT_STAGE);
+  if (value === null || typeof value !== 'object') return value;
+  budget.checkDepth(depth, FINGERPRINT_STAGE);
+  budget.addItems(1, FINGERPRINT_STAGE);
   if (Array.isArray(value)) {
-    return value.map(normalizeForHashing);
+    budget.addCharacters(value.length, FINGERPRINT_STAGE);
+    return value.map(item => normalizeForHashing(item, budget, depth + 1));
   }
-  if (value !== null && typeof value === 'object') {
-    const obj = value as Record<string, unknown>;
-    const sortedKeys = Object.keys(obj).sort();
-    const normalized: Record<string, unknown> = {};
-    for (const key of sortedKeys) {
-      normalized[key] = normalizeForHashing(obj[key]);
-    }
-    return normalized;
+  const obj = value as Record<string, unknown>;
+  const normalized: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    budget.addCharacters(key.length, FINGERPRINT_STAGE);
+    normalized[key] = normalizeForHashing(obj[key], budget, depth + 1);
   }
-  return value;
+  return normalized;
 }
 
-export function computeCasesFingerprint(cases: TestCase[]): {
+export function computeCasesFingerprint(cases: TestCase[], { budget = planBudget() }: ProcessingOptions = {}): {
   cases_fingerprint: string;
   cases_fingerprint_version: string;
 } {
-  const sortedCases = [...cases].sort((a, b) => a.id.localeCompare(b.id));
-  const canonicalCases = sortedCases.map(tc => {
+  const sortedCases = [...cases].sort((a, b) => {
+    budget.checkTime(FINGERPRINT_STAGE);
+    return a.id.localeCompare(b.id);
+  });
+  // Hashed case by case: the text is the same as that of the whole document, which could reach the size limit of a string.
+  const hash = createHash('sha256').update('{"_version":"1","cases":[', 'utf8');
+  for (const [index, tc] of sortedCases.entries()) {
+    budget.checkTime(FINGERPRINT_STAGE);
     const raw = tc as unknown as Record<string, unknown>;
     const rawTags = Array.isArray(raw.tags) ? (raw.tags as unknown[]) : [];
+    // Only to count them: they are hashed as they are.
+    normalizeForHashing([tc.name, rawTags, tc.depends_on], budget);
     const sortedTags = rawTags.map(String).sort();
-    return {
+    const canonicalCase = {
       id: tc.id,
       name: tc.name ?? '',
       depends_on: Array.isArray(tc.depends_on) ? [...tc.depends_on].sort() : [],
       tags: sortedTags,
       manually_edited: Boolean(raw.manually_edited),
-      steps: normalizeForHashing(tc.steps ?? []),
+      steps: normalizeForHashing(tc.steps ?? [], budget),
     };
-  });
-
-  const canonicalPayload = JSON.stringify({
-    _version: '1',
-    cases: canonicalCases,
-  });
-
-  const hash = createHash('sha256').update(canonicalPayload, 'utf8').digest('hex');
+    hash.update(`${index ? ',' : ''}${JSON.stringify(canonicalCase)}`, 'utf8');
+  }
   return {
-    cases_fingerprint: hash,
+    cases_fingerprint: hash.update(']}', 'utf8').digest('hex'),
     cases_fingerprint_version: '1',
   };
 }
@@ -242,7 +287,6 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
   // 1. Verificación de versión de esquema del plan
   const schemaVersion = rawObj._version;
   if (schemaVersion === undefined || schemaVersion !== '1') {
-    const versionDisplay = typeof schemaVersion === 'string' ? schemaVersion : JSON.stringify(schemaVersion);
     return {
       validity: 'unverifiable',
       is_fresh: false,
@@ -250,7 +294,7 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       reason:
         schemaVersion === undefined
           ? "El plan carece del campo obligatorio de versión de esquema ('_version')."
-          : `La versión de esquema del plan ('${versionDisplay}') no es compatible. Versiones soportadas: '1'.`,
+          : `La versión de esquema del plan ('${shown(schemaVersion)}') no es compatible. Versiones soportadas: '1'.`,
       desbloquear_con: 'qap_plan',
     };
   }
@@ -273,7 +317,7 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       is_fresh: false,
       code: 'historical_plan',
       reason: "El plan existente fue generado con una versión anterior sin huella determinista de casos ('cases_fingerprint'). Debe regenerarse con 'qap_plan'.",
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
+      stored_checksum: shown(raw.checksum),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -281,7 +325,6 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
   // 3. Compatibilidad de versión de huella de casos
   const fpVersion = rawObj.cases_fingerprint_version;
   if (fpVersion === undefined || fpVersion !== '1') {
-    const fpVersionDisplay = typeof fpVersion === 'string' ? fpVersion : JSON.stringify(fpVersion);
     return {
       validity: 'unverifiable',
       is_fresh: false,
@@ -289,8 +332,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       reason:
         fpVersion === undefined
           ? "El plan carece del campo obligatorio de versión de huella de casos ('cases_fingerprint_version')."
-          : `La versión de huella de casos ('${fpVersionDisplay}') no es reconocida o compatible. Versiones soportadas: '1'.`,
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
+          : `La versión de huella de casos ('${shown(fpVersion)}') no es reconocida o compatible. Versiones soportadas: '1'.`,
+      stored_checksum: shown(raw.checksum),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -310,9 +353,9 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       validity: 'obsolete',
       is_fresh: false,
       code: 'module_mismatch',
-      reason: `El plan especifica el módulo '${raw.module}', pero se solicitó '${options.expectedModule}'.`,
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-      stored_cases_fingerprint: raw.cases_fingerprint,
+      reason: `El plan especifica el módulo '${shown(raw.module)}', pero se solicitó '${shown(options.expectedModule, MAX_USABLE_ID)}'.`,
+      stored_checksum: shown(raw.checksum),
+      stored_cases_fingerprint: shown(raw.cases_fingerprint),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -324,8 +367,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       is_fresh: false,
       code: 'corrupt_plan',
       reason: "El plan carece de una sección 'matrix.cases' válida.",
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-      stored_cases_fingerprint: raw.cases_fingerprint,
+      stored_checksum: shown(raw.checksum),
+      stored_cases_fingerprint: shown(raw.cases_fingerprint),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -337,8 +380,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       is_fresh: false,
       code: 'corrupt_plan',
       reason: "El plan carece de un entorno válido en 'matrix.environment'.",
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-      stored_cases_fingerprint: raw.cases_fingerprint,
+      stored_checksum: shown(raw.checksum),
+      stored_cases_fingerprint: shown(raw.cases_fingerprint),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -347,9 +390,9 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       validity: 'obsolete',
       is_fresh: false,
       code: 'environment_mismatch',
-      reason: `El plan fue generado para el entorno '${raw.matrix.environment}', pero se solicitó '${options.expectedEnvironment}'.`,
-      stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-      stored_cases_fingerprint: raw.cases_fingerprint,
+      reason: `El plan fue generado para el entorno '${shown(raw.matrix.environment)}', pero se solicitó '${options.expectedEnvironment}'.`,
+      stored_checksum: shown(raw.checksum),
+      stored_cases_fingerprint: shown(raw.cases_fingerprint),
       desbloquear_con: 'qap_plan',
     };
   }
@@ -365,24 +408,24 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
       is_fresh: false,
       code: 'config_mismatch',
       reason: 'La configuración del módulo (rutas o selectores) ha cambiado respecto al plan generado.',
-      stored_checksum: raw.checksum,
+      stored_checksum: shown(raw.checksum),
       current_checksum: options.currentChecksum,
-      stored_cases_fingerprint: raw.cases_fingerprint,
+      stored_cases_fingerprint: shown(raw.cases_fingerprint),
       desbloquear_con: 'qap_plan',
     };
   }
 
   // 8. Deriva de casos (huella determinista) y validación DAG en matrix.cases
   if (options?.currentCases !== undefined) {
-    const { cases_fingerprint: currentFp } = computeCasesFingerprint(options.currentCases);
+    const { cases_fingerprint: currentFp } = computeCasesFingerprint(options.currentCases, { budget: options.budget });
     if (raw.cases_fingerprint !== currentFp) {
       return {
         validity: 'obsolete',
         is_fresh: false,
         code: 'cases_mismatch',
         reason: 'Los casos de prueba (pasos, dependencias o metadatos) han cambiado respecto al plan generado.',
-        stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-        stored_cases_fingerprint: raw.cases_fingerprint,
+        stored_checksum: shown(raw.checksum),
+        stored_cases_fingerprint: shown(raw.cases_fingerprint),
         current_cases_fingerprint: currentFp,
         desbloquear_con: 'qap_plan',
       };
@@ -396,8 +439,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
         is_fresh: false,
         code: dagResult.code ?? 'dag_order_mismatch',
         reason: dagResult.reason ?? 'El orden de casos en el plan no respeta el grafo de dependencias.',
-        stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-        stored_cases_fingerprint: raw.cases_fingerprint,
+        stored_checksum: shown(raw.checksum),
+        stored_cases_fingerprint: shown(raw.cases_fingerprint),
         desbloquear_con: 'qap_plan',
       };
     }
@@ -413,8 +456,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
         is_fresh: false,
         code: 'dag_order_mismatch',
         reason: 'El orden de ejecución de los casos ha variado respecto al grafo topológico actual.',
-        stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-        stored_cases_fingerprint: raw.cases_fingerprint,
+        stored_checksum: shown(raw.checksum),
+        stored_cases_fingerprint: shown(raw.cases_fingerprint),
         desbloquear_con: 'qap_plan',
       };
     }
@@ -423,8 +466,8 @@ export function inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions)
   return {
     validity: 'valid',
     is_fresh: true,
-    stored_checksum: typeof raw.checksum === 'string' ? raw.checksum : undefined,
-    stored_cases_fingerprint: raw.cases_fingerprint,
+    stored_checksum: shown(raw.checksum),
+    stored_cases_fingerprint: shown(raw.cases_fingerprint),
     plan: raw as PlanMatrixPersisted,
     verified_cases: options?.currentCases,
   };
@@ -434,6 +477,25 @@ export async function verifyPlanIntegrity(
   storage: FileSystemStorage,
   moduleName: string,
   options?: VerifyPlanIntegrityOptions
+): Promise<PlanVigenciaCheck> {
+  try {
+    // Read like `qap_plan` does: with the reader of the caller, a file it rejects could take minutes here.
+    // Listing the cases reads none, so it stays with the storage of the caller.
+    return await checkPlanIntegrity(new PlanStorage(storage.getProjectRoot()), () => storage.listTestCases(moduleName), moduleName,
+      options?.budget ?? planBudget(options?.limits), options?.environment);
+  } catch (error) {
+    if (error instanceof PlanLimitError) return { validity: 'unverifiable', is_fresh: false, code: error.code, reason: error.message };
+    if (!(error instanceof ProcessingLimitError)) throw error;
+    return { validity: 'unverifiable', is_fresh: false, code: 'test_case_limit_exceeded', reason: limitMessage(error, 'Comprobar') };
+  }
+}
+
+async function checkPlanIntegrity(
+  storage: PlanStorage,
+  listTestCases: () => Promise<string[]>,
+  moduleName: string,
+  budget: ProcessingBudget,
+  environment?: string
 ): Promise<PlanVigenciaCheck> {
   const planPath = `.qa/modules/${moduleName}/tests/plan.json`;
 
@@ -451,7 +513,8 @@ export async function verifyPlanIntegrity(
   let plan: unknown;
   try {
     plan = await storage.readJson<unknown>(planPath);
-  } catch {
+  } catch (error) {
+    rethrowLimit(error);
     return {
       validity: 'unverifiable',
       is_fresh: false,
@@ -461,41 +524,46 @@ export async function verifyPlanIntegrity(
     };
   }
 
-  const raw = plan as Partial<PlanMatrixPersisted>;
-  if (!raw.cases_fingerprint || typeof raw.cases_fingerprint !== 'string') {
+  const raw = plan as Partial<PlanMatrixPersisted> | null;
+  if (!raw?.cases_fingerprint || typeof raw.cases_fingerprint !== 'string') {
     return inspectPlanVigencia(plan, {
       expectedModule: moduleName,
-      expectedEnvironment: options?.environment,
+      expectedEnvironment: environment,
     });
   }
 
-  const moduleContext = await storage.getModuleContext(moduleName).catch(() => null);
-  const moduleSelectors = await storage.getModuleSelectors(moduleName).catch(() => null);
+  const moduleContext = await storage.getModuleContext(moduleName).catch(unlessLimit);
+  const moduleSelectors = await storage.getModuleSelectors(moduleName).catch(unlessLimit);
   const routes = moduleContext?.routes ?? [];
   const selectors = moduleSelectors?.selectors ?? {};
   const hasher = new SemanticHasher();
-  const currentChecksum = hasher.computeHash({ routes, selectors });
+  const currentChecksum = hasher.computeHash({ routes, selectors }, { budget });
 
   let caseIds: string[];
   try {
-    caseIds = await storage.listTestCases(moduleName);
+    caseIds = await listTestCases();
   } catch (err) {
+    rethrowLimit(err);
     return {
       validity: 'unverifiable',
       is_fresh: false,
       code: 'corrupt_test_case',
-      reason: `Error al listar los casos de prueba del módulo '${moduleName}': ${err instanceof Error ? err.message : String(err)}`,
+      reason: `Error al listar los casos de prueba del módulo '${moduleName}': ${shown(err instanceof Error ? err.message : err, 1_000)}`,
       desbloquear_con: 'qap_plan',
     };
   }
+  assertCaseCount(moduleName, caseIds.length);
   const currentCases: TestCase[] = [];
   for (const id of caseIds) {
+    budget.addItems(1, READ_STAGE);
     try {
       const tc = await storage.getTestCase(moduleName, id);
       if (tc && Array.isArray(tc.steps) && tc.steps.length > 0) {
+        if (!hasUsableFields(tc)) throw new TypeError('Unusable fields');
         currentCases.push(tc);
       }
-    } catch {
+    } catch (error) {
+      rethrowLimit(error);
       return {
         validity: 'unverifiable',
         is_fresh: false,
@@ -508,15 +576,16 @@ export async function verifyPlanIntegrity(
 
   return inspectPlanVigencia(plan, {
     expectedModule: moduleName,
-    expectedEnvironment: options?.environment,
+    expectedEnvironment: environment,
     currentCases,
     currentChecksum,
+    budget,
   });
 }
 
 /**
- * Limits of the plan. The resolver in @qap/knowledge calls itself once per link of a dependency chain, which overflows the
- * stack from about 8 000, and lists every cycle, whose number is quadratic: both are checked before calling it.
+ * Limits of the plan. They are checked before the ones of the processing budget because their messages say what to split.
+ * The resolver of @qap/knowledge lists every cycle, whose number is quadratic: only one is reported when there are many.
  */
 const MAX_CASES = 5_000;
 const MAX_CHAIN = 3_000;
@@ -524,14 +593,61 @@ const MAX_LISTED_CYCLE_EDGES = 1_000;
 /** All the cases of a module are in memory at once. */
 const MAX_MODULE_BYTES = 32 * 1024 * 1024;
 
+/**
+ * Total time and volume of a call, from checking the links of .qa/ to the moment before saving the plan. The volume is the
+ * maximum the primitive admits: a module within MAX_MODULE_BYTES must not be rejected for it unless its aliases expand or it
+ * declares hundreds of thousands of dependencies.
+ */
+const PLAN_LIMITS: ProcessingLimits = { timeout_ms: 30_000, items: 1_000_000 };
+const READ_STAGE = 'lectura de los casos';
+const DEPENDENCY_STAGE = 'dependencias de los casos';
+/** A limit that is present but undefined is the one of the plan, not the general one. */
+export function planBudget(limits: ProcessingLimits = {}, clock?: () => number): ProcessingBudget {
+  const { timeout_ms = PLAN_LIMITS.timeout_ms, items = PLAN_LIMITS.items } = limits;
+  return new ProcessingBudget({ ...limits, timeout_ms, items }, clock);
+}
+
+const limitMessage = (error: ProcessingLimitError, action: string): string => error.code === 'TIME_EXCEEDED'
+  ? `${action} el plan del módulo tarda más de ${(error.max ?? 0) / 1000} s. Reparte sus casos en varios módulos.`
+  : `${action} el plan del módulo no es posible. ${error.message} Reparte sus casos en varios módulos.`;
+
+export interface PlanHandlerOptions {
+  /** Replace those of PLAN_LIMITS. An invalid value, or one above the maximum of the primitive, is rejected. */
+  readonly limits?: ProcessingLimits;
+  /** Milliseconds, for the tests. */
+  readonly clock?: () => number;
+}
+
 class PlanLimitError extends Error {
   constructor(readonly code: 'project_file_too_large' | 'test_case_limit_exceeded', message: string) { super(message); }
+}
+
+/** A limit is never an absent or broken file: every `catch` around a read starts here. */
+function rethrowLimit(error: unknown): void {
+  if (error instanceof PlanLimitError || error instanceof ProcessingLimitError) throw error;
+}
+/** For the files the plan can do without: absent or malformed counts as empty, but one over the limits stops it. */
+const unlessLimit = (error: unknown): null => { rethrowLimit(error); return null; };
+
+/** The limits of the parser are of three kinds: the clock, the aliases the library expands and the depth its stack admits. */
+function parserLimit(error: unknown): string | undefined {
+  if (error instanceof OutOfTimeError) return error.message;
+  // The library reports the overflow of the stack as one more error of syntax, and has no code for either.
+  return error instanceof Error && /^(Maximum call stack size|Excessive alias count)/.test(error.message)
+    ? 'anida o repite con alias demasiados elementos para analizarlo' : undefined;
+}
+
+function assertCaseCount(moduleName: string, count: number): void {
+  if (count <= MAX_CASES) return;
+  throw new PlanLimitError('test_case_limit_exceeded', `El módulo '${moduleName}' tiene ${count} casos de prueba y se admiten ${MAX_CASES}. Repártelos en varios módulos.`);
 }
 
 /** Reads the YAML files of the module within a time budget, once each and without printing their content. */
 class PlanStorage extends FileSystemStorage {
   private readonly budget = new ParseBudget();
   private caseBytes = 0;
+  /** Whether the module has cases directly in tests/. Without them there is nothing to look for there, twice per case. */
+  private classicCases?: boolean;
 
   constructor(private readonly root: string) { super({ rootDir: root }); }
 
@@ -545,7 +661,12 @@ class PlanStorage extends FileSystemStorage {
 
   private async parse(path: string): Promise<unknown> {
     this.checkSize(path, MAX_YAML_BYTES);
-    return parseYamlValue(this.budget, await this.read(path));
+    const content = await this.read(path);
+    try { return parseYamlValue(this.budget, content); } catch (error) {
+      const limit = parserLimit(error);
+      if (limit === undefined) throw error;
+      throw new PlanLimitError('project_file_too_large', `${path} ${limit}.`);
+    }
   }
 
   override async readJson<T>(path: string): Promise<T> {
@@ -562,7 +683,8 @@ class PlanStorage extends FileSystemStorage {
   override async getTestCase(moduleName: string, caseId: string): Promise<TestCase> {
     const tests = `.qa/modules/${moduleName}/tests`;
     let path = `${tests}/cases/${caseId}.yaml`;
-    for (const candidate of [`${tests}/${caseId}.yaml`, ...(caseId.startsWith('TC-') ? [] : [`${tests}/TC-${caseId}.yaml`])]) {
+    this.classicCases ??= hasYamlFiles(join(this.root, tests));
+    for (const candidate of !this.classicCases ? [] : [`${tests}/${caseId}.yaml`, ...(caseId.startsWith('TC-') ? [] : [`${tests}/TC-${caseId}.yaml`])]) {
       if (await this.exists(candidate)) { path = candidate; break; }
     }
     this.caseBytes += this.checkSize(path, MAX_YAML_BYTES);
@@ -572,6 +694,15 @@ class PlanStorage extends FileSystemStorage {
     const testCase: unknown = normalizeTcCase(await this.parse(path) as Record<string, unknown>);
     return testCase as TestCase;
   }
+}
+
+const isSaved = (path: string, plan: PlanMatrixPersisted): boolean => {
+  try { return readFileSync(path, 'utf8') === JSON.stringify(plan, null, 2); } catch { return false; }
+};
+
+/** If the folder cannot be listed, the caller has to look for each file. */
+function hasYamlFiles(directory: string): boolean {
+  try { return readdirSync(directory).some(name => /\.ya?ml$/i.test(name)); } catch { return true; }
 }
 
 /** The fingerprint and the graph sort, convert to text and compare these fields. */
@@ -630,7 +761,9 @@ function inspectGraph(nodes: readonly TestNode[]): { edges: number; chain: numbe
 export class PlanHandler implements IMcpToolHandler {
   readonly definition = definition('qap_plan');
 
-  constructor(private readonly dependencies: StateDependencies) {}
+  constructor(private readonly dependencies: StateDependencies, private readonly options: PlanHandlerOptions = {}) {
+    planBudget(options.limits); // A wrong configuration fails here, not in the first call.
+  }
 
   validateArguments(args: unknown): boolean {
     if (!isObject(args)) return false;
@@ -677,6 +810,10 @@ export class PlanHandler implements IMcpToolHandler {
   async execute(raw: unknown, context: McpInvocationContext): Promise<CallToolResult> {
     try { return await this.plan(raw, context); } catch (error) {
       if (error instanceof PlanLimitError) return result({ status: 'error', code: error.code, message: error.message }, true);
+      if (error instanceof ProcessingLimitError) {
+        return result({ status: 'error', code: 'test_case_limit_exceeded', persisted: false,
+          message: `${limitMessage(error, 'Calcular')} No se ha guardado ningún plan nuevo.` }, true);
+      }
       return blockedBy(error, resolve(isObject(raw) && typeof raw.targetPath === 'string' ? raw.targetPath : process.cwd()), 'qap_plan');
     }
   }
@@ -690,6 +827,7 @@ export class PlanHandler implements IMcpToolHandler {
     }
 
     const args = raw as unknown as PlanArguments;
+    const budget = planBudget(this.options.limits, this.options.clock);
 
     // 1. Path resolution, strict write authorization, symlink/junction & hardlink rejection
     let rootDir: string;
@@ -698,6 +836,15 @@ export class PlanHandler implements IMcpToolHandler {
     } catch (err) {
       if (err instanceof McpToolError) throw err;
       throw new McpToolError('invalid_arguments');
+    }
+
+    // The case workflow does not use this budget, so a slow check of the links must not stop it.
+    if (args.case_workflow === undefined) {
+      try { budget.checkTime('enlaces de .qa/'); } catch (error) {
+        if (!(error instanceof ProcessingLimitError)) throw error;
+        return result({ status: 'error', code: 'test_case_limit_exceeded', persisted: false,
+          message: `Comprobar los enlaces de .qa/ ha agotado los ${(error.max ?? 0) / 1000} s de la llamada. Depende de cuántos archivos hay en .qa/, no de los casos del módulo. No se ha guardado ningún plan nuevo.` }, true);
+      }
     }
 
     const moduleName = args.module.trim();
@@ -739,7 +886,8 @@ export class PlanHandler implements IMcpToolHandler {
             message: scopeRes.reason,
             question: scopeRes.question,
             field: scopeRes.field,
-            ...(scopeRes.options ? { options: scopeRes.options } : {}),
+            ...(scopeRes.options ? { options: listed(scopeRes.options, MAX_LISTED_OPTIONS, MAX_USABLE_ID) } : {}),
+            ...(scopeRes.options && scopeRes.options.length > MAX_LISTED_OPTIONS ? { options_total: scopeRes.options.length } : {}),
           },
           true,
         );
@@ -820,7 +968,7 @@ export class PlanHandler implements IMcpToolHandler {
         this.dependencies,
         { discoveryRevisionId: validatedDiscoveryRevisionId, effectiveScope, reviewInvocation: context },
       );
-      return result(value, value.status === 'blocked');
+      return stateResult(value, value.status === 'blocked');
     }
     const storage = new PlanStorage(rootDir);
 
@@ -874,27 +1022,30 @@ export class PlanHandler implements IMcpToolHandler {
 
     const overLimit = (message: string) => result(
       { status: 'error', code: 'test_case_limit_exceeded', module: moduleName, environment, message }, true);
-    if (caseIds.length > MAX_CASES) {
-      return overLimit(`El módulo '${moduleName}' tiene ${caseIds.length} casos de prueba y se admiten ${MAX_CASES}. Repártelos en varios módulos.`);
-    }
+    assertCaseCount(moduleName, caseIds.length);
 
-    const cases: TestCase[] = [];
+    /** Only the ones with real executable steps. */
+    const executableCases: TestCase[] = [];
     const preservedCases: string[] = [];
 
     for (const caseId of caseIds) {
+      budget.addItems(1, READ_STAGE);
       try {
         const tc = await storage.getTestCase(moduleName, caseId);
         if (!tc) continue;
         if (UpdateGuard.isProtectedObject(tc as unknown as Record<string, unknown>)) {
-          preservedCases.push(tc.id || caseId);
+          // Without steps, its `id` may be of any type: then the case goes by the name of its file.
+          const id: unknown = tc.id;
+          preservedCases.push(typeof id === 'string' && id ? id : caseId);
         }
-        if (Array.isArray(tc.steps) && tc.steps.length > 0 && !hasUsableFields(tc)) {
+        if (!Array.isArray(tc.steps) || tc.steps.length === 0) continue;
+        if (!hasUsableFields(tc)) {
           return result({ status: 'error', code: 'corrupt_test_case', module: moduleName, case_id: caseId,
             message: `El caso de prueba '${caseId}' tiene un 'id', 'tags' o 'depends_on' de un tipo no válido.` }, true);
         }
-        cases.push(tc);
+        executableCases.push(tc);
       } catch (error) {
-        if (error instanceof PlanLimitError) throw error;
+        rethrowLimit(error);
         return result(
           {
             status: 'error',
@@ -908,8 +1059,6 @@ export class PlanHandler implements IMcpToolHandler {
       }
     }
 
-    // Filter to cases that have real executable steps
-    const executableCases = cases.filter(c => Array.isArray(c.steps) && c.steps.length > 0);
     if (executableCases.length === 0) {
       return result({
         status: 'empty',
@@ -919,7 +1068,8 @@ export class PlanHandler implements IMcpToolHandler {
         cases: [],
         ordered_nodes: [],
         order: [],
-        preserved_cases: preservedCases,
+        preserved_cases: listedCases(preservedCases),
+        preserved_cases_total: preservedCases.length,
         has_cycles: false,
         cycles: [],
         message: `El módulo '${moduleName}' no tiene casos de prueba con pasos ejecutables en .qa/modules/${moduleName}/tests/.`,
@@ -938,14 +1088,16 @@ export class PlanHandler implements IMcpToolHandler {
     }
 
     if (duplicateIds.length > 0) {
+      const repeated = [...new Set(duplicateIds)];
       return result(
         {
           status: 'error',
           code: 'duplicate_case_ids',
           module: moduleName,
           environment,
-          duplicate_ids: [...new Set(duplicateIds)],
-          message: `Se detectaron IDs de casos de prueba duplicados en el módulo '${moduleName}': ${[...new Set(duplicateIds)].join(', ')}`,
+          duplicate_ids: listed(repeated),
+          duplicate_ids_total: repeated.length,
+          message: `Se detectaron IDs de casos de prueba duplicados en el módulo '${moduleName}': ${listed(repeated).join(', ')}${andMore(repeated.length)}`,
         },
         true
       );
@@ -954,18 +1106,21 @@ export class PlanHandler implements IMcpToolHandler {
     // 6. Detect missing dependencies: ensure each depId in depends_on exists in the module's cases
     const caseIdSet = new Set(executableCases.map(c => c.id));
     const missingDependencies: Array<{ case_id: string; missing_dependency: string }> = [];
+    let missingTotal = 0;
 
     for (const tc of executableCases) {
       if (Array.isArray(tc.depends_on)) {
         for (const dep of tc.depends_on) {
+          budget.addItems(1, DEPENDENCY_STAGE);
           if (typeof dep === 'string' && dep.trim() && !caseIdSet.has(dep.trim())) {
-            missingDependencies.push({ case_id: tc.id, missing_dependency: dep.trim() });
+            missingTotal += 1;
+            if (missingTotal <= MAX_LISTED) missingDependencies.push({ case_id: shown(tc.id), missing_dependency: shown(dep.trim()) });
           }
         }
       }
     }
 
-    if (missingDependencies.length > 0) {
+    if (missingTotal > 0) {
       return result(
         {
           status: 'error',
@@ -973,7 +1128,8 @@ export class PlanHandler implements IMcpToolHandler {
           module: moduleName,
           environment,
           missing_dependencies: missingDependencies,
-          message: `Se detectaron dependencias hacia casos no existentes: ${missingDependencies.map(d => `${d.case_id} -> ${d.missing_dependency}`).join(', ')}`,
+          missing_dependencies_total: missingTotal,
+          message: `Se detectaron dependencias hacia casos no existentes: ${missingDependencies.map(d => `${d.case_id} -> ${d.missing_dependency}`).join(', ')}${andMore(missingTotal)}`,
         },
         true
       );
@@ -992,9 +1148,10 @@ export class PlanHandler implements IMcpToolHandler {
     }
     const graphResult = graph.cycle && graph.edges > MAX_LISTED_CYCLE_EDGES
       ? { hasCycles: true, cycles: [graph.cycle], orderedNodes: [] }
-      : DependencyGraphResolver.resolveOrder(nodesForGraph);
+      : DependencyGraphResolver.resolveOrder(nodesForGraph, { budget });
 
     if (graphResult.hasCycles) {
+      const cycles = graphResult.cycles ?? [];
       return result(
         {
           status: 'error',
@@ -1002,11 +1159,14 @@ export class PlanHandler implements IMcpToolHandler {
           module: moduleName,
           environment,
           has_cycles: true,
-          cycles: graphResult.cycles ?? [],
-          cases: executableCases.map(c => c.id),
+          cycles: cycles.slice(0, MAX_LISTED).map(cycle => listed(cycle)),
+          cycles_total: cycles.length,
+          cases: listed(executableCases.map(c => c.id)),
+          total_cases: executableCases.length,
           ordered_nodes: [],
           order: [],
-          preserved_cases: preservedCases,
+          preserved_cases: listed(preservedCases),
+          preserved_cases_total: preservedCases.length,
           message: `Se detectaron dependencias circulares en el grafo de pruebas del módulo '${moduleName}'.`,
         },
         true
@@ -1019,22 +1179,21 @@ export class PlanHandler implements IMcpToolHandler {
     let checksum: string | undefined;
     let algorithm: string | undefined;
     try {
-      const unlessLimit = (error: unknown) => { if (error instanceof PlanLimitError) throw error; return null; };
       const moduleContext = await storage.getModuleContext(moduleName).catch(unlessLimit);
       const moduleSelectors = await storage.getModuleSelectors(moduleName).catch(unlessLimit);
       const routes = moduleContext?.routes ?? [];
       const selectors = moduleSelectors?.selectors ?? {};
       const hasher = new SemanticHasher();
-      const semanticHash = hasher.generate({ routes, selectors }, ['context.yaml', 'selectors.json']);
+      const semanticHash = hasher.generate({ routes, selectors }, ['context.yaml', 'selectors.json'], { budget });
       checksum = semanticHash.hash;
       algorithm = semanticHash.algorithm;
     } catch (error) {
-      if (error instanceof PlanLimitError) throw error;
+      rethrowLimit(error);
       // Best-effort semantic hashing
     }
 
     // 9. Compute deterministic cases fingerprint over executable test cases
-    const { cases_fingerprint, cases_fingerprint_version } = computeCasesFingerprint(executableCases);
+    const { cases_fingerprint, cases_fingerprint_version } = computeCasesFingerprint(executableCases, { budget });
 
     // 10. Standard atomic persistence to .qa/modules/<name>/tests/plan.json
     const planMatrix: PlanMatrixPersisted = {
@@ -1051,11 +1210,43 @@ export class PlanHandler implements IMcpToolHandler {
       },
     };
 
+    // Whoever reads the plan later applies this limit to it.
+    if (Buffer.byteLength(JSON.stringify(planMatrix, null, 2)) > MAX_JSON_BYTES) {
+      return overLimit(`El plan del módulo '${moduleName}' ocuparía más de ${MAX_JSON_BYTES / 1024 / 1024} MB. Acorta los identificadores de sus casos o repártelos en varios módulos.`);
+    }
+
+    // Formed before saving: a failure here must not come after the plan has changed.
     const planPath = `.qa/modules/${moduleName}/tests/plan.json`;
+    const shownOrder = listedCases(orderedCaseIds);
+    const reply = result({
+      status: 'success',
+      module: moduleName,
+      environment,
+      has_cycles: false,
+      cycles: [],
+      cases: listedCases(executableCases.map(c => c.id)),
+      ordered_nodes: shownOrder,
+      order: shownOrder,
+      preserved_cases: listedCases(preservedCases),
+      preserved_cases_total: preservedCases.length,
+      total_cases: executableCases.length,
+      checksum,
+      cases_fingerprint,
+      cases_fingerprint_version,
+      persisted: true,
+      plan_file: planPath,
+      siguiente_accion: { tipo: 'trabajo', tool: 'qap_test', module: moduleName, environment,
+        descripcion: 'Ejecuta el plan con qap_test y la autorización de ejecución del host.' },
+    });
+
+    // Last check: from here on the plan is saved whole or not at all.
+    budget.checkTime('guardado del plan');
     const fullPlanPath = resolve(rootDir, planPath);
     try {
       await storage.writeJson(planPath, planMatrix);
     } catch {
+      // Releasing the lock can fail after the file was replaced. The timestamp tells this plan from an equal one before it.
+      if (isSaved(fullPlanPath, planMatrix)) return reply;
       // Clean up partial or empty 0-byte file stub if present (R2.4)
       try {
         if (existsSync(fullPlanPath)) {
@@ -1081,25 +1272,7 @@ export class PlanHandler implements IMcpToolHandler {
       );
     }
 
-    return result({
-      status: 'success',
-      module: moduleName,
-      environment,
-      has_cycles: false,
-      cycles: [],
-      cases: executableCases.map(c => c.id),
-      ordered_nodes: orderedCaseIds,
-      order: orderedCaseIds,
-      preserved_cases: preservedCases,
-      total_cases: executableCases.length,
-      checksum,
-      cases_fingerprint,
-      cases_fingerprint_version,
-      persisted: true,
-      plan_file: planPath,
-      siguiente_accion: { tipo: 'trabajo', tool: 'qap_test', module: moduleName, environment,
-        descripcion: 'Ejecuta el plan con qap_test y la autorización de ejecución del host.' },
-    });
+    return reply;
   }
 
   static inspectPlanVigencia(plan: unknown, options?: InspectPlanOptions): PlanVigenciaCheck {

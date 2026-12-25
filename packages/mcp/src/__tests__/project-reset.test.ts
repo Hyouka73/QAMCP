@@ -184,7 +184,8 @@ it('rejects active SQLite writers and the cross-process QAP gate without removin
   const release = acquireProjectOperation(host);
   try { expect(await confirm(client, p.reset_id)).toMatchObject({ code: 'project_storage_busy' }); }
   finally { release(); }
-});
+  // Waits for real SQLite lock timeouts by design: 3.5 s on an idle machine, whatever its speed.
+}, 15_000);
 it('inventories and removes real WAL and SHM files left by an exited writer', async () => {
   const child = spawnSync(process.execPath, ['--input-type=commonjs', '-e',
     'const db = new (require("node:sqlite").DatabaseSync)(process.argv[1]); db.exec("PRAGMA journal_mode=WAL; UPDATE knowledge_scopes SET version = version + 1"); process.exit(0);',

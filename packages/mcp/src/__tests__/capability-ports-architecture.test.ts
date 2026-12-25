@@ -78,11 +78,12 @@ describe('arquitectura: un solo servidor MCP', () => {
     for (const source of files) expect(source).not.toMatch(/@modelcontextprotocol|StdioServerTransport|McpServer/);
   });
 
-  it('el catálogo conserva exactamente sus 21 herramientas', () => {
+  it('el catálogo conserva exactamente sus 24 herramientas', () => {
     expect(TOOLS.map((tool) => tool.name)).toEqual([
       'qap_status', 'qap_init', 'qap_project', 'qap_auth_add', 'qap_auth_provision', 'qap_auth_list', 'qap_context_set',
       'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_plan', 'qap_validate', 'qap_test', 'qap_report', 'qap_server',
       'qap_prune', 'qap_rules_set', 'qap_module_close', 'qap_session_close', 'qap_project_reset', 'qap_start',
+      'qap_utcp', 'qap_mobile', 'qap_document_validate',
     ]);
   });
 

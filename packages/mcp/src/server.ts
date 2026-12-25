@@ -51,9 +51,7 @@ import {
   FileSystemStorage,
   validateDefinitions,
   parsePrdContent,
-  detectarDocumentosProyecto,
-  generarScan,
-  detectarServiciosConEvidencia,
+  type generarScan,
   scanProjectRoutes,
   generateModuleCandidates,
   type CandidateGenerationResult,
@@ -71,6 +69,8 @@ import {
   computeApplicableCategories,
   computeCoverage,
   generateNextInterviewBatch,
+  ProcessingLimitError,
+  type ProcessingLimits,
   sanitizeDomString,
   generarRenderTexto,
   guardPregunta,
@@ -81,8 +81,6 @@ import {
 } from '@qap/engine';
 import {
   startViewerServer,
-  QapDatabase,
-  PruningEngine,
   type ViewerServerInstance,
 } from '@qap/reporter';
 
@@ -109,6 +107,7 @@ import { resolveHelperScriptPath } from './dialog-script-path.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import { logTechnicalDiagnostic } from './technical-diagnostics.js';
 import { ToolDispatcher, McpToolError, type IMcpToolHandler } from './dispatcher.js';
+import { findDocuments, findServices, processingLimitFailure, scanProject, unlessLimited } from './processing-limits.js';
 import { TOOLS } from './tool-catalog.js';
 import { StatusHandler } from './handlers/status.handler.js';
 import { ContextHandler } from './handlers/context.handler.js';
@@ -124,6 +123,8 @@ import { inventoryPlan, runCampaign, type ReviewedRead } from './handlers/campai
 import { indexReadme } from './handlers/onboarding.js';
 import { Continuity } from './handlers/continuity.js';
 import { ProjectHandler } from './handlers/project.handler.js';
+import { MODULE_ACTIONS } from './handlers/module-operations.js';
+import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
@@ -133,6 +134,10 @@ import { purgeRootAuthorizations } from './application/root-authorization-cleanu
 import { PlanHandler } from './handlers/plan.handler.js';
 import { TestHandler, type SyntheticFixture, type TestNavigationAuthorization } from './handlers/test.handler.js';
 import { ReportHandler } from './handlers/report.handler.js';
+import { UtcpHandler } from './handlers/utcp.handler.js';
+import { MobileHandler } from './handlers/mobile.handler.js';
+import { DocumentValidateHandler } from './handlers/document-validate.handler.js';
+import { CapabilityRuntime, type CapabilityOptions } from './capability-runtime.js';
 import { checkPlaywrightBrowser, PLAYWRIGHT_INSTALL_COMMAND, detectarSubcarpetaWorkspace } from './handlers/state-runtime.js';
 import type { StateDependencies } from './handlers/state-services.js';
 import {
@@ -338,6 +343,10 @@ export interface McpServerOptions extends StateDependencies {
   readonly authorizationTtlMs?: number;
   readonly projectResetAuthorizer?: ResetAuthorizer;
   readonly humanReviewGateway?: IHumanReviewGateway;
+  /** Time and volume of a `qap_plan` call (30 s by default). An invalid value is rejected when the server is created. */
+  readonly planLimits?: ProcessingLimits;
+  /** Host policy for qap_utcp, qap_mobile and qap_document_validate. Never built from tool arguments. */
+  readonly capabilities?: CapabilityOptions;
 }
 
 
@@ -563,7 +572,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   }
   const runtimeDependencies: StateDependencies = { ...dependencies, canonicalInterviews: interviews, canonicalClosures: closures };
 
-  const migrated = new Set(['qap_status', 'qap_project', 'qap_context_set', 'qap_discover', 'qap_plan', 'qap_test', 'qap_report']);
+  const migrated = new Set(['qap_status', 'qap_project', 'qap_context_set', 'qap_discover', 'qap_plan', 'qap_test', 'qap_report',
+    'qap_utcp', 'qap_mobile', 'qap_document_validate']);
   const dispatcher = new ToolDispatcher(TOOLS.filter(tool => !migrated.has(tool.name)).map(tool => tool.name));
   dispatcher.register(new ProjectHandler(dependencies));
   dispatcher.register(new ContextHandler(dependencies));
@@ -635,10 +645,12 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     if (index >= 0) workspaceBindings.splice(index, 1);
     interviews.delete(root);
   };
+  const capabilities = new CapabilityRuntime(options.capabilities);
   const evictWorkspaceState = (root: string): string[] => {
     const evictedIds = contextManager.invalidateRoot(root);
     forgetBootstrapBinding(root);
     discoveryHandler.forgetProject(root);
+    capabilities.forget(root);
     qapEventLog.forgetWorkspace(root);
     seenResets.delete(root);
     syncHostAuthorizedRoots();
@@ -725,7 +737,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     const deletion = applicationService!.getRootDeletionState(root);
     if (deletion?.version === 1) applicationService!.completeRootDeletionCleanup(root, deletion.generation);
   });
-  dispatcher.register(new PlanHandler(dependencies));
+  dispatcher.register(new PlanHandler(dependencies, { limits: options.planLimits }));
   const testOptions = {
     requireCanonicalExecution: true,
     restrictPublicExecution: true,
@@ -734,9 +746,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     testAuthorizations: authorizedTestAuths,
     testAuthorizer: options.testAuthorizer,
     hostTestRegistryPath: options.hostTestRegistryPath,
+    planLimits: options.planLimits,
   };
   dispatcher.register(new TestHandler(dependencies, testOptions));
   dispatcher.register(new ReportHandler(dependencies, true));
+  dispatcher.register(new UtcpHandler(dependencies, capabilities));
+  dispatcher.register(new MobileHandler(dependencies, capabilities));
+  dispatcher.register(new DocumentValidateHandler(dependencies, capabilities));
   for (const handler of options.handlers ?? []) dispatcher.register(handler);
   dispatcher.seal();
 
@@ -821,9 +837,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     if (closeOperation) return closeOperation;
     closing = true;
     for (const controller of activeCalls.keys()) controller.abort();
+    // Cuts requests and kills child processes right away: their calls end and do not hold the shutdown.
+    const capabilitiesClosed = capabilities.close();
     // Transport closure alone rejects client promises, but does not await the
     // server handlers. Keep stores/roots alive until browser work and locks drain.
-    closeOperation = Promise.allSettled([...activeCalls.values()]).then(() => {
+    closeOperation = Promise.allSettled([...activeCalls.values(), capabilitiesClosed]).then(() => {
       interactiveAccess?.close();
       unauthenticatedInteractiveAccess?.close();
       provisionAccess?.close();
@@ -1265,7 +1283,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         const project = applicationService.findActiveProjectByRoot(resolvedWorkspace);
         const access = project && applicationService.authority.check(project.project_id, 'access', { root_path: resolvedWorkspace }, undefined, Date.now(), false);
         if (access && !access.allowed) {
-          return canonicalResult({ status: 'blocked', code: name === 'qap_project' ? 'project_not_found' : access.code,
+          return canonicalResult({ status: 'blocked', code: name === 'qap_project' && !MODULE_ACTIONS.has(String(rawArgs?.action)) ? 'project_not_found' : access.code,
             desbloquear_con: { mecanismo: 'local_host', descripcion: 'Renueva el acceso al proyecto seleccionado desde el host.' } }, true);
         }
         if (project && name === 'qap_start' && typeof rawArgs?.base_url === 'string') {
@@ -1338,6 +1356,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             forgetBootstrapBinding(guardedRoot);
             interactiveAccess?.forgetProject(guardedRoot);
             discoveryHandler.forgetProject(guardedRoot);
+            capabilities.forget(guardedRoot);
             qapEventLog.forgetWorkspace(guardedRoot);
           }
           if (resetState?.state === 'pending') return canonicalResult({ status: 'blocked', code: 'project_reset_incomplete',
@@ -1492,7 +1511,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         const isBootstrapTrigger = ['qap_start', 'qap_status', 'qap_init', 'qap_context_set'].includes(name);
         const shouldRehydrateWorkspace =
           !isBootstrapTrigger &&
-          ((name === 'qap_project' && rawArgs?.action === 'continuity') || ['qap_auth_add', 'qap_auth_list', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_rules_set', 'qap_plan', 'qap_test', 'qap_report', 'qap_module_close', 'qap_session_close'].includes(name)) &&
+          ((name === 'qap_project' && rawArgs?.action === 'continuity') || ['qap_auth_add', 'qap_auth_list', 'qap_context_ingest', 'qap_session_plan', 'qap_discover', 'qap_rules_set', 'qap_plan', 'qap_test', 'qap_report', 'qap_module_close', 'qap_session_close',
+            'qap_utcp', 'qap_mobile', 'qap_document_validate'].includes(name)) &&
           Boolean(applicationService?.findActiveProjectByRoot(targetPath) || existsSync(join(targetPath, '.qa')));
         if (isBootstrapTrigger || shouldRehydrateWorkspace) {
           try {
@@ -2022,7 +2042,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             ? args.environments.map(String)
             : ['local'];
 
-          const serviciosConEvidencia = detectarServiciosConEvidencia(rootDir);
+          const advertencias: string[] = [];
+          const serviciosConEvidencia = findServices(rootDir, advertencias);
           const resolvedBaseUrl = (typeof args.baseUrl === 'string' && args.baseUrl.trim().length > 0)
             ? args.baseUrl.trim()
             : (serviciosConEvidencia.length > 0 ? serviciosConEvidencia[0].url : undefined);
@@ -2132,17 +2153,16 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
 
           const gate = canExitOnboarding(ctxObj, envObj);
-          const scan = generarScan(rootDir);
+          const scan = scanProject(rootDir, advertencias);
           const scanPath = join(qaDir, 'project', 'scan.json');
           try {
             writeFileSync(scanPath, JSON.stringify(scan, null, 2), 'utf-8');
           } catch { /* ignore */ }
 
-          const hallazgos = detectarDocumentosProyecto(rootDir);
+          const hallazgos = findDocuments(rootDir, advertencias);
           hallazgos.servicios = serviciosConEvidencia;
 
           const subcarpetaRepo = scan.documentos.length === 0 ? detectarSubcarpetaWorkspace(rootDir) : null;
-          const advertencias: string[] = [];
           if (subcarpetaRepo) {
             advertencias.push(
               `targetPath parece una subcarpeta del repositorio ${subcarpetaRepo}; para analizar todo el proyecto usa la raíz como targetPath`
@@ -2599,8 +2619,10 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           const gateRes = canExitOnboarding(currentContext, parsedEnv);
           const faltantes = gateRes.faltantes;
 
-          const serviciosConEvidencia = detectarServiciosConEvidencia(rootDir);
-          const hallazgos = detectarDocumentosProyecto(rootDir);
+          // The context is already saved.
+          const advertencias: string[] = [];
+          const serviciosConEvidencia = findServices(rootDir, advertencias);
+          const hallazgos = findDocuments(rootDir, advertencias);
           hallazgos.servicios = serviciosConEvidencia;
 
           let candidateGenResult: CandidateGenerationResult | undefined;
@@ -2616,21 +2638,23 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
               } catch { /* empty */ }
             }
             if (!repoMapObj) {
-              const curScan = generarScan(rootDir);
+              const curScan = scanProject(rootDir, advertencias);
               repoMapObj = scanProjectRoutes(rootDir, curScan?.subproyectos || []);
             }
 
-            candidateGenResult = generateModuleCandidates({
+            candidateGenResult = unlessLimited(() => generateModuleCandidates({
               rawDocContent: rawContent || '',
               proposedCandidates: rawProposedCandidates,
               repoMap: repoMapObj,
               criticalFlows: currentContext.critical_flows,
-            });
+            }), undefined, advertencias, 'No se han registrado los módulos candidatos.');
 
-            const candidatesFilePath = join(qaDir, 'project', 'module-candidates.json');
-            try {
-              writeFileSync(candidatesFilePath, JSON.stringify(candidateGenResult.candidatesFile, null, 2), 'utf-8');
-            } catch { /* ignore */ }
+            if (candidateGenResult) {
+              const candidatesFilePath = join(qaDir, 'project', 'module-candidates.json');
+              try {
+                writeFileSync(candidatesFilePath, JSON.stringify(candidateGenResult.candidatesFile, null, 2), 'utf-8');
+              } catch { /* ignore */ }
+            }
           }
 
           const guidance = getPhaseGuidance(lifecycleState.phase, {
@@ -2852,6 +2876,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                     flujos_descartados: candidateGenResult?.flujos_descartados || [],
                     roles_descartados: discardedIngestRoles,
                     format_limits: scopeLimits,
+                    ...(advertencias.length ? { advertencias } : {}),
                     faltantes,
                     siguiente_accion: guidance.siguiente_accion,
                   },
@@ -2938,7 +2963,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             const parsedContext = existsSync(ctxPath) ? YAML.parse(readFileSync(ctxPath, 'utf-8')) : null;
             const parsedEnv = existsSync(envsPath) ? YAML.parse(readFileSync(envsPath, 'utf-8')) : null;
             const gate = canExitOnboarding(parsedContext, parsedEnv);
-            const hallazgos = detectarDocumentosProyecto(rootDir);
+            const advertencias: string[] = [];
+            const hallazgos = findDocuments(rootDir, advertencias);
             const guidance = getPhaseGuidance('ONBOARDING', {
               faltantes: gate.faltantes,
               hallazgos,
@@ -2961,6 +2987,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                         tool: 'qap_context_set',
                         descripcion: 'Define el objetivo, roles, flujos críticos y fuente de verdad con qap_context_set.',
                       },
+                      ...(advertencias.length ? { advertencias } : {}),
                       faltantes: gate.faltantes,
                       siguiente_accion: guidance.siguiente_accion,
                     },
@@ -3767,54 +3794,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           };
         }
 
-        case 'qap_prune': {
-          const runtimeDir = resolve(rootDir, '.qa', 'runtime');
-          const olderThanDays = args.olderThanDays ? Number(args.olderThanDays) : 30;
-          const dryRun = Boolean(args.dryRun);
-
-          if (!existsSync(runtimeDir)) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({
-                    status: 'success',
-                    directorio_objetivo: rootDir,
-                    message: 'No hay directorio runtime para podar.',
-                    freedBytes: 0,
-                  }),
-                },
-              ],
-            };
-          }
-
-          const db = new QapDatabase(runtimeDir);
-          const engine = new PruningEngine(db, runtimeDir);
-          const recordTtlMs = olderThanDays * 24 * 60 * 60 * 1000;
-          const pruneResult = dryRun
-            ? { deletedRunsCount: 0, purgedArtifactsCount: 0, bytesFreed: 0 }
-            : engine.prune({ recordTtlMs });
-
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  {
-                    status: 'success',
-                    directorio_objetivo: rootDir,
-                    dryRun,
-                    deletedRunsCount: pruneResult.deletedRunsCount,
-                    purgedArtifactsCount: pruneResult.purgedArtifactsCount,
-                    bytesFreed: pruneResult.bytesFreed,
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-          };
-        }
+        case 'qap_prune':
+          return await executePrune(request.params.arguments, rootDir, dependencies);
 
         case 'qap_rules_set': {
           // Explicit route. No legacy fallback or dual write after canonical errors.
@@ -5525,7 +5506,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({
+            text: JSON.stringify(err instanceof ProcessingLimitError && !eventPlanRevisionId ? { ...processingLimitFailure(err), error_id: errorId } : {
               status: eventPlanRevisionId ? 'partial' : 'error',
               code: eventPlanRevisionId ? 'plan_campaign_sync_failed'
                 : err instanceof CanonicalClosureError ? err.publicCode() ?? 'internal_tool_error' : 'internal_tool_error',

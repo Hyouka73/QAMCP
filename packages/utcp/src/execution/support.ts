@@ -23,6 +23,13 @@ export const systemClock: UtcpClock = {
   },
 };
 
+/** Precisión de la duración cuando se retiene la respuesta: con más, delataría el tamaño del cuerpo. */
+const WITHHELD_DURATION_STEP_MS = 100;
+
+export function withheldDuration(ms: number): number {
+  return Math.ceil(Math.max(0, ms) / WITHHELD_DURATION_STEP_MS) * WITHHELD_DURATION_STEP_MS;
+}
+
 /** Rechazo previo al despacho; los ejecutores lo convierten en `contract_violation`. */
 export class InvocationRejected extends Error {
   constructor(public readonly code: ContractViolationCode, message: string, public readonly argument: string | null = null) {

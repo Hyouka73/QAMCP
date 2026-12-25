@@ -10,6 +10,8 @@
 import type { RuleEntry, CategoryWaiver, ModuleStateInfo } from '@qap/shared';
 import { isValidRoleName } from '@qap/shared';
 
+import { ProcessingBudget, type ProcessingOptions } from './processing-budget.js';
+
 export interface SessionGapReportParams {
   sessionId: string;
   startedAt: string;
@@ -36,43 +38,56 @@ export interface SessionGapSummary {
   cobertura_alcance: string;
 }
 
-export function computeSessionGapSummary(params: SessionGapReportParams): SessionGapSummary {
+const STAGE = 'informe de brechas';
+const normalizeName = (name: string): string => name.trim().toLowerCase();
+
+/** Nombres de flujo cubiertos: los de los módulos del plan con reglas y los que esos módulos declaran. */
+function coveredFlowNames({ plan, moduleRules }: SessionGapReportParams, budget: ProcessingBudget): Set<string> {
+  const names = new Set<string>();
+  for (const item of plan) {
+    budget.addItems(1, STAGE);
+    if (!moduleRules[item.module]?.rules?.length) continue;
+    names.add(normalizeName(item.module));
+    if (!Array.isArray(item.flujos)) continue;
+    budget.addItems(item.flujos.length, STAGE);
+    for (const flow of item.flujos) names.add(normalizeName(flow));
+  }
+  return names;
+}
+
+/** Roles e identificadores de los perfiles con sesión verificada. */
+function verifiedRoleNames({ profiles }: SessionGapReportParams, budget: ProcessingBudget): Set<string> {
+  const names = new Set<string>();
+  for (const profile of profiles || []) {
+    budget.addItems(1, STAGE);
+    if (profile.verified !== true) continue;
+    if (profile.role) names.add(normalizeName(profile.role));
+    if (profile.id) names.add(normalizeName(profile.id));
+  }
+  return names;
+}
+
+export function computeSessionGapSummary(
+  params: SessionGapReportParams,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
+): SessionGapSummary {
   const declaredFlows = (params.projectContext?.critical_flows || [])
     .map((f) => (typeof f === 'string' ? f : f.name))
     .filter(Boolean);
   const totalFlows = declaredFlows.length;
 
-  const coveredFlowsSet = new Set<string>();
-  for (const f of declaredFlows) {
-    const fNorm = f.trim().toLowerCase();
-    const hasAssociated = params.plan.some((p) => {
-      const rules = params.moduleRules[p.module]?.rules || [];
-      const hasRules = rules.length > 0;
-      const explicitFlow = Array.isArray(p.flujos) && p.flujos.some((fl) => fl.trim().toLowerCase() === fNorm);
-      const nameMatch = p.module.trim().toLowerCase() === fNorm;
-      return (explicitFlow || nameMatch) && hasRules;
-    });
-    if (hasAssociated) {
-      coveredFlowsSet.add(f);
-    }
-  }
+  budget.addItems(totalFlows, STAGE);
+  const coveredNames = totalFlows > 0 ? coveredFlowNames(params, budget) : new Set<string>();
+  const coveredFlowsSet = new Set(declaredFlows.filter((f) => coveredNames.has(normalizeName(f))));
 
   const declaredRoles = (params.projectContext?.roles || [])
     .map((r) => (typeof r === 'string' ? r : r.name))
     .filter((r) => isValidRoleName(r));
   const totalRoles = declaredRoles.length;
 
-  const verifiedRolesSet = new Set<string>();
-  for (const r of declaredRoles) {
-    const rNorm = r.trim().toLowerCase();
-    const isVerified = (params.profiles || []).some((p) => {
-      const match = (p.role && p.role.trim().toLowerCase() === rNorm) || (p.id && p.id.trim().toLowerCase() === rNorm);
-      return match && p.verified === true;
-    });
-    if (isVerified) {
-      verifiedRolesSet.add(r);
-    }
-  }
+  budget.addItems(totalRoles, STAGE);
+  const verifiedNames = totalRoles > 0 ? verifiedRoleNames(params, budget) : new Set<string>();
+  const verifiedRolesSet = new Set(declaredRoles.filter((r) => verifiedNames.has(normalizeName(r))));
 
   const closedModulesCount = params.plan.filter(
     (p) => params.modules[p.module]?.state === 'closed' || params.modules[p.module]?.state === 'waived'
@@ -89,52 +104,60 @@ export function computeSessionGapSummary(params: SessionGapReportParams): Sessio
   };
 }
 
-export function generateSessionGapReport(params: SessionGapReportParams): string {
-  const { sessionId, startedAt, closedAt, projectContext, plan, modules, moduleRules, profiles, discoveredRoutes } = params;
+export function generateSessionGapReport(
+  params: SessionGapReportParams,
+  { budget = new ProcessingBudget() }: ProcessingOptions = {}
+): string {
+  const { sessionId, startedAt, closedAt, projectContext, plan, modules, moduleRules, discoveredRoutes } = params;
 
-  const summary = computeSessionGapSummary(params);
+  const summary = computeSessionGapSummary(params, { budget });
   const lines: string[] = [];
+  const add = (line: string): void => {
+    budget.addItems(1, STAGE);
+    budget.addCharacters(line.length, STAGE);
+    lines.push(line);
+  };
 
-  lines.push(`# Reporte de Brechas de Calidad - Sesión: ${sessionId}`);
-  lines.push('');
-  lines.push(`## ${summary.cobertura_alcance}`);
-  lines.push('');
-  lines.push('## Información de la Sesión');
-  lines.push(`- **ID de Sesión**: ${sessionId}`);
-  lines.push(`- **Inicio**: ${startedAt}`);
-  lines.push(`- **Cierre**: ${closedAt}`);
-  lines.push(`- **Cobertura del Alcance**: ${summary.cobertura_alcance}`);
-  lines.push('');
+  add(`# Reporte de Brechas de Calidad - Sesión: ${sessionId}`);
+  add('');
+  add(`## ${summary.cobertura_alcance}`);
+  add('');
+  add('## Información de la Sesión');
+  add(`- **ID de Sesión**: ${sessionId}`);
+  add(`- **Inicio**: ${startedAt}`);
+  add(`- **Cierre**: ${closedAt}`);
+  add(`- **Cobertura del Alcance**: ${summary.cobertura_alcance}`);
+  add('');
 
-  lines.push('## Contexto de Negocio');
-  lines.push(`- **Objetivo**: ${projectContext?.objective || 'No especificado'}`);
+  add('## Contexto de Negocio');
+  add(`- **Objetivo**: ${projectContext?.objective || 'No especificado'}`);
 
-  lines.push('- **Roles de Usuario**:');
+  add('- **Roles de Usuario**:');
   const roles = (projectContext?.roles || []).filter((r) => isValidRoleName(typeof r === 'string' ? r : r.name));
   if (roles.length === 0) {
-    lines.push('  - (No declarados)');
+    add('  - (No declarados)');
   } else {
     for (const r of roles) {
       const rName = typeof r === 'string' ? r : r.name;
       const rDesc = typeof r === 'object' && r.description ? ` - ${r.description}` : '';
-      lines.push(`  - ${rName}${rDesc}`);
+      add(`  - ${rName}${rDesc}`);
     }
   }
 
-  lines.push('- **Flujos Críticos**:');
+  add('- **Flujos Críticos**:');
   const flows = projectContext?.critical_flows || [];
   if (flows.length === 0) {
-    lines.push('  - (No declarados)');
+    add('  - (No declarados)');
   } else {
     for (const f of flows) {
       const fName = typeof f === 'string' ? f : f.name;
       const fDesc = typeof f === 'object' && f.description ? ` - ${f.description}` : '';
-      lines.push(`  - ${fName}${fDesc}`);
+      add(`  - ${fName}${fDesc}`);
     }
   }
-  lines.push('');
+  add('');
 
-  lines.push('## Resumen por Módulo');
+  add('## Resumen por Módulo');
 
   const waivedModulesList: Array<{ module: string; reason: string }> = [];
   const allWaiversList: Array<{ module: string; category: string; reason: string }> = [];
@@ -165,6 +188,7 @@ export function generateSessionGapReport(params: SessionGapReportParams): string
       });
     }
 
+    budget.addItems(rules.length + waivers.length, STAGE);
     const rulesByStatus: Record<string, number> = {
       confirmed: 0,
       rejected: 0,
@@ -217,194 +241,179 @@ export function generateSessionGapReport(params: SessionGapReportParams): string
       }
     }
 
-    lines.push(`### Módulo: ${modName}`);
-    lines.push(`- **Ruta**: ${item.path} (Prioridad: ${item.priority})`);
-    lines.push(
+    add(`### Módulo: ${modName}`);
+    add(`- **Ruta**: ${item.path} (Prioridad: ${item.priority})`);
+    add(
       `- **Estado final**: ${modState}${
         modState === 'waived' && modInfo?.waived_reason ? ` (Razón: ${modInfo.waived_reason})` : ''
       }`
     );
-    lines.push('- **Reglas por Status**:');
-    lines.push(`  - confirmed: ${rulesByStatus.confirmed}`);
-    lines.push(`  - rejected: ${rulesByStatus.rejected}`);
-    lines.push(`  - deferred: ${rulesByStatus.deferred}`);
-    lines.push(`  - inferred: ${rulesByStatus.inferred}`);
-    lines.push('- **Reglas por Source**:');
-    lines.push(`  - user: ${rulesBySource.user + rulesBySource.user_text + rulesBySource.user_confirmed}`);
-    lines.push(`  - dom: ${rulesBySource.dom}`);
-    lines.push(`  - prd: ${rulesBySource.prd}`);
+    add('- **Reglas por Status**:');
+    add(`  - confirmed: ${rulesByStatus.confirmed}`);
+    add(`  - rejected: ${rulesByStatus.rejected}`);
+    add(`  - deferred: ${rulesByStatus.deferred}`);
+    add(`  - inferred: ${rulesByStatus.inferred}`);
+    add('- **Reglas por Source**:');
+    add(`  - user: ${rulesBySource.user + rulesBySource.user_text + rulesBySource.user_confirmed}`);
+    add(`  - dom: ${rulesBySource.dom}`);
+    add(`  - prd: ${rulesBySource.prd}`);
     if (rulesBySource.agent > 0) {
-      lines.push(`  - agent: ${rulesBySource.agent}`);
+      add(`  - agent: ${rulesBySource.agent}`);
     }
 
-    lines.push('- **Waivers de Categoría**:');
+    add('- **Waivers de Categoría**:');
     if (waivers.length === 0) {
-      lines.push('  - (Sin waivers)');
+      add('  - (Sin waivers)');
     } else {
       for (const w of waivers) {
-        lines.push(`  - [${w.category}] ${w.reason}`);
+        add(`  - [${w.category}] ${w.reason}`);
       }
     }
 
-    lines.push('- **Reglas Pospuestas (Deferred)**:');
+    add('- **Reglas Pospuestas (Deferred)**:');
     const modDeferred = rules.filter((r) => r.status === 'deferred');
     if (modDeferred.length === 0) {
-      lines.push('  - (Sin reglas pospuestas)');
+      add('  - (Sin reglas pospuestas)');
     } else {
       for (const d of modDeferred) {
-        lines.push(`  - [${d.id}] ${d.description}`);
+        add(`  - [${d.id}] ${d.description}`);
       }
     }
-    lines.push('');
+    add('');
   }
 
-  lines.push('## Brechas');
+  add('## Brechas');
 
   // 1. Módulos Renunciados
-  lines.push('### 1. Módulos Renunciados (Waived)');
+  add('### 1. Módulos Renunciados (Waived)');
   if (waivedModulesList.length === 0) {
-    lines.push('- (Sin módulos renunciados)');
+    add('- (Sin módulos renunciados)');
   } else {
     for (const w of waivedModulesList) {
-      lines.push(`- **${w.module}**: ${w.reason}`);
+      add(`- **${w.module}**: ${w.reason}`);
     }
   }
-  lines.push('');
+  add('');
 
   // 2. Waivers de Categoría
-  lines.push('### 2. Waivers de Categoría Declarados');
+  add('### 2. Waivers de Categoría Declarados');
   if (allWaiversList.length === 0) {
-    lines.push('- (Sin waivers declarados)');
+    add('- (Sin waivers declarados)');
   } else {
     for (const w of allWaiversList) {
-      lines.push(`- **${w.module}** [${w.category}]: ${w.reason}`);
+      add(`- **${w.module}** [${w.category}]: ${w.reason}`);
     }
   }
-  lines.push('');
+  add('');
 
   // 3. Reglas Pospuestas
-  lines.push('### 3. Reglas Pospuestas (Deferred)');
+  add('### 3. Reglas Pospuestas (Deferred)');
   if (allDeferredRules.length === 0) {
-    lines.push('- (Sin reglas pospuestas)');
+    add('- (Sin reglas pospuestas)');
   } else {
     for (const d of allDeferredRules) {
-      lines.push(`- **${d.module}** [${d.id}]: ${d.description}`);
+      add(`- **${d.module}** [${d.id}]: ${d.description}`);
     }
   }
-  lines.push('');
+  add('');
 
   // 4. Reglas Confirmadas sin validación
-  lines.push('### 4. Reglas Confirmadas Sin Validación de Usuario (Solo DOM/PRD)');
+  add('### 4. Reglas Confirmadas Sin Validación de Usuario (Solo DOM/PRD)');
   if (nonUserConfirmedRules.length === 0) {
-    lines.push('- (Sin reglas automáticas confirmadas)');
+    add('- (Sin reglas automáticas confirmadas)');
   } else {
     for (const r of nonUserConfirmedRules) {
-      lines.push(`- **${r.module}** [${r.id}] (Fuente: ${r.source}): ${r.description}`);
+      add(`- **${r.module}** [${r.id}] (Fuente: ${r.source}): ${r.description}`);
     }
   }
-  lines.push('');
+  add('');
 
   // 5. Flujos críticos sin módulo ni reglas
-  lines.push('### 5. Flujos Críticos Declarados Sin Módulo ni Reglas Asociados');
+  add('### 5. Flujos Críticos Declarados Sin Módulo ni Reglas Asociados');
   const declaredFlowsList = (projectContext?.critical_flows || [])
     .map((f) => (typeof f === 'string' ? f : f.name))
     .filter(Boolean);
-  const uncoveredFlowsList = declaredFlowsList.filter((f) => {
-    const fNorm = f.trim().toLowerCase();
-    const hasAssociated = plan.some((p) => {
-      const rules = moduleRules[p.module]?.rules || [];
-      const hasRules = rules.length > 0;
-      const explicitFlow = Array.isArray(p.flujos) && p.flujos.some((fl) => fl.trim().toLowerCase() === fNorm);
-      const nameMatch = p.module.trim().toLowerCase() === fNorm;
-      return (explicitFlow || nameMatch) && hasRules;
-    });
-    return !hasAssociated;
-  });
+  const coveredNames = declaredFlowsList.length > 0 ? coveredFlowNames(params, budget) : new Set<string>();
+  const uncoveredFlowsList = declaredFlowsList.filter((f) => !coveredNames.has(normalizeName(f)));
 
   if (uncoveredFlowsList.length === 0) {
-    lines.push('- Todos los flujos declarados cuentan con módulo y reglas asociados');
+    add('- Todos los flujos declarados cuentan con módulo y reglas asociados');
   } else {
     for (const uf of uncoveredFlowsList) {
-      lines.push(`- **${uf}**: Flujo crítico declarado sin módulo ni reglas asociados en esta sesión`);
+      add(`- **${uf}**: Flujo crítico declarado sin módulo ni reglas asociados en esta sesión`);
     }
   }
-  lines.push('');
+  add('');
 
   // 6. Roles declarados sin perfil verificado
-  lines.push('### 6. Roles Declarados Sin Perfil Verificado');
+  add('### 6. Roles Declarados Sin Perfil Verificado');
   const declaredRolesList = (projectContext?.roles || [])
     .map((r) => (typeof r === 'string' ? r : r.name))
     .filter((r) => isValidRoleName(r));
-  const unverifiedRolesList = declaredRolesList.filter((r) => {
-    const rNorm = r.trim().toLowerCase();
-    const isVerified = (profiles || []).some((p) => {
-      const match = (p.role && p.role.trim().toLowerCase() === rNorm) || (p.id && p.id.trim().toLowerCase() === rNorm);
-      return match && p.verified === true;
-    });
-    return !isVerified;
-  });
+  const verifiedNames = declaredRolesList.length > 0 ? verifiedRoleNames(params, budget) : new Set<string>();
+  const unverifiedRolesList = declaredRolesList.filter((r) => !verifiedNames.has(normalizeName(r)));
 
   if (unverifiedRolesList.length === 0) {
-    lines.push('- Todos los roles declarados cuentan con perfil verificado');
+    add('- Todos los roles declarados cuentan con perfil verificado');
   } else {
     for (const ur of unverifiedRolesList) {
-      lines.push(`- **${ur}**: Rol declarado en el contexto sin perfil de autenticación verificado`);
+      add(`- **${ur}**: Rol declarado en el contexto sin perfil de autenticación verificado`);
     }
   }
-  lines.push('');
+  add('');
 
   // 7. Módulos del plan sin cerrar
-  lines.push('### 7. Módulos del Plan Sin Cerrar');
+  add('### 7. Módulos del Plan Sin Cerrar');
   const unclosedModules = plan.filter(
     (p) => modules[p.module]?.state !== 'closed' && modules[p.module]?.state !== 'waived'
   );
   if (unclosedModules.length === 0) {
-    lines.push('- Todos los módulos planificados están cerrados o renunciados formalmente');
+    add('- Todos los módulos planificados están cerrados o renunciados formalmente');
   } else {
     for (const um of unclosedModules) {
-      lines.push(`- **${um.module}**: Estado actual '${modules[um.module]?.state || 'planned'}' en ruta '${um.path}'`);
+      add(`- **${um.module}**: Estado actual '${modules[um.module]?.state || 'planned'}' en ruta '${um.path}'`);
     }
   }
-  lines.push('');
+  add('');
 
   // 8. Rutas detectadas fuera del plan
-  lines.push('### 8. Rutas Detectadas Fuera del Plan');
+  add('### 8. Rutas Detectadas Fuera del Plan');
   const planPaths = new Set(plan.map((p) => p.path));
   const routesOutside = (discoveredRoutes || []).filter((r) => r && !planPaths.has(r));
   if (routesOutside.length === 0) {
-    lines.push('- Todas las rutas detectadas forman parte del plan de sesión');
+    add('- Todas las rutas detectadas forman parte del plan de sesión');
   } else {
     for (const ro of routesOutside) {
-      lines.push(`- Ruta fuera del plan: ${ro}`);
+      add(`- Ruta fuera del plan: ${ro}`);
     }
   }
-  lines.push('');
+  add('');
 
   // 9. Módulos cerrados con brechas aceptadas
-  lines.push('### 9. Módulos Cerrados con Brechas Aceptadas');
+  add('### 9. Módulos Cerrados con Brechas Aceptadas');
   const acceptedGapsList = Object.entries(modules).filter(
     ([, m]) => m?.accepted_gaps?.accepted === true
   );
   if (acceptedGapsList.length === 0) {
-    lines.push('- Ningún módulo fue cerrado con brechas aceptadas');
+    add('- Ningún módulo fue cerrado con brechas aceptadas');
   } else {
     for (const [mName, mInfo] of acceptedGapsList) {
       const ag = mInfo.accepted_gaps!;
-      lines.push(`- **${mName}**: Justificación: "${ag.reason}" (${ag.sustantivas ?? 0} de ${ag.total_aplicables ?? 0} categorías sustantivas)`);
+      add(`- **${mName}**: Justificación: "${ag.reason}" (${ag.sustantivas ?? 0} de ${ag.total_aplicables ?? 0} categorías sustantivas)`);
     }
   }
-  lines.push('');
+  add('');
 
   // 10. Reglas con source agent
-  lines.push('### 10. Reglas con Procedencia de Agente (Source: agent)');
+  add('### 10. Reglas con Procedencia de Agente (Source: agent)');
   if (agentRulesList.length === 0) {
-    lines.push('- No existen reglas inferidas por el agente sin validación de usuario');
+    add('- No existen reglas inferidas por el agente sin validación de usuario');
   } else {
     for (const ar of agentRulesList) {
-      lines.push(`- **${ar.module}** [${ar.id}]: ${ar.description}`);
+      add(`- **${ar.module}** [${ar.id}]: ${ar.description}`);
     }
   }
-  lines.push('');
+  add('');
 
   return lines.join('\n');
 }

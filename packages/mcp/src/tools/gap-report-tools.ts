@@ -1,10 +1,14 @@
 import { computeSessionGapSummary, generateSessionGapReport } from '@qap/engine';
 
-import type { ToolTextResult } from './interview-tools.js';
+import { answerLimits, type ToolTextResult } from './interview-tools.js';
 
 type GapReportParams = Parameters<typeof computeSessionGapSummary>[0];
 
 export function handleGapReportTools(name: string, args: Record<string, unknown>): ToolTextResult {
+  return answerLimits(() => runGapReportTool(name, args));
+}
+
+function runGapReportTool(name: string, args: Record<string, unknown>): ToolTextResult {
   const params = args as unknown as GapReportParams;
 
   if (name === 'compute_session_gap_summary') {

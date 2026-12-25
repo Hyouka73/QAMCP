@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { FileSystemStorage } from '@qap/knowledge';
@@ -8,6 +7,8 @@ import YAML from 'yaml';
 
 import { handleUpdate } from '../commands/update.js';
 import { DataError } from '../errors.js';
+
+import { authorizeProject, makeProject } from './helpers/authorized-project.js';
 
 const { confirmMock } = vi.hoisted(() => ({ confirmMock: vi.fn() }));
 vi.mock('@inquirer/prompts', () => ({ confirm: confirmMock }));
@@ -23,7 +24,8 @@ describe('qap update (S75-015)', () => {
   const readContext = (): string => readFileSync(join(moduleDir(), 'context.yaml'), 'utf-8');
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'qap-update-test-'));
+    rootDir = makeProject('qap-update-test-');
+    authorizeProject(rootDir);
     originalCwd = process.cwd();
     process.chdir(rootDir);
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

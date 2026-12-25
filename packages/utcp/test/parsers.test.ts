@@ -60,6 +60,11 @@ describe('parseUtcpManual', () => {
     expect(contracts.map((c) => c.contractId)).toEqual(['ok']);
     expect(rejected.map((r) => r.error.code)).toEqual(['manual_invalid', 'contract_duplicate_id', 'manual_invalid']);
   });
+  it('admite 500 herramientas y rechaza el manual con 501', () => {
+    const tools = (count: number) => ({ tools: Array.from({ length: count }, (_, i) => ({ name: `t${i}`, tool_call_template: { call_template_type: 'http', url: 'http://api.test/' } })) });
+    expect(parseUtcpManual(tools(500)).contracts).toHaveLength(500);
+    expect(errorOf(() => parseUtcpManual(tools(501)))).toEqual({ code: 'manual_invalid', location: '#/tools' });
+  });
   it.each([[null, 'manual_invalid'], [[], 'manual_invalid'], [{}, 'manual_invalid'], [{ tools: {} }, 'manual_invalid'], [{ tools: [], x: 1 }, 'manual_unknown_field']])(
     'documento inválido %j → %s',
     (document, code) => {
@@ -179,6 +184,65 @@ describe('parseOpenApi', () => {
       const tool = { inputs, tool_call_template: http };
       const { notices } = parseUtcpManual({ tools: [{ name: 'a', ...tool }, { name: 'b', ...tool, outputs: { type: 'object' } }] });
       expect(notices.map((notice) => [notice.contractId, notice.reason])).toEqual([['a', 'not_declared']]);
+    });
+  });
+  describe('presupuesto por documento', () => {
+    const MAX_CHARS = 16_777_216;
+    const LONG = 'x'.repeat(1_000_000);
+    const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const operations = (count: number, operation: unknown) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`/o${i}`, { post: operation }]));
+    const props = (count: number, schema: unknown) => ({ type: 'object', properties: Object.fromEntries(Array.from({ length: count }, (_, i) => [`p${i}`, schema])) });
+    const discover = (paths: unknown, schemas: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+      parseOpenApi(doc(paths, { components: { schemas }, ...extra }));
+
+    it('admite 500 operaciones y rechaza 501', () => {
+      expect(discover(operations(500, {})).contracts).toHaveLength(500);
+      expect(errorOf(() => discover(operations(501, {})))).toEqual({ code: 'openapi_too_complex', location: '#/paths//o500/post' });
+    });
+
+    // Cada operación expande 1000 nodos: la referencia, su destino y 998 propiedades.
+    it.each([
+      ['la petición', { requestBody: json(ref('Big')) }],
+      ['la respuesta, cuyos errores no impiden admitir el contrato', { responses: { 200: json(ref('Big')) } }],
+    ])('admite 100 000 nodos acumulados y rechaza uno más en %s', (_name, operation) => {
+      const schemas = { Big: props(998, { type: 'string' }) };
+      const { contracts, rejected } = discover(operations(100, operation), schemas);
+      expect([contracts.length, rejected.length]).toEqual([100, 0]);
+      expect(errorOf(() => discover({ ...operations(100, operation), '/z': { post: { requestBody: json({}) } } }, schemas)).code).toBe('openapi_too_complex');
+    });
+
+    it('admite 16 777 216 caracteres y rechaza uno más', () => {
+      const fixed = 'https://api.test/v1/'.length + ref('L').$ref.length + 'description'.length;
+      const withDescription = (length: number) => discover({ '/x': { post: { requestBody: json(ref('L')) } } }, { L: { description: 'x'.repeat(length) } });
+      expect(withDescription(MAX_CHARS - fixed).contracts).toHaveLength(1);
+      expect(errorOf(() => withDescription(MAX_CHARS - fixed + 1)).code).toBe('openapi_too_complex');
+    }, 30_000);
+
+    it.each<[string, unknown, Record<string, unknown>, Record<string, unknown>?]>([
+      ['una description compartida por $ref', { '/x': { post: { requestBody: json(props(17, ref('L'))) } } }, { L: { type: 'string', description: LONG } }],
+      ['un enum compartido entre operaciones', operations(17, { requestBody: json(ref('L')) }), { L: { enum: [LONG] } }],
+      ['un nombre de propiedad compartido', operations(17, { requestBody: json(ref('L')) }), { L: { properties: { [LONG]: {} } } }],
+      ['un items que no es un objeto', operations(17, { requestBody: json(ref('L')) }), { L: { items: [LONG] } }],
+      ['un nombre de parámetro compartido', operations(17, { parameters: [ref('L')] }), { L: { name: LONG, in: 'query', schema: {} } }],
+      ['un esquema de seguridad global', operations(17, {}), {}, { security: [{ [LONG]: [] }] }],
+      ['una variable de servidor repetida', operations(1, {}), {}, { servers: [{ url: `https://a.test/${'{v}'.repeat(17)}`, variables: { v: { default: LONG } } }] }],
+    ])('un documento pequeño no puede multiplicar %s', (_name, paths, schemas, extra) => {
+      expect(errorOf(() => discover(paths, schemas, extra)).code).toBe('openapi_too_complex');
+    });
+
+    it('superar el tope de una operación no invalida las demás', () => {
+      const { contracts, rejected } = discover({ '/a': { post: { requestBody: json(props(20_000, {})) } }, '/b': { post: {} } });
+      expect(contracts.map((contract) => contract.contractId)).toEqual(['post_b']);
+      expect(rejected.map((r) => r.error.code)).toEqual(['openapi_too_complex']);
+    });
+
+    it('un valor que no es JSON rechaza solo su operación', () => {
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const { contracts, rejected } = discover({ '/a': { post: { requestBody: json({ default: cyclic }) } }, '/b': { post: {} } });
+      expect(contracts).toHaveLength(1);
+      expect(rejected.map((r) => r.error.code)).toEqual(['canonical_unsupported_value']);
     });
   });
   it('servidor relativo o ausente exige baseUrl', () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
+import { ProcessingBudget } from '@qap/engine';
 import { acquireProjectOperation, callLocalQapTool, resetHostDirectory, withLocalQapClient } from '@qap/mcp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -248,6 +249,19 @@ describe('qap status (cliente de qap_status)', () => {
     expect([error?.exitCode, error?.message.slice(0, message.length)]).toEqual([ExitCode.DATA_ERROR, message]);
   });
 
+  it.each([
+    ['50 alias', `zz: &e SECRETO\nzy: [${Array(50).fill('*e').join(', ')}]\n`],
+    ['100 000 niveles', `zz: ${'['.repeat(100_000)}${']'.repeat(100_000)}\n`],
+  ])('un YAML con %s supera un límite: no se da por mal escrito ni se ignora en silencio', async (_caso, content) => {
+    const problem = 'anida o repite con alias demasiados elementos para analizarlo.';
+    seedProject();
+    write('modules/checkout/tests/TC-9.yaml', content);
+    await status('checkout');
+    expect(output()).toContain(`Aviso: .qa/modules/checkout/tests/TC-9.yaml ${problem}`);
+    write('modules/checkout/context.yaml', content);
+    await expect(status('checkout')).rejects.toMatchObject({ exitCode: ExitCode.DATA_ERROR, message: `project_file_invalid: .qa/modules/checkout/context.yaml ${problem}` });
+  });
+
   it('status <module> no necesita selectors.json', async () => {
     seedProject();
     await status('checkout');
@@ -365,7 +379,9 @@ describe('qap status (cliente de qap_status)', () => {
     /** El ejecutable como lo lanza el usuario: el validador de preguntas se comporta distinto si detecta vitest. */
     const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('../../dist/entrypoint.js', import.meta.url)), 'status'], {
       cwd: root, encoding: 'utf8',
-      env: { ...process.env, VITEST: undefined, NODE_ENV: undefined, npm_lifecycle_event: undefined, QAP_DISABLE_INTERACTIVE_AUTH: '1' },
+      // En Windows, vitest pasa a mayúsculas las claves del entorno: `npm_lifecycle_event` se quita sin distinguirlas.
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'npm_lifecycle_event')),
+        VITEST: undefined, NODE_ENV: undefined, QAP_DISABLE_INTERACTIVE_AUTH: '1' },
     });
     /** Cada fila parte del proyecto válido; se restaura al terminar. */
     const check = async (rows: readonly Row[]): Promise<void> => {
@@ -622,7 +638,11 @@ describe('qap status (cliente de qap_status)', () => {
       seedProject();
       authorizeProject(root);
       writeFileSync(join(root, 'package.json'), JSON.stringify({ name: '<'.repeat(262_144) }));
+      // Se limpia en tiempo lineal, así que se examina entero. Para llegar al plazo hace falta un trabajo que no termina.
+      expect(avisos(await show())).toEqual([]);
+      const stuck = vi.spyOn(ProcessingBudget.prototype, 'checkTime').mockImplementation((stage) => { if (stage.startsWith('detección')) for (;;); });
       const text = await show();
+      stuck.mockRestore();
       expect(avisos(text)).toEqual(['Aviso: package.json o los documentos del proyecto tardan más de 10 s en examinarse; no se buscan documentos ni servicios del proyecto.']);
       expect(text).toMatch(FULL);
     }, 40_000);

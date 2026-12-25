@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { FileSystemStorage } from '../storage/file-storage.js';
 
@@ -106,6 +106,37 @@ describe('FileSystemStorage (S3-002)', () => {
 
     const finalContent = await storage.read('data/shared.txt');
     expect(finalContent).toMatch(/^valor-\d$/);
+  });
+
+  describe('updateFile', () => {
+    const history = '.qa/cache/history/checkout.jsonl';
+
+    it('no crea un archivo que no existe', async () => {
+      const mutate = vi.fn(() => 'x');
+      expect(await storage.updateFile(history, mutate)).toBe(false);
+      expect(mutate).not.toHaveBeenCalled();
+      expect(existsSync(join(tempDir, '.qa'))).toBe(false);
+    });
+
+    it('con null no escribe, y si mutate lanza el archivo queda igual y sin bloqueo', async () => {
+      await storage.write(history, 'uno\n');
+      expect(await storage.updateFile(history, () => null)).toBe(false);
+      await expect(storage.updateFile(history, () => { throw new Error('ilegible'); })).rejects.toThrow('ilegible');
+      expect(await storage.read(history)).toBe('uno\n');
+      expect(await storage.updateFile(history, (current) => `${current}dos\n`)).toBe(true);
+      expect(await storage.read(history)).toBe('uno\ndos\n');
+      expect(readdirSync(join(tempDir, '.qa/cache/history'))).toEqual(['checkout.jsonl']);
+    });
+
+    it('no pierde las entradas que appendHistory añade a la vez', async () => {
+      await storage.write(history, '');
+      const other = new FileSystemStorage({ rootDir: tempDir });
+      await Promise.all(Array.from({ length: 6 }, (_, id) => id % 2 === 0
+        ? other.appendHistory('checkout', { id })
+        : storage.updateFile(history, (current) => `${current}${JSON.stringify({ id })}\n`)));
+      const ids = (await storage.read(history)).trim().split('\n').map((line) => (JSON.parse(line) as { id: number }).id);
+      expect(ids.sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    });
   });
 
   describe('Configuracion global del proyecto', () => {

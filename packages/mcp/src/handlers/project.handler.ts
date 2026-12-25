@@ -20,6 +20,8 @@ import { assertSafeHostPath, isPathWithin, normalizePathKey } from '../applicati
 import { ApplicationServiceError, type ImportReadReference, type QapApplicationService } from '../application/application-service.js';
 import type { IMcpToolHandler } from '../dispatcher.js';
 
+import { MODULE_ACTIONS, runModuleAction } from './module-operations.js';
+import { withAuthorizedRoot } from './root-operation.js';
 import { definition, isObject, result, type StateDependencies } from './state-services.js';
 
 const PROJECT_ACTIONS = [
@@ -42,6 +44,12 @@ const PROJECT_ACTIONS = [
   'continuity',
   'discovery_dossier',
   'discovery_dossier_regenerate',
+  'module_context',
+  'search_selectors',
+  'module_update_preview',
+  'module_update_apply',
+  'module_backups',
+  'module_rollback',
 ] as const;
 
 type ProjectAction = (typeof PROJECT_ACTIONS)[number];
@@ -76,7 +84,34 @@ const ALLOWED_KEYS = new Set([
   'module_key',
   'revision_id',
   'section', 'cursor', 'limit', 'expected_revision', 'proposal',
+  'query', 'include_protected', 'backup_id',
 ]);
+
+/** Claves admitidas por cada acción sobre módulos, además de `action` y `targetPath`: cualquier otra se rechaza. */
+const MODULE_ARGUMENTS: Readonly<Record<string, { readonly required: readonly string[]; readonly optional: readonly string[] }>> = {
+  module_context: { required: ['module_key'], optional: [] },
+  search_selectors: { required: ['query'], optional: ['module_key'] },
+  module_update_preview: { required: ['module_key'], optional: ['include_protected'] },
+  module_update_apply: { required: ['module_key', 'confirmation_token'], optional: ['include_protected'] },
+  module_backups: { required: [], optional: ['module_key', 'backup_id'] },
+  module_rollback: { required: ['module_key', 'backup_id', 'confirmation_token'], optional: [] },
+};
+const isName = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+/** La forma del nombre no se juzga aquí: uno que no puede existir recibe la misma respuesta que uno que no existe. */
+const MODULE_FIELDS: Readonly<Record<string, (value: unknown) => boolean>> = {
+  module_key: isName,
+  backup_id: isName,
+  query: value => typeof value === 'string' && value.length <= 4096,
+  include_protected: value => typeof value === 'boolean',
+  confirmation_token: value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value),
+};
+
+function validModuleArguments(args: Record<string, unknown>): boolean {
+  const { required, optional } = MODULE_ARGUMENTS[String(args.action)];
+  return isNonEmptyString(args.targetPath, 1024) && required.every(key => key in args) &&
+    Object.keys(args).every(key => key === 'action' || key === 'targetPath' || ([...required, ...optional].includes(key) && MODULE_FIELDS[key](args[key]))) &&
+    (args.action !== 'module_backups' || 'module_key' in args || 'backup_id' in args);
+}
 
 const VALID_MODES = new Set<CampaignMode>([
   'investigate',
@@ -130,6 +165,8 @@ export class ProjectHandler implements IMcpToolHandler {
     if (typeof action !== 'string' || !(PROJECT_ACTIONS as readonly string[]).includes(action)) {
       return false;
     }
+    if (MODULE_ACTIONS.has(action)) return validModuleArguments(args);
+    if (['query', 'include_protected', 'backup_id'].some(k => k in args)) return false;
 
     if (
       !isOptionalString(args.targetPath, 1024) ||
@@ -243,6 +280,8 @@ export class ProjectHandler implements IMcpToolHandler {
         );
       case 'verify_import':
         return isNonEmptyString(args.import_id, 128);
+      default:
+        return false;
     }
   }
 
@@ -481,7 +520,8 @@ export class ProjectHandler implements IMcpToolHandler {
         ? args.canonical_root
         : (typeof args.targetPath === 'string' ? args.targetPath : undefined);
     const hasRootPolicy = Boolean(this.dependencies.isRootAllowedForCall || this.dependencies.projectRoots);
-    if (workspaceCandidate && args.action !== 'list' && hasRootPolicy && !this.assertAuthorizedWorkspace(workspaceCandidate)) {
+    // Las acciones sobre módulos exigen una raíz anunciada: sin política de raíces no hay ninguna.
+    if (workspaceCandidate && args.action !== 'list' && (hasRootPolicy || MODULE_ACTIONS.has(String(args.action))) && !this.assertAuthorizedWorkspace(workspaceCandidate)) {
       return blocked(
         'workspace_authorization_required',
         'La carpeta seleccionada no está autorizada por el host.',
@@ -848,6 +888,14 @@ export class ProjectHandler implements IMcpToolHandler {
           });
           }, workspaceCandidate) ?? this.unavailableProject();
         }
+
+        case 'module_context':
+        case 'search_selectors':
+        case 'module_update_preview':
+        case 'module_update_apply':
+        case 'module_backups':
+        case 'module_rollback':
+          return await withAuthorizedRoot(this.dependencies, workspaceCandidate!, 'module_operation_failed', scope => runModuleAction(scope, args));
 
         case 'discovery_dossier_regenerate': {
           return blocked('operation_disabled', 'La regeneración del expediente está deshabilitada en este corte.', 'Usa la consulta de expediente disponible.');

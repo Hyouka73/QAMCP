@@ -23,6 +23,9 @@ const COUNT_KEYWORDS = ['minLength', 'maxLength', 'minItems', 'maxItems'];
 const NUMBER_KEYWORDS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'];
 const MAX_PATTERN_LENGTH = 512;
 const PATTERN_TIMEOUT_MS = 250;
+/** Plazo de una validación completa: la evaluación es síncrona y bloquea a todo el proceso. */
+const VALIDATION_TIMEOUT_MS = 2_000;
+export const MAX_VIOLATIONS = 100;
 const MAX_DEPTH = 64;
 
 /**
@@ -120,19 +123,50 @@ export interface ValidationOptions {
   readonly hideUndeclaredNames?: boolean;
 }
 
-/** Valida un valor contra un esquema ya aceptado por `assertSupportedSchema`. Lista vacía = válido. */
+/** Corta el recorrido entero, por profundo que sea. Nunca sale de este módulo. */
+class ValidationStopped extends Error {}
+
+/** Coste y resultado de una validación, compartidos por todo el recorrido. */
+class Validation {
+  public readonly violations: SchemaViolation[] = [];
+  private readonly deadline = performance.now() + VALIDATION_TIMEOUT_MS;
+
+  constructor(public readonly options: ValidationOptions) {}
+
+  public fail(violation: SchemaViolation): void {
+    this.violations.push(violation);
+    if (this.violations.length >= MAX_VIOLATIONS) throw new ValidationStopped();
+  }
+
+  /** Milisegundos disponibles. Agotarlos deja una violación: una lista vacía equivaldría a «válido». */
+  public remainingMs(path: string): number {
+    const remaining = this.deadline - performance.now();
+    if (remaining > 0) return remaining;
+    this.violations.push({ path, keyword: 'budget', message: 'La validación superó el tiempo máximo' });
+    throw new ValidationStopped();
+  }
+}
+
+/**
+ * Valida un valor contra un esquema ya aceptado por `assertSupportedSchema`. Lista vacía = válido.
+ * Se detiene a los 2000 ms, con una última violación `budget`, o al reunir 100 violaciones.
+ */
 export function validateAgainstSchema(schema: unknown, value: unknown, options: ValidationOptions = {}): SchemaViolation[] {
-  const violations: SchemaViolation[] = [];
-  check(schema, value, '#', violations, options, options.source?.numberText(options.source.root, ''));
-  return violations;
+  const run = new Validation(options);
+  try {
+    check(schema, value, '#', run, options.source?.numberText(options.source.root, ''));
+  } catch (error) {
+    if (!(error instanceof ValidationStopped)) throw error;
+  }
+  return run.violations;
 }
 
 /** `text` es la escritura original de un número que `value` puede no representar con exactitud. */
-function check(schema: unknown, value: unknown, path: string, out: SchemaViolation[], options: ValidationOptions, text?: string): void {
+function check(schema: unknown, value: unknown, path: string, run: Validation, text?: string): void {
+  run.remainingMs(path);
   if (!isRecord(schema)) return;
-  const fail = (keyword: string, message: string, at = path): void => {
-    out.push({ path: at, keyword, message });
-  };
+  const { options } = run;
+  const fail = (keyword: string, message: string, at = path): void => run.fail({ path: at, keyword, message });
 
   if (schema.type !== undefined) {
     const types = (Array.isArray(schema.type) ? schema.type : [schema.type]) as string[];
@@ -149,12 +183,12 @@ function check(schema: unknown, value: unknown, path: string, out: SchemaViolati
     fail('const', 'Valor distinto de const');
   }
 
-  if (typeof value === 'string') checkString(schema, value, fail);
+  if (typeof value === 'string') checkString(schema, value, fail, () => run.remainingMs(path));
   if (typeof value === 'number') checkNumber(schema, value, text, fail);
   if (Array.isArray(value)) {
     if (typeof schema.minItems === 'number' && value.length < schema.minItems) fail('minItems', `Mínimo ${schema.minItems} elementos`);
     if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) fail('maxItems', `Máximo ${schema.maxItems} elementos`);
-    if (schema.items !== undefined) value.forEach((item, i) => check(schema.items, item, `${path}/${i}`, out, options, options.source?.numberText(value, String(i))));
+    if (schema.items !== undefined) value.forEach((item, i) => check(schema.items, item, `${path}/${i}`, run, options.source?.numberText(value, String(i))));
   }
   if (isRecord(value)) {
     const properties = isRecord(schema.properties) ? schema.properties : {};
@@ -164,19 +198,19 @@ function check(schema: unknown, value: unknown, path: string, out: SchemaViolati
     Object.entries(value).forEach(([name, child], i) => {
       const childText = options.source?.numberText(value, name);
       if (Object.hasOwn(properties, name)) {
-        check(properties[name], child, `${path}/${name}`, out, options, childText);
+        check(properties[name], child, `${path}/${name}`, run, childText);
         return;
       }
       const shown = options.hideUndeclaredNames ? `[propiedad no declarada ${i + 1}]` : name;
       if (schema.additionalProperties === false) fail('additionalProperties', `Propiedad no permitida: ${shown}`, `${path}/${shown}`);
-      else check(schema.additionalProperties, child, `${path}/${shown}`, out, options, childText);
+      else check(schema.additionalProperties, child, `${path}/${shown}`, run, childText);
     });
   }
 }
 
 type Fail = (keyword: string, message: string) => void;
 
-function checkString(schema: Record<string, unknown>, value: string, fail: Fail): void {
+function checkString(schema: Record<string, unknown>, value: string, fail: Fail, remainingMs: () => number): void {
   const length = Array.from(value).length;
   if (typeof schema.minLength === 'number' && length < schema.minLength) fail('minLength', `Longitud mínima ${schema.minLength}`);
   if (typeof schema.maxLength === 'number' && length > schema.maxLength) {
@@ -184,7 +218,7 @@ function checkString(schema: Record<string, unknown>, value: string, fail: Fail)
     return; // No se evalúa pattern sobre una entrada ya rechazada por tamaño.
   }
   if (typeof schema.pattern === 'string') {
-    const outcome = testPattern(schema.pattern, value);
+    const outcome = testPattern(schema.pattern, value, remainingMs());
     if (outcome === 'timeout') fail('pattern', 'La evaluación de pattern superó el tiempo máximo');
     else if (outcome === 'mismatch') fail('pattern', 'No cumple pattern');
   }
@@ -238,11 +272,13 @@ let patternContext: vm.Context | undefined;
  * El patrón procede de un contrato externo y puede provocar retroceso catastrófico.
  * `vm` con timeout interrumpe de verdad la expresión regular; agotar el plazo cuenta como rechazo.
  */
-function testPattern(pattern: string, value: string): 'match' | 'mismatch' | 'timeout' {
+function testPattern(pattern: string, value: string, remainingMs: number): 'match' | 'mismatch' | 'timeout' {
   patternContext ??= vm.createContext(Object.create(null) as object);
+  // `vm` exige un entero mayor que cero.
+  const timeout = Math.max(1, Math.floor(Math.min(PATTERN_TIMEOUT_MS, remainingMs)));
   const script = `new RegExp(${JSON.stringify(pattern)}, 'u').test(${JSON.stringify(value)})`;
   try {
-    return vm.runInContext(script, patternContext, { timeout: PATTERN_TIMEOUT_MS }) === true ? 'match' : 'mismatch';
+    return vm.runInContext(script, patternContext, { timeout }) === true ? 'match' : 'mismatch';
   } catch {
     return 'timeout';
   }
