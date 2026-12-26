@@ -212,4 +212,32 @@ describe('qap update (S75-015)', () => {
 
     expect(existsSync(backupsDir())).toBe(false);
   });
+
+  it('no anuncia ni respalda cuando lo descubierto no trae descripción ni etiquetas', async () => {
+    seedModule();
+    seedDiscoveredCache({ description: undefined, tags: undefined, path: undefined });
+    const before = readContext();
+
+    await handleUpdate('checkout', { yes: true });
+
+    expect(logged()).toContain('Sin cambios que aplicar');
+    expect(logged()).not.toContain('actualizado');
+    expect(existsSync(backupsDir())).toBe(false);
+    expect(readContext()).toBe(before);
+  });
+
+  it('anuncia como aplicados exactamente los campos que quedan escritos', async () => {
+    seedModule({ base_route: '/checkout' });
+    seedDiscoveredCache({ tags: undefined, context: { inputs: [{ key: 'search', selector: 'input[name="q"]' }] } });
+
+    await handleUpdate('checkout', { yes: true });
+
+    expect(logged()).toContain("✔ Módulo 'checkout' actualizado (2 campo(s) aplicados). Hash semántico recalculado.");
+    expect(logged()).not.toContain('tags:');
+    expect(logged()).not.toContain('base_route:');
+    expect(YAML.parse(readContext())).toEqual({
+      _version: '2', module: 'checkout', description: 'nueva descripcion desde discover', tags: ['old'], base_route: '/checkout' });
+    const saved = JSON.parse(readFileSync(join(moduleDir(), 'selectors.json'), 'utf-8')) as { selectors: Record<string, string> };
+    expect(saved.selectors).toEqual({ search: 'input[name="q"]' });
+  });
 });

@@ -223,6 +223,9 @@ function processingError(moduleName: string, error: ProcessingLimitError): CliEr
   if (error.limit === 'characters' && error.max === MAX_LENGTH_TOTAL) {
     return limitExceeded(`los textos que piden las reglas de '${moduleName}' suman más de ${MAX_LENGTH_TOTAL / MB} millones de caracteres. Repártelas en varios módulos.`);
   }
+  if (error.code === 'MEMORY_EXCEEDED') {
+    return limitExceeded(`los casos de '${moduleName}' no caben en la memoria del proceso. ${error.message} No se ha escrito ninguno. Reparte sus reglas y roles en varios módulos.`);
+  }
   return limitExceeded(`'${moduleName}' no se puede planificar. ${error.message} Reparte sus reglas y roles en varios módulos.`);
 }
 
@@ -468,7 +471,9 @@ async function plan(moduleName: string, options: PlanCommandOptions): Promise<vo
       throw codedError('project_files_unusable', `se perdió el bloqueo de la carpeta de casos mientras se escribía. Quedaron ${completed ?? 0} de ${files.size} archivos escritos, todos completos, y el plan anterior no ha cambiado. Comprueba que no haya otro comando en marcha y repítelo.`, error);
     }
     if (!(error instanceof ProcessingLimitError)) throw error;
-    throw limitExceeded(`preparar y escribir los casos de '${moduleName}' tarda más de ${COMMAND_BUDGET_MS / 1000} s. Quedaron ${error.completed ?? 0} de ${files.size} archivos escritos, todos completos, y el plan anterior no ha cambiado. Repite el comando o reparte las reglas en varios módulos.`);
+    const cause = error.code === 'TIME_EXCEEDED' ? `preparar y escribir los casos de '${moduleName}' tarda más de ${COMMAND_BUDGET_MS / 1000} s.`
+      : `no se pueden escribir los casos de '${moduleName}'. ${error.message}`;
+    throw limitExceeded(`${cause} Quedaron ${error.completed ?? 0} de ${files.size} archivos escritos, todos completos, y el plan anterior no ha cambiado. Repite el comando o reparte las reglas en varios módulos.`);
   }
 
   // 7. Registrar el plan. Si el MCP lo rechaza por los casos que ya había, los generados quedan escritos y el plan anterior

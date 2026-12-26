@@ -75,34 +75,82 @@ const CALL_BUDGET_MS = 15_000;
 const SCAN_BUDGET_MS = 10_000;
 const GUIDANCE_BUDGET_MS = 5_000;
 const CALL_BUDGET_SPENT = `no se ha analizado: se agotaron los ${CALL_BUDGET_MS / 1000} s de análisis de la consulta; tampoco los YAML siguientes`;
+const FILE_BUDGET_SPENT = `tarda más de ${FILE_BUDGET_MS / 1000} s en analizarse`;
 export class OutOfTimeError extends Error {}
 
 const sandbox = createContext({ work: undefined });
 const runWork = new Script('work()');
 /**
+ * Every watchdog thread of V8 is created by `run`, one per call, and `ParseBudget` reads no other clock than `now`. Creating
+ * a thread takes a quarter of a millisecond on an idle machine and a tenth of a second on a busy one, and the budget pays for it.
+ */
+export const watchdog = {
+  now: (): number => performance.now(),
+  run<T>(work: () => T, timeout: number): T {
+    sandbox.work = work;
+    try {
+      return runWork.runInContext(sandbox, { timeout }) as T;
+    } finally {
+      sandbox.work = undefined;
+    }
+  },
+};
+
+/**
  * Bounds the cost of parsing by clock instead of by content. V8 stops the synchronous code called from a script when its
  * timeout expires, wherever it is, library included. Only for work without side effects: no `catch` or `finally` of it runs.
  */
 export class ParseBudget {
+  private inBatch = false;
+  /** When the file being parsed inside a batch started. It stays set if the watchdog stops that file. */
+  private fileStarted?: number;
+
   constructor(private left = CALL_BUDGET_MS, private readonly perFile = FILE_BUDGET_MS) {}
 
   run<T>(work: () => T): T {
+    if (!this.inBatch) return this.guard(work, Math.min(this.perFile, this.left), () => true);
+    const started = watchdog.now();
+    this.fileStarted = started;
+    let done: { value: T } | { error: unknown };
+    try { done = { value: work() }; } catch (error) { done = { error }; }
+    this.fileStarted = undefined;
+    // Its own watchdog would have stopped it before it returned or threw.
+    if (watchdog.now() - started > this.perFile) throw new OutOfTimeError(FILE_BUDGET_SPENT);
+    if ('error' in done) throw done.error;
+    return done.value;
+  }
+
+  /**
+   * One watchdog for every `run` that `work` makes, with what is left of the call as its timeout. A file that takes longer than
+   * its own limit is rejected as outside a batch, but it is only stopped when the call runs out of time.
+   */
+  batch<T>(work: () => T): T {
+    if (this.inBatch) return work();
+    this.inBatch = true;
+    try {
+      return this.guard(work, this.left, () => this.fileStarted !== undefined && watchdog.now() - this.fileStarted >= this.perFile);
+    } finally {
+      this.inBatch = false;
+      this.fileStarted = undefined;
+    }
+  }
+
+  /** `slowFile` tells, once the watchdog has stopped the work, whether the file it was on had used up its own limit. */
+  private guard<T>(work: () => T, limit: number, slowFile: () => boolean): T {
     if (this.left < 1) throw new OutOfTimeError(CALL_BUDGET_SPENT);
-    const timeout = Math.floor(Math.min(this.perFile, this.left));
-    const started = performance.now();
+    const timeout = Math.floor(limit);
+    const started = watchdog.now();
     // The library builds one Error per mistake: the stack traces are most of the cost of a broken file.
     const { stackTraceLimit } = Error;
     Error.stackTraceLimit = 0;
-    sandbox.work = work;
     try {
-      return runWork.runInContext(sandbox, { timeout }) as T;
+      return watchdog.run(work, timeout);
     } catch (error) {
       if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
-      throw new OutOfTimeError(timeout < this.perFile ? CALL_BUDGET_SPENT : `tarda más de ${FILE_BUDGET_MS / 1000} s en analizarse`);
+      throw new OutOfTimeError(timeout < this.perFile || !slowFile() ? CALL_BUDGET_SPENT : FILE_BUDGET_SPENT);
     } finally {
-      sandbox.work = undefined;
       Error.stackTraceLimit = stackTraceLimit;
-      this.left -= performance.now() - started;
+      this.left -= watchdog.now() - started;
     }
   }
 }
@@ -671,7 +719,9 @@ export class StatusHandler implements IMcpToolHandler {
       if (isBlocking(error)) throw error;
       warn(STATE_WARNING, implicated, error instanceof OutOfTimeError
         ? `contiene textos que tardan demasiado en procesarse (más de ${GUIDANCE_BUDGET_MS / 1000} s)`
-        : error instanceof ProcessingLimitError ? `contiene demasiados datos. ${error.message}` : 'contiene datos que no se pueden interpretar');
+        : error instanceof ProcessingLimitError
+          ? `${error.code === 'MEMORY_EXCEEDED' ? 'no se puede procesar con la memoria que el proceso tiene disponible' : 'contiene demasiados datos'}. ${error.message}`
+          : 'contiene datos que no se pueden interpretar');
       // The warning blames the project files; the log keeps what actually failed, in case it is a server defect.
       logTechnicalDiagnostic({ event: 'project_state_interpretation_failed', tool: 'qap_status', targetPath: rootDir,
         implicated, error: describeError(error) });
@@ -757,8 +807,9 @@ export class StatusHandler implements IMcpToolHandler {
       } catch (error) {
         const slow = error instanceof OutOfTimeError || (error instanceof ProcessingLimitError && error.code === 'TIME_EXCEEDED');
         if (!slow && !(error instanceof ProcessingLimitError)) throw error;
+        const memory = error instanceof ProcessingLimitError && error.code === 'MEMORY_EXCEEDED';
         warn('project_scan_skipped', 'package.json', `o los documentos del proyecto ${slow ? `tardan más de ${SCAN_BUDGET_MS / 1000} s en examinarse`
-          : 'son demasiados para examinarlos'}; no se buscan documentos ni servicios del proyecto`);
+          : memory ? 'no se pueden examinar con la memoria que el proceso tiene disponible' : 'son demasiados para examinarlos'}; no se buscan documentos ni servicios del proyecto`);
       }
     }
     const detectedService = serviciosConEvidencia.length > 0

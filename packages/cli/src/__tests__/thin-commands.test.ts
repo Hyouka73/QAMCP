@@ -128,6 +128,37 @@ URL Base: https://tienda.example.com
       ].join('\n'));
     });
 
+    it('una regla null que llegue del servidor no lanza ni impide redactar', async () => {
+      reply({
+        status: 'success', read_only: true, module: 'checkout', description: 'Pago', base_url: '', routes: [],
+        rules: [null, { id: 'R-1', description: 'ok' }],
+        variables: [{ name: 'password', value: 'Secreta-G2-123' }, { name: 'cabecera', value: 'Bearer PlainG2Token-77' }],
+      });
+
+      await handleContext('checkout');
+
+      expect(output).toContain('--- Reglas de Negocio / Prerrequisitos (1) ---\n  • R-1: ok\n\n--- Variables ---\n' +
+        '  • password: [REDACTED]\n  • cabecera: [REDACTED]\n');
+      expect(output).not.toContain('Secreta-G2-123');
+      expect(output).not.toContain('PlainG2Token-77');
+    });
+
+    it('imprime los avisos del servidor sin caracteres de control, también si no queda ninguna regla', async () => {
+      const warning = (motivo: string) => ({ codigo: 'module_context_rules_invalid', archivo: '.qa/modules/checkout/context.yaml', motivo });
+      const answer = { status: 'success', read_only: true, module: 'checkout', description: 'Pago', base_url: '', routes: [], variables: [] };
+      reply({ ...answer, rules: ['texto libre'], advertencias_archivos: [warning("'rules' tiene 1 \u001b[31melemento(s) vacío(s),\r\n que se omiten")] },
+        { ...answer, rules: [], advertencias_archivos: [warning("'rules' tiene 1 elemento(s) vacío(s), que se omiten")] });
+
+      await handleContext('checkout');
+      expect(output).toContain('--- Reglas de Negocio / Prerrequisitos (1) ---\n  • RULE: "texto libre"\n' +
+        "  Aviso: .qa/modules/checkout/context.yaml 'rules' tiene 1 [31melemento(s) vacío(s), que se omiten.\n\n--- Variables ---\n");
+
+      output = '';
+      await handleContext('checkout');
+      expect(output).toContain('--- Reglas de Negocio / Prerrequisitos (0) ---\n  (No hay reglas registradas)\n' +
+        "  Aviso: .qa/modules/checkout/context.yaml 'rules' tiene 1 elemento(s) vacío(s), que se omiten.\n\n--- Variables ---\n");
+    });
+
     it('con todo vacío usa los textos por defecto', async () => {
       reply({ status: 'success', description: '', base_url: '', routes: [], rules: [], variables: [] });
 
@@ -227,7 +258,7 @@ Total encontrados: 2
     const PROTECTED = "Archivos con 'manually_edited: true' (se omiten, usa --force para incluirlos):\n  - context.yaml\n  - tests/TC-1.yaml\n";
     const preview = (extra: Record<string, unknown> = {}) =>
       ({ status: 'confirmation_required', read_only: true, module: 'checkout', diff: DIFF, protected_files: [], confirmation_token: TOKEN, ...extra });
-    const applied = { status: 'success', module: 'checkout', applied_count: 2, backup_id: 'id', backup_path: '.qa/cache/backups/checkout/id' };
+    const applied = { status: 'success', module: 'checkout', applied_count: 2, applied: DIFF, backup_id: 'id', backup_path: '.qa/cache/backups/checkout/id' };
     const backupLine = () => `Respaldo creado en: ${join(root, '.qa', 'cache', 'backups', 'checkout', 'id')}\n`;
     const requestPreview = ['qap_project', { action: 'module_update_preview', module_key: 'checkout', include_protected: false }];
 
@@ -288,6 +319,52 @@ Total encontrados: 2
       expect(output).toBe(PRINTED + backupLine());
     });
 
+    it.each([
+      ['confirma menos de lo mostrado', { applied: [DIFF[0]], applied_count: 1 }, '1 de 2 cambio(s)'],
+      ['no trae la lista de aplicados', { applied: undefined }, '0 de 2 cambio(s)'],
+      ['confirma otros valores', { applied: [DIFF[0], { ...DIFF[1], after: '#otro' }] }, '1 de 2 cambio(s)'],
+      ['confirma lo mostrado en otro orden', { applied: [DIFF[1], DIFF[0]] }, '0 de 2 cambio(s)'],
+      ['confirma además un cambio que no mostró', { applied: [...DIFF, { field: 'tags', before: '', after: 'x' }], applied_count: 3 },
+        '2 de 2 cambio(s) y 1 que no se mostraron'],
+      ['trae entradas que no son cambios', { applied: [null, 'selectors.tarjeta'] }, '0 de 2 cambio(s)'],
+    ])('si apply %s, no anuncia éxito y termina con 1', async (_case, answer, confirmed) => {
+      reply(preview(), { ...applied, ...answer });
+      await expect(handleUpdate('checkout', { yes: true })).rejects.toMatchObject({ name: 'CliError', exitCode: ExitCode.GENERAL_ERROR,
+        message: `La actualización del módulo 'checkout' no coincide con la vista previa: el servidor confirmó ${confirmed}. ` +
+          "Restaura el estado anterior con 'qap rollback checkout --to id'." });
+      expect(output).toBe(PRINTED + backupLine());
+    });
+
+    it('si apply no coincide y no hubo respaldo, no sugiere ninguno', async () => {
+      reply(preview(), { ...applied, applied: [], backup_id: null, backup_path: null });
+      await expect(handleUpdate('checkout', { yes: true })).rejects.toMatchObject({ exitCode: ExitCode.GENERAL_ERROR,
+        message: "La actualización del módulo 'checkout' no coincide con la vista previa: el servidor confirmó 0 de 2 cambio(s)." });
+      expect(output).toBe(PRINTED);
+    });
+
+    it('un fallo a medias enumera lo que quedó escrito', async () => {
+      const failure = { ...applied, status: 'error', code: 'update_incomplete', mensaje: 'Quedó incompleta.' };
+      reply(preview(), { ...failure, applied: [DIFF[0]], pending: [DIFF[1]] }, preview(), { ...failure, applied: [], pending: DIFF });
+
+      await expect(handleUpdate('checkout', { yes: true })).rejects.toMatchObject({ message: 'Quedó incompleta.', exitCode: ExitCode.GENERAL_ERROR });
+      expect(output).toBe(`${PRINTED}${backupLine()}Cambios escritos antes del fallo (1 de 2):\n  - description\n`);
+
+      output = '';
+      await expect(handleUpdate('checkout', { yes: true })).rejects.toMatchObject({ message: 'Quedó incompleta.', exitCode: ExitCode.GENERAL_ERROR });
+      expect(output).toBe(`${PRINTED}${backupLine()}Cambios escritos antes del fallo (0 de 2): ninguno.\n`);
+    });
+
+    it('avisa antes de preguntar si una vista tiene prioridad sobre lo que se actualiza', async () => {
+      reply(preview({ shadowed_by: ['views/default/context.yaml', 'views/default/\u001b[31mselectors.json'] }));
+      await handleUpdate('checkout', { dryRun: true });
+      expect(output).toBe(`${PRINTED.trimEnd()}
+Aviso: views/default/context.yaml tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.
+Aviso: views/default/[31mselectors.json tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.
+
+[DRY RUN] 2 campo(s) cambiarían. Ningún archivo fue modificado.
+`);
+    });
+
     it('sin módulo no consulta al servidor', async () => {
       await expect(handleUpdate('')).rejects.toMatchObject({
         message: 'Debe especificar un módulo para actualizar (ej. "qap update <module>").', exitCode: ExitCode.DATA_ERROR });
@@ -301,9 +378,24 @@ Total encontrados: 2
     const LIST = "Respaldos de 'checkout' (del más reciente al más antiguo):\n  - id-2  (seleccionado)\n  - id-1\n";
     const requestRollback = ['qap_project', { action: 'module_rollback', module_key: 'checkout', backup_id: 'id-2', confirmation_token: TOKEN }];
 
-    it('restaura el más reciente; sin terminal no pregunta', async () => {
+    it.each([
+      ['con módulo', 'checkout', {}, { module_key: 'checkout' }],
+      ['solo con --to', '', { to: 'id-2' }, { backup_id: 'id-2' }],
+    ])('sin terminal y sin --yes falla cerrado: lista, exige --yes y no restaura (%s)', async (_case, module, options, target) => {
+      reply(backups);
+      await expect(handleRollback(module, options)).rejects.toMatchObject({
+        name: 'UsageError', exitCode: ExitCode.USAGE,
+        message: 'No hay una terminal interactiva para confirmar el rollback del módulo "checkout" con el respaldo "id-2". ' +
+          'Repite el comando con --yes para restaurarlo. No se restauró nada.' });
+      expect(requests()).toEqual([['qap_project', { action: 'module_backups', ...target }]]);
+      expect(output).toBe(LIST);
+      expect(mocks.confirm).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('con --yes restaura el más reciente sin preguntar, también sin terminal', async () => {
       reply(backups, { status: 'success' });
-      await handleRollback('checkout');
+      await handleRollback('checkout', { yes: true });
       expect(requests()).toEqual([['qap_project', { action: 'module_backups', module_key: 'checkout' }], requestRollback]);
       expect(output).toBe(`${LIST}✔ Rollback completado para el módulo "checkout" utilizando el respaldo id-2.\n`);
       expect(mocks.confirm).not.toHaveBeenCalled();

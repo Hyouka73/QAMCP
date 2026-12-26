@@ -195,6 +195,10 @@ function semanticHashOf(context: unknown, selectors: unknown, label: string): Se
     return new SemanticHasher().generate(
       { routes: typeof route === 'string' && route !== '' ? [route] : [], selectors: map ?? {} }, [CONTEXT, SELECTORS]);
   } catch (error) {
+    // La memoria del proceso no es de ningún archivo. El mensaje del tope es un texto fijo y no cita el proyecto.
+    if (error instanceof ProcessingLimitError && error.code === 'MEMORY_EXCEEDED') {
+      throw new ModuleOperationError('module_operation_failed', `No se pudo completar la operación. ${error.message}`, {}, { cause: error });
+    }
     if (error instanceof ProcessingLimitError) throw fileTooLarge(label);
     throw error;
   }
@@ -321,6 +325,13 @@ export function redactModuleVariableValue(name: string, value: unknown): string 
 // Consultas
 // ---------------------------------------------------------------------------
 
+/** `rules` no tiene esquema: se admite cualquier elemento salvo el vacío, y se cuenta cuántos se omiten. */
+function usableContextRules(value: unknown): { rules: unknown[]; skipped: number } {
+  if (!Array.isArray(value)) return { rules: [], skipped: 0 };
+  const rules = (value as unknown[]).filter(rule => rule !== null && rule !== undefined);
+  return { rules, skipped: value.length - rules.length };
+}
+
 export function readModuleContext({ root }: ModuleScope, module: string): Payload {
   const folder = folderOf(MODULES, module);
   if (!folder || !statOf(locate(root, `${folder}/${CONTEXT}`).path)) {
@@ -331,13 +342,17 @@ export function readModuleContext({ root }: ModuleScope, module: string): Payloa
   if (value === null || value === undefined) throw fileInvalid(file.label);
   const raw = value as Record<string, unknown>;
   const variables = typeof raw.variables === 'object' && raw.variables !== null ? raw.variables as Record<string, unknown> : {};
+  const { rules, skipped } = usableContextRules(raw.rules);
   return assertAnswerFits({
     status: 'success', read_only: true, module,
     description: textOf(raw.description || ''),
     base_url: textOf(raw.baseUrl || raw.base_url || ''),
     routes: Array.isArray(raw.routes) ? raw.routes as unknown[] : [],
-    rules: Array.isArray(raw.rules) ? raw.rules as unknown[] : [],
+    rules,
     variables: Object.keys(variables).map(name => ({ name, value: redactModuleVariableValue(name, variables[name]) })),
+    // El motivo solo da un recuento: no cita el contenido del archivo.
+    ...(skipped > 0 ? { advertencias_archivos: [{ codigo: 'module_context_rules_invalid', archivo: file.label,
+      motivo: `'rules' tiene ${skipped} elemento(s) vacío(s), que se omiten` }] } : {}),
   }, file.label);
 }
 
@@ -394,10 +409,10 @@ export async function searchSelectors({ root }: ModuleScope, query: string, modu
 // Actualización
 // ---------------------------------------------------------------------------
 
-interface DiffEntry { field: string; before: unknown; after: unknown }
+interface DiffEntry { field: string; before: string; after: string }
 interface UpdatePlan {
   readonly folder: string;
-  readonly diff: ReadonlyArray<{ field: string; before: string; after: string }>;
+  readonly diff: readonly DiffEntry[];
   readonly protectedFiles: readonly string[];
   /** Solo si hay diferencias. */
   readonly change?: {
@@ -406,6 +421,8 @@ interface UpdatePlan {
     readonly targets: readonly ProjectFile[];
     readonly context?: ModuleContext;
     readonly selectors?: Selectors;
+    /** Archivos de la vista `default`, relativos al módulo, que QAP seguirá leyendo en lugar de los que se sobrescriben. */
+    readonly shadowedBy: readonly string[];
     readonly previousHash: SemanticHash;
     readonly finalHash: SemanticHash;
   };
@@ -423,7 +440,7 @@ function deriveSelectors(cached: { context?: unknown }): Record<string, string> 
   const derived: Record<string, string> = {};
   if (!context) return derived;
   for (const { inputs } of [...(context.forms ?? []), { inputs: context.inputs }]) {
-    for (const input of inputs ?? []) if (input.key && input.selector) derived[input.key] = input.selector;
+    for (const input of inputs ?? []) if (input.key && input.selector) derived[input.key] = textOf(input.selector);
   }
   return derived;
 }
@@ -433,6 +450,43 @@ const metadataOf = (source: { description?: string; tags?: string[] } | null, ro
   ['tags', (source?.tags ?? []).join(', ')],
   ['base_route', route ?? ''],
 ] as const;
+
+const SELECTOR_FIELD = 'selectors.';
+const discoveredLabel = (module: string): string => `.qa/cache/discover/${module}.module.json`;
+/** Como se muestra y se compara un valor: lo que falta y lo vacío son lo mismo. */
+const shownText = (value: unknown): string => textOf(value || '');
+
+/** Texto guardado de cada metadato que `update` compara. Lanza si `tags` no es una lista. */
+const metadataTexts = (context: ModuleContext | null): ReadonlyMap<string, string> =>
+  new Map(metadataOf(context, context?.base_route).map(([field, value]) => [field, shownText(value)]));
+
+/** Texto guardado del selector de un campo `selectors.<clave>`; el que no existe cuenta como vacío. */
+function selectorText(selectors: Record<string, unknown>, field: string): string {
+  const key = field.slice(SELECTOR_FIELD.length);
+  return shownText(Object.hasOwn(selectors, key) ? selectors[key] : '');
+}
+
+/**
+ * Parte el diff según lo que hay ahora en la raíz del módulo, con las mismas cuentas que lo calcularon. Un archivo que no se
+ * puede volver a leer no confirma ningún cambio.
+ */
+function writtenChanges(root: string, folder: string, diff: readonly DiffEntry[]): { applied: DiffEntry[]; pending: DiffEntry[] } {
+  // Uno propio: el de la operación ya se gastó en parte al calcular el diff.
+  const budget = new ParseBudget();
+  const attempt = <T>(read: () => T): T | undefined => { try { return read(); } catch { return undefined; } };
+  const context = attempt(() => readYaml(locate(root, `${folder}/${CONTEXT}`), budget));
+  const stored = attempt(() => readJson(locate(root, `${folder}/${SELECTORS}`)));
+  const metadata = isObject(context) ? attempt(() => metadataTexts(context as unknown as ModuleContext)) : undefined;
+  const selectors = isObject(stored) && isObject(stored.selectors) ? stored.selectors : undefined;
+  const isWritten = ({ field, after }: DiffEntry): boolean => attempt(() => field.startsWith(SELECTOR_FIELD)
+    ? selectors !== undefined && selectorText(selectors, field) === after
+    : metadata?.get(field) === after) ?? false;
+  const applied = diff.filter(isWritten);
+  const confirmed = new Set(applied);
+  return { applied, pending: diff.filter(entry => !confirmed.has(entry)) };
+}
+
+const shadowed = (views: readonly string[]): Payload => views.length > 0 ? { shadowed_by: views } : {};
 
 /** Archivos que `manually_edited: true` protege, en el orden de la carpeta. Uno con YAML inválido no está protegido. */
 function findProtectedFiles(at: (label: string) => ProjectFile, folder: string, files: readonly string[], budget: ParseBudget): string[] {
@@ -458,7 +512,7 @@ async function computeUpdate(scope: ModuleScope, module: string, includeProtecte
 
   const budget = new ParseBudget();
   const protectable = includeProtected ? [] : listFiles(directory, name => PROTECTABLE_FILE_NAMES.has(name) || TEST_CASE_FILE_PATTERN.test(name));
-  const cacheLabel = `.qa/cache/discover/${module}.module.json`;
+  const cacheLabel = discoveredLabel(module);
   // Antes de leer, y lo que se lea después tiene que coincidir con ella: el token nunca autoriza datos que no se mostraron.
   const { token, fingerprints } = await confirmationToken(scope, 'update', module, includeProtected, [
     ...[CONTEXT, SELECTORS, 'repo-map.json', 'tests/plan.json', DEFAULT_VIEW + CONTEXT, DEFAULT_VIEW + SELECTORS, ...protectable]
@@ -474,39 +528,48 @@ async function computeUpdate(scope: ModuleScope, module: string, includeProtecte
     const cached = readJson(cacheFile) as { description?: string; tags?: string[]; path?: string; context?: unknown };
     const derived = withShapeOf(cacheFile, () => deriveSelectors(cached));
 
+    // Se compara y se mezcla con la raíz del módulo, que es donde se escribe, aunque exista la vista `default`.
     const contextProtected = protectedFiles.includes(CONTEXT);
-    const contextFile = preferredView(at, folder, CONTEXT);
+    const rootContext = at(`${folder}/${CONTEXT}`), rootSelectors = at(`${folder}/${SELECTORS}`);
     let current: ModuleContext | null = null;
-    if (!contextProtected && exists(at(`${folder}/${CONTEXT}`))) {
-      const value = readYaml(contextFile, budget);
+    if (!contextProtected && exists(rootContext)) {
+      const value = readYaml(rootContext, budget);
       if (isObject(value)) current = value as unknown as ModuleContext;
     }
-    const stored = orAbsent(() => readJson(preferredView(at, folder, SELECTORS)) as Selectors | null);
+    const stored = orAbsent(() => readJson(rootSelectors) as Selectors | null);
     const currentSelectors = stored?.selectors ?? {};
 
-    const differences = (before: ReadonlyArray<readonly [string, unknown]>, after: ReadonlyArray<readonly [string, unknown]>): DiffEntry[] =>
-      after.map(([field, value], index) => ({ field, before: before[index][1], after: value })).filter(entry => entry.before !== entry.after);
-    const metadata = contextProtected ? [] : differences(
-      withShapeOf(contextFile, () => metadataOf(current, current?.base_route)),
-      withShapeOf(cacheFile, () => metadataOf(cached, cached.path)));
-    const selectors = Object.entries(derived)
-      .map(([key, value]): DiffEntry => ({ field: `selectors.${key}`, before: currentSelectors[key] ?? '', after: value }))
-      .filter(entry => entry.before !== entry.after);
-    const diff = withShapeOf(cacheFile, () => [...metadata, ...selectors]
-      .map(({ field, before, after }) => ({ field, before: textOf(before || ''), after: textOf(after || '') })));
-    assertAnswerFits({ diff, protectedFiles }, cacheLabel);
-    if (diff.length === 0) return { folder, diff, protectedFiles };
-
-    const context: ModuleContext | undefined = metadata.length === 0 ? undefined : {
-      _version: current?._version ?? '2',
-      module,
-      ...current,
+    // Lo que falta en lo descubierto se conserva: ni se anuncia ni se escribe.
+    const wanted = {
       description: cached.description ?? current?.description,
       tags: cached.tags ?? current?.tags,
       base_route: cached.path ?? current?.base_route,
     };
+    const savedMetadata = withShapeOf(rootContext, () => metadataTexts(current));
+    const candidates = withShapeOf(cacheFile, (): DiffEntry[] => [
+      ...(contextProtected ? [] : metadataOf(wanted, wanted.base_route))
+        .map(([field, value]) => ({ field, before: savedMetadata.get(field) ?? '', after: shownText(value) })),
+      ...Object.entries(derived).map(([key, selector]) => {
+        const field = `${SELECTOR_FIELD}${key}`;
+        return { field, before: selectorText(currentSelectors, field), after: selector };
+      }),
+    ]);
+    const diff = candidates.filter(entry => entry.before !== entry.after);
+    assertAnswerFits({ diff, protectedFiles }, cacheLabel);
+    if (diff.length === 0) return { folder, diff, protectedFiles };
+
+    // Solo se escribe lo anunciado: el estado final es el actual más las entradas del diff.
+    const changed = new Set(diff.map(({ field }) => field));
+    const metadata = Object.entries(wanted).filter(([field]) => changed.has(field));
+    const selectors = Object.entries(derived).filter(([key]) => changed.has(`${SELECTOR_FIELD}${key}`));
+    const context: ModuleContext | undefined = metadata.length === 0 ? undefined : {
+      _version: current?._version ?? '2',
+      module,
+      ...current,
+      ...Object.fromEntries(metadata),
+    };
     const merged: Selectors | undefined = selectors.length === 0 ? undefined : {
-      selectors: { ...currentSelectors, ...derived },
+      selectors: { ...currentSelectors, ...Object.fromEntries(selectors) },
       metadata: { generated_at: new Date().toISOString(), source: 'qap update' },
     };
     // Lo que se escribe tiene que poder volver a leerse.
@@ -514,12 +577,13 @@ async function computeUpdate(scope: ModuleScope, module: string, includeProtecte
       throw fileTooLarge(`${folder}/${CONTEXT}`);
     }
     if (merged && Buffer.byteLength(JSON.stringify(merged, null, 2)) > MAX_JSON_BYTES) throw fileTooLarge(`${folder}/${SELECTORS}`);
+    const shadowedBy = [...(context ? [CONTEXT] : []), ...(merged ? [SELECTORS] : [])]
+      .map(name => `${DEFAULT_VIEW}${name}`).filter(view => exists(at(`${folder}/${view}`)));
     // La huella mira siempre la raíz del módulo, que es donde se escribe. Se calcula aquí para que un límite no aparezca a medias.
-    const rootContext = at(`${folder}/${CONTEXT}`), rootSelectors = at(`${folder}/${SELECTORS}`);
     const diskContext = orAbsent(() => readYaml(rootContext, budget));
     const diskSelectors = orAbsent(() => readJson(rootSelectors));
     return { folder, diff, protectedFiles, change: {
-      token, context, selectors: merged,
+      token, context, selectors: merged, shadowedBy,
       targets: [...(context ? [rootContext] : []), ...(merged ? [rootSelectors] : [])],
       previousHash: semanticHashOf(diskContext, diskSelectors, rootSelectors.label),
       finalHash: semanticHashOf(context ?? diskContext, merged ?? diskSelectors, rootSelectors.label),
@@ -533,7 +597,7 @@ async function computeUpdate(scope: ModuleScope, module: string, includeProtecte
 export async function previewModuleUpdate(scope: ModuleScope, module: string, includeProtected: boolean): Promise<Payload> {
   const { diff, protectedFiles, change } = await computeUpdate(scope, module, includeProtected);
   return { status: change ? 'confirmation_required' : 'success', read_only: true, module, diff, protected_files: protectedFiles,
-    ...(change ? { confirmation_token: change.token } : {}) };
+    ...(change ? { confirmation_token: change.token, ...shadowed(change.shadowedBy) } : {}) };
 }
 
 /** Leer un archivo con huella ya la comprueba; aquí falta el que no existía y ahora sí. */
@@ -550,6 +614,10 @@ export async function applyModuleUpdate(scope: ModuleScope, module: string, incl
   for (const label of [`${BACKUPS}/${module}`, LOCKS, `${folder}/${SEMANTIC_HASH}`]) locate(root, label);
   // Lo último antes de escribir: interpretar los archivos lleva tiempo, y alguien pudo corregir a mano uno de los que se sobrescriben.
   change.targets.forEach(assertUnchanged);
+  const answer = (applied: readonly DiffEntry[], saved: Payload): Payload =>
+    ({ status: 'success', module, applied_count: applied.length, applied, ...saved, ...shadowed(change.shadowedBy) });
+  // La respuesta repite el diff: si no va a caber, tiene que saberse antes de escribir.
+  assertAnswerFits(answer(diff, { backup_id: null, backup_path: null }), discoveredLabel(module));
 
   let backup: string | null;
   try {
@@ -558,21 +626,26 @@ export async function applyModuleUpdate(scope: ModuleScope, module: string, incl
     const { reason, path } = systemFailure(error, root);
     throw new ModuleOperationError('update_incomplete',
       `No se pudo crear el respaldo del módulo '${module}' (${reason}${path ? ` en ${path}` : ''}); no se modificó nada.`,
-      { backup_id: null, backup_path: null }, { cause: error });
+      { backup_id: null, backup_path: null, applied_count: 0, applied: [], pending: diff }, { cause: error });
   }
   const backupId = backup && basename(backup);
   const saved = { backup_id: backupId, backup_path: backupId && `${BACKUPS}/${module}/${backupId}` };
+  const incomplete = ({ applied, pending }: ReturnType<typeof writtenChanges>, cause?: unknown) =>
+    new ModuleOperationError('update_incomplete', `La actualización del módulo '${module}' quedó incompleta. ${backupId
+      ? `Restaura el estado anterior con 'qap rollback ${module} --to ${backupId}'.` : 'No había archivos previos que respaldar; repite el comando.'}`,
+    { ...saved, applied_count: applied.length, applied, pending }, { cause });
   try {
     const storage = new FileSystemStorage({ rootDir: root });
     if (change.context) await storage.saveModuleContext(module, change.context);
     if (change.selectors) await storage.saveModuleSelectors(module, change.selectors);
     await storage.saveSemanticHash(module, change.finalHash);
   } catch (error) {
-    throw new ModuleOperationError('update_incomplete', `La actualización del módulo '${module}' quedó incompleta. ${backupId
-      ? `Restaura el estado anterior con 'qap rollback ${module} --to ${backupId}'.` : 'No había archivos previos que respaldar; repite el comando.'}`,
-    saved, { cause: error });
+    throw incomplete(writtenChanges(root, folder, diff), error);
   }
-  return { status: 'success', module, applied_count: diff.length, ...saved };
+  // Se anuncia lo que quedó en disco, no lo que se pretendía escribir.
+  const written = writtenChanges(root, folder, diff);
+  if (written.pending.length > 0) throw incomplete(written);
+  return answer(written.applied, saved);
 }
 
 // ---------------------------------------------------------------------------

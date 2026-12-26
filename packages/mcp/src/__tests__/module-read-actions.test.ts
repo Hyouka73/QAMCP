@@ -59,6 +59,46 @@ describe('qap_project: consultas sobre módulos', { timeout: 30_000 }, () => {
         { name: '0', value: 'x' }, { name: '1', value: 'y' }]);
     });
 
+    it('omite las reglas vacías, avisa y sigue redactando las variables', async () => {
+      const secrets = ['Clave-G2-0001', 'TokG2abcd0002'];
+      module('checkout', [
+        'description: Pago',
+        'rules:',
+        '  -',
+        '  - { id: R1, description: ok }',
+        '  - null',
+        '  - texto libre',
+        'variables:',
+        '  usuario: ana',
+        `  password: "${secrets[0]}"`,
+        `  cabecera: "Bearer ${secrets[1]}"`,
+        '',
+      ].join('\n'));
+      const before = project.tree();
+
+      const answer = await project.project('module_context', { module_key: 'checkout' });
+
+      expect(answer).toEqual({
+        isError: false, status: 'success', read_only: true, module: 'checkout', description: 'Pago', base_url: '', routes: [],
+        rules: [{ id: 'R1', description: 'ok' }, 'texto libre'],
+        variables: [{ name: 'usuario', value: 'ana' }, { name: 'password', value: '[REDACTED]' }, { name: 'cabecera', value: '[REDACTED]' }],
+        advertencias_archivos: [{ codigo: 'module_context_rules_invalid', archivo: '.qa/modules/checkout/context.yaml',
+          motivo: "'rules' tiene 2 elemento(s) vacío(s), que se omiten" }],
+      });
+      for (const secret of secrets) expect(JSON.stringify(answer)).not.toContain(secret);
+      expect(project.tree()).toEqual(before);
+    });
+
+    it('con solo una regla vacía deja la lista vacía, y el aviso nombra el archivo que se leyó', async () => {
+      const warning = (archivo: string) => [{ codigo: 'module_context_rules_invalid', archivo, motivo: "'rules' tiene 1 elemento(s) vacío(s), que se omiten" }];
+      module('checkout', 'rules: [null]\n');
+      expect(await project.project('module_context', { module_key: 'checkout' })).toMatchObject({
+        isError: false, rules: [], advertencias_archivos: warning('.qa/modules/checkout/context.yaml') });
+      project.write('.qa/modules/checkout/views/default/context.yaml', 'rules: [~, { id: V1 }]\n');
+      expect(await project.project('module_context', { module_key: 'checkout' })).toMatchObject({
+        isError: false, rules: [{ id: 'V1' }], advertencias_archivos: warning('.qa/modules/checkout/views/default/context.yaml') });
+    });
+
     it('redacta variables sensibles por nombre o patrón de secreto sin ocultar las variables operativas', async () => {
       const sentinels = [
         'S3cr3t-Pass-Alpha!',

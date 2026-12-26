@@ -23,6 +23,12 @@ function ticking(): { clock: () => number; reads: () => number } {
   return { clock: () => now++, reads: () => now };
 }
 const frozen = (): number => 0;
+const MB = 2 ** 20;
+/** La memoria del proceso es holgada hasta la medida `from`, que ya supera el tope por defecto, como las siguientes. No se asigna nada. */
+const heap = (from = Infinity): { memory: () => { used: number; limit: number }; measures: () => number } => {
+  let measures = 0;
+  return { memory: () => ({ used: (measures += 1) >= from ? 1_024 * MB + 1 : MB, limit: 4_096 * MB }), measures: () => measures };
+};
 const failure = (run: () => unknown): ProcessingLimitError => {
   try { run(); } catch (error) {
     expect(error).toBeInstanceOf(ProcessingLimitError);
@@ -64,6 +70,20 @@ describe('900 reglas de rango', () => {
     const { clock, reads } = ticking();
     expect(failure(() => generateRanges(new ProcessingBudget({ timeout_ms }, clock)))).toMatchObject({ code: 'TIME_EXCEEDED', max: timeout_ms });
     expect(reads()).toBe(timeout_ms + 2);
+  });
+
+  it.each([1, 500, 5_000])('la memoria se corta en la primera medida que la encuentra por encima del tope (la %i.ª)', (from) => {
+    // Con un reloj que avanza en cada lectura, cada comprobación del presupuesto mide.
+    const probe = heap(from);
+    expect(failure(() => generateRanges(new ProcessingBudget({ timeout_ms: 60_000 }, ticking().clock, probe.memory))))
+      .toMatchObject({ code: 'MEMORY_EXCEEDED', limit: 'memory_mb', max: 1_024, message: 'Se superan los 1024 MB de memoria del proceso (casos de valores límite).' });
+    expect(probe.measures()).toBe(from);
+  });
+
+  it('con memoria holgada, medirla en cada comprobación no cambia el resultado', () => {
+    const probe = heap();
+    expect(generateRanges(new ProcessingBudget({ timeout_ms: 60_000 }, ticking().clock, probe.memory))).toEqual(generateRanges(new ProcessingBudget({}, frozen)));
+    expect(probe.measures()).toBeGreaterThanOrEqual(6 * RULES);
   });
 });
 
@@ -217,6 +237,25 @@ describe('writeFiles', () => {
     expect(readdirSync(join(root, '.qa/cache/locks'))).toEqual([]);
     await storage.writeFiles(DIRECTORY, files);
     expect(onDisk()).toEqual(Object.fromEntries(files));
+  });
+
+  it('si se supera la memoria entre dos archivos, deja archivos completos, dice cuántos y repetir lo termina', async () => {
+    // Una medida por el número de archivos, una por el tamaño de cada uno, una antes del bloqueo y una antes de escribir cada uno.
+    const probe = heap(1 + files.size + 1 + 5 + 1);
+    const budget = new ProcessingBudget({}, ticking().clock, probe.memory);
+    await expect(storage.writeFiles(DIRECTORY, files, { budget })).rejects.toMatchObject({
+      name: 'ProcessingLimitError', code: 'MEMORY_EXCEEDED', limit: 'memory_mb', max: 1_024, completed: 5,
+      message: 'Se superan los 1024 MB de memoria del proceso (escritura de archivos).',
+    });
+    expect(onDisk()).toEqual(Object.fromEntries([...files].slice(0, 5)));
+    expect(readdirSync(join(root, '.qa/cache/locks'))).toEqual([]);
+    await storage.writeFiles(DIRECTORY, files);
+    expect(onDisk()).toEqual(Object.fromEntries(files));
+  });
+
+  it('si la memoria ya está por encima al empezar, no escribe nada', async () => {
+    await expect(storage.writeFiles(DIRECTORY, files, { budget: new ProcessingBudget({}, frozen, heap(1).memory) })).rejects.toMatchObject({ code: 'MEMORY_EXCEEDED' });
+    expect(existsSync(join(root, '.qa'))).toBe(false);
   });
 
   it.each([{ items: 19 }, { characters: 100 }])('un lote que no cabe en %j no escribe nada', async (limits) => {

@@ -49,7 +49,7 @@ En los cinco últimos, el CLI valida las opciones, pregunta e imprime; leer, com
 
 | Suboperación | Estado | Cómo |
 |---|---|---|
-| Descripción, URL base, rutas, reglas y variables | migrado | `qap_project` con `action="module_context"` y `module_key`; solo lectura (las variables sensibles se redactan con `[REDACTED]`) |
+| Descripción, URL base, rutas, reglas y variables | migrado | `qap_project` con `action="module_context"` y `module_key`; solo lectura (las variables sensibles se redactan con `[REDACTED]`). Los elementos vacíos de `rules` se omiten y se avisa en `advertencias_archivos[]` (código `module_context_rules_invalid`) |
 
 ### `search <query> [module]`
 
@@ -61,18 +61,20 @@ En los cinco últimos, el CLI valida las opciones, pregunta e imprime; leer, com
 
 | Suboperación | Estado | Cómo |
 |---|---|---|
-| Diff y `--dry-run` | migrado | `action="module_update_preview"` y `module_key`; salida `diff[]`, `protected_files[]` y `confirmation_token` |
-| Aplicación, `--yes`, respaldo y hash semántico | migrado | `action="module_update_apply"` con `confirmation_token`; salida `applied_count`, `backup_id` y `backup_path`. La pregunta la hace el CLI entre las dos llamadas |
+| Diff y `--dry-run` | migrado | `action="module_update_preview"` y `module_key`; salida `diff[]`, `protected_files[]`, `confirmation_token` y, si una vista tiene prioridad sobre lo que se va a escribir, `shadowed_by[]` |
+| Aplicación, `--yes`, respaldo y hash semántico | migrado | `action="module_update_apply"` con `confirmation_token`; salida `applied[]` (las entradas del diff que el servidor encuentra en disco al releer lo escrito), `applied_count` (su número), `backup_id` y `backup_path`. La pregunta la hace el CLI entre las dos llamadas, y solo anuncia el éxito si `applied` coincide con el diff que mostró |
 | `--force` | migrado | `include_protected: true` en las dos acciones |
 
 La fuente del diff es `.qa/cache/discover/<module>.module.json`. Los expedientes de `qap_discover` están en otro almacén y no intervienen.
+
+La vista previa y la aplicación salen del mismo cálculo. Se compara con `context.yaml` y `selectors.json` de la raíz del módulo, que es donde se escribe. Si a lo descubierto le falta la descripción, las etiquetas o la ruta, se conserva el valor guardado: no se anuncia ni se escribe. Solo se escriben los campos y selectores del diff; el resto de cada archivo queda como estaba.
 
 ### `rollback [module]`
 
 | Suboperación | Estado | Cómo |
 |---|---|---|
 | Listar respaldos | migrado | `action="module_backups"` con `module_key`; salida `backups[]`, `selected` y `confirmation_token` |
-| Restaurar, `--to`, `--yes` | migrado | `action="module_rollback"` con `module_key`, `backup_id` y `confirmation_token`. Conserva la validación de `manifest.json` y `semantic-hash.json`, el bloqueo del módulo y la copia en dos fases |
+| Restaurar, `--to`, `--yes` | migrado | `action="module_rollback"` con `module_key`, `backup_id` y `confirmation_token`. Conserva la validación de `manifest.json` y `semantic-hash.json`, el bloqueo del módulo y la copia en dos fases. Sin `--yes`, el CLI pregunta entre las dos llamadas; si no hay terminal interactiva, no llama a `module_rollback` y termina con código 2 |
 | `--to` sin módulo | migrado | `module_backups` solo con `backup_id`: usa el primer módulo que tenga ese respaldo |
 
 `qap_project` con `action="recover"` recupera proyectos borrados, no respaldos de módulo, y está bloqueada.
@@ -136,12 +138,18 @@ Sin la opción, `withLocalQapClient` se comporta como antes.
 | `context`, `update`, `rollback` | Interpretaban archivos de cualquier tamaño | Un YAML de más de 256 KB, un JSON de más de 8 MB o un YAML que agota el plazo de análisis termina con código 65 sin escribir nada |
 | `context`, `update`, `rollback`, `prune` | Ante un archivo ilegible mostraban el mensaje del analizador, de SQLite o de JavaScript | El mismo código 1, con un texto que nombra el archivo y no cita su contenido |
 | `context` | Mostraba todas las variables del módulo en claro | Oculta con `[REDACTED]` las variables de nombre sensible o cuyo valor contiene credenciales o secretos |
+| `context` | Con un elemento vacío en `rules` de `context.yaml` terminaba con código 1 antes de mostrar las variables | Lo omite, muestra `Aviso: <archivo> 'rules' tiene N elemento(s) vacío(s), que se omiten.` y termina con código 0. Las variables se redactan igual |
 | `search` | Mostraba todas las coincidencias y admitía cualquier consulta | Muestra como máximo 20 000 filas, u 8 MB de texto, con el total real; una consulta de más de 4096 caracteres termina con código 69 (`invalid_arguments`). `search` omite un módulo cuyo archivo supera los límites. A los 15 s deja de leer módulos; si no los revisó todos, muestra `Búsqueda incompleta: no se revisaron todos los módulos.` y el total es el de los revisados |
 | `update`, `rollback` | Si los archivos cambiaban durante la pregunta, aplicaban lo que hubiera | Código 69 y no escriben nada |
 | `update` | Si la raíz de `context.yaml` era una lista, mezclaba sus índices como claves | La sustituye por un contexto limpio. El original queda en el respaldo |
+| `update` | Anunciaba como `(vacío)` la descripción, las etiquetas o la ruta que lo descubierto no traía, creaba un respaldo y no las cambiaba, así que el diff reaparecía en cada ejecución | Conserva el valor guardado y no lo anuncia. Solo escribe los campos y selectores del diff |
+| `update` | Anunciaba el éxito con el número de cambios de la vista previa, sin comprobar lo escrito | Lo anuncia solo si el servidor encuentra en disco, uno por uno, los cambios que se mostraron. Si no, código 1 |
+| `update` | Con `views/default/` comparaba contra la vista y escribía en la raíz del módulo, así que el diff se repetía | Compara y escribe la raíz, y avisa de que la vista tiene prioridad. No modifica la vista |
+| `update` | En un fallo a medias mostraba solo dónde estaba el respaldo | Añade qué cambios llegaron a escribirse |
 | `rollback` | Un fallo a medias mostraba el error del sistema y podía dejar archivos `.rollback-tmp` | El mismo código 1, con cuántos archivos se restauraron y sin temporales |
 | `rollback` | Un archivo del manifiesto fuera del respaldo se leía para comparar su hash | Se da por ausente, con el mismo código 65 |
 | `rollback` | Listaba las carpetas de respaldo que empiezan por punto. `--to` sin módulo fallaba con `ENOTDIR` si había un archivo suelto en `.qa/cache/backups/` | Las omite: son respaldos que no llegaron a publicarse. El archivo suelto se ignora |
+| `rollback` | Sin `--yes` y sin terminal interactiva restauraba sin preguntar | Lista los respaldos, no restaura nada y termina con código 2 y un texto que pide `--yes`. Afecta a los scripts y a la integración continua que lo llamen sin `--yes` |
 | `prune` | Con un `.jsonl` corrupto terminaba con código 1 después de borrar | El mismo código, sin borrar nada |
 | `prune` | Si no podía borrar un hash o reescribir un `.json` del historial, terminaba con código 0 sin avisar | Código 1 y `prune_incomplete` |
 | `prune --include-hashes` | Contaba las carpetas de `.qa/cache/hashes/`, que no borraba | No las cuenta |
@@ -163,6 +171,8 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 - **Bloqueos del host.** Autorización, almacenamiento ocupado, proyecto restablecido o borrado, argumentos rechazados. Llevan el código delante y terminan en 69, como en [`status` y `plan`](#cómo-terminan-status-y-plan). Los que detecta el ejecutable al empezar terminan en 1.
 - **Opciones de `prune` que no son números válidos.** Código 1, sin consultar al servidor.
 - **Uso incorrecto.** Falta un argumento obligatorio o la opción no existe: código 2. `update` sin módulo y `rollback` sin módulo ni `--to`: código 65.
+- **`rollback` sin `--yes` y sin terminal interactiva.** Código 2. Lista los respaldos, no restaura nada y el texto pide repetir el comando con `--yes`. La falta de respaldos, un identificador que no existe y los bloqueos del host se informan antes, con su código.
+- **`update` que el servidor no confirma.** Si `applied` no coincide con el diff mostrado, entrada por entrada y en el mismo orden, el CLI no anuncia el éxito: código 1, con cuántos cambios confirmó el servidor y, si hubo respaldo, el `qap rollback` que lo restaura. No lleva código delante ni está en la tabla.
 
 `src/__tests__/unified-commands.test.ts` comprueba que la tabla coincide con `MODULE_ERROR_CODES`.
 
@@ -175,7 +185,7 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 | `module_not_discovered` | 65 | `update` | Falta ejecutar `qap discover` sobre el módulo |
 | `module_operation_failed` | 1 | Todos menos `prune` | Un fallo del sistema o no previsto. El texto da el código del sistema y la ruta, si se conocen |
 | `confirmation_stale` | 69 | `update`, `rollback` | Los archivos cambiaron después de la vista previa o, en `update`, mientras se leían. No se modificó nada |
-| `update_incomplete` | 1 | `update` | Falló el respaldo o la escritura |
+| `update_incomplete` | 1 | `update` | Falló el respaldo o la escritura, o lo que quedó en disco no es lo anunciado. La respuesta trae `applied` y `pending` |
 | `backups_not_found` | 65 | `rollback` | No hay respaldos |
 | `backup_not_found` | 65 | `rollback` | El identificador no existe |
 | `backup_integrity_failed` | 65 | `rollback` | El respaldo no coincide con su `manifest.json` o su `semantic-hash.json`. No se modificó el módulo |
@@ -189,24 +199,29 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 | `prune_failed` | 1 | `prune` | Otro fallo al planificar. No se eliminó nada |
 | `project_path_unsafe` | 69 | Los cinco | Una ruta de `.qa/` es un enlace o una unión |
 
+`module_context_rules_invalid` no es un error y no está en la tabla: es el código del aviso que `module_context` devuelve en `advertencias_archivos[]` (`codigo`, `archivo`, `motivo`) cuando omite elementos vacíos de `rules`. El campo solo aparece si se omitió alguno. El archivo es el `context.yaml` que se leyó, el de la vista o el de la raíz, y el motivo da el número de elementos, no su contenido. `context` lo imprime bajo las reglas, sin caracteres de control, y termina con código 0.
+
 `context`, `search`, `update --dry-run` y `prune --dry-run` no escriben en el proyecto ni lo registran en el host. Un servidor MCP de larga vida con el proyecto ya vinculado sí anota la llamada en `.qa/logs/`; el que abre el CLI, no.
 
 **Token de confirmación.** `module_update_preview` y `module_backups` devuelven una huella de los archivos que intervienen, y la acción que escribe la vuelve a calcular con el proyecto bloqueado. No se guarda, así que sirve entre dos servidores distintos, y no concede ningún permiso. En `update`, además, todo lo que se interpreta tiene que coincidir con esa huella, y los archivos que se van a sobrescribir se comprueban otra vez justo antes del respaldo. Si algo no coincide, la respuesta es `confirmation_stale`: hay que repetir el comando y revisar el nuevo diff o la nueva lista. No hay reintento automático.
 
 **Qué queda tras un fallo a medias:**
 
-- `update`: si falla el respaldo, el módulo no cambia. Si falla después, el comando imprime la ruta del respaldo y el `qap rollback` que lo restaura.
+- `update`: si falla el respaldo, el módulo no cambia. Si falla después, el comando imprime la ruta del respaldo y el `qap rollback` que lo restaura. En los dos casos añade `Cambios escritos antes del fallo (a de n):` con los campos que el servidor encontró escritos, o `ninguno.`; un archivo que no se puede releer no cuenta como escrito. El `qap rollback` que sugiere no lleva `--yes`: sin terminal interactiva hay que añadirlo.
 - `rollback`: si falla la copia, el módulo no cambia. Si falla el reemplazo, el texto dice cuántos archivos se restauraron; el respaldo sigue intacto y repetir el comando lo completa.
 - `prune`: lo ya borrado no se recupera. Las marcas del historial de ejecuciones que no se llegaron a borrar se retiran, y repetir el comando con las mismas opciones continúa.
 
 **Límites conocidos:**
 
 - `context` y `module_context` ocultan con `[REDACTED]` las variables de nombre sensible o cuyo valor presenta formato de credencial o secreto; un secreto bajo un nombre genérico y sin formato reconocible seguiría visible, por lo que no se deben guardar contraseñas en `variables`.
+- La redacción solo cubre `variables`. `rules` no tiene esquema: `module_context` devuelve sus elementos tal cual, salvo los vacíos, y `context` imprime entero el que no tiene `description` ni `name`. Un secreto escrito en una regla queda visible. Un `rules` que no es una lista cuenta como vacío, sin aviso.
 - `qap_prune` exige una autorización publicada también en un host que la llame sin el CLI. Rechaza claves desconocidas, booleanos escritos como texto y números negativos, y `olderThanDays: 0` ya no equivale a 30.
-- Con `views/default/` presente, `update` lee la vista y escribe en la raíz del módulo, así que el diff se repite. Es anterior a la migración.
+- Con `views/default/` presente, `update` compara y escribe la raíz del módulo, y no modifica la vista: QAP sigue leyendo la vista y no lo actualizado. Solo avisa: `shadowed_by` en las dos respuestas, con los archivos de la vista que corresponden a los que se sobrescriben, y una línea `Aviso: <archivo> tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.` en el CLI, tras el diff.
+- `update` sin `--yes` y sin terminal interactiva no falla con un mensaje propio, como `rollback`: llama igualmente al diálogo de confirmación. Lo que ocurre entonces no lo fija ninguna prueba (no verificado). En un script hay que usar `--yes` o `--dry-run`.
+- El CLI y `@qap/mcp` tienen que ser de la misma versión. Con un `@qap/mcp` anterior, que no devuelve `applied`, `update` termina con código 1 y `el servidor confirmó 0 de N cambio(s)` aunque los cambios se hayan escrito. Ocurre, por ejemplo, con `packages/mcp/dist` sin recompilar.
 - Si el proceso muere durante el reemplazo de `rollback`, el módulo puede quedar a medias. Si muere entre la marca y el borrado de `prune`, el historial marca como ausentes ejecuciones que siguen en disco. En los dos casos se resuelve repitiendo el comando (deducido del código, sin prueba).
 - Un editor externo puede cambiar un archivo entre la última comprobación y la escritura. Los comandos de QAP que toman el bloqueo no. `qap discover` con `--amend` no lo toma al guardar `.qa/cache/discover/<module>.module.json`: si coincide con un `update`, este aplica lo que mostró o termina con `confirmation_stale`.
-- `context` muestra de otra forma algunos valores YAML poco comunes: `.inf` y `.nan` en rutas y reglas se tratan como nulos, y una lista vacía en `description` o `baseUrl`, como si faltara.
+- `context` muestra de otra forma algunos valores YAML poco comunes: `.inf` y `.nan` en rutas y reglas se tratan como nulos, y una lista vacía en `description` o `baseUrl`, como si faltara. Una regla que es solo `.inf` o `.nan` no se muestra ni produce aviso (deducido del código, sin prueba).
 - Cada llamada abre un servidor: `context`, `search` y `prune` hacen una; `update` y `rollback`, dos.
 
 ## Cómo terminan `status` y `plan`
@@ -216,7 +231,7 @@ Con el proyecto en el estado en que lo dejan un accidente o el uso normal (archi
 1. Código 0, con los avisos que correspondan.
 2. Un bloqueo: una línea `qap: error: <código>: <texto>`, o solo `qap: error: <código>`, con un código de la lista siguiente y el código de salida que indica. Puede llevar debajo líneas con la forma de resolverlo.
 
-El [procesamiento posterior al análisis](#límite-conocido-procesamiento-posterior-al-análisis) tiene topes de tiempo y de volumen, y superarlos es uno de esos bloqueos. Queda una excepción: ninguno limita la memoria del proceso, y con contenido hecho a propósito el comando podría agotarla y morir sin código.
+El [procesamiento posterior al análisis](#límite-conocido-procesamiento-posterior-al-análisis) tiene topes de tiempo, de volumen y de memoria del proceso, y superarlos es uno de esos bloqueos. Queda una excepción más estrecha: la memoria se mide entre dos pasos del trabajo, así que una sola asignación muy grande entre dos medidas, o un proceso arrancado con menos de unos 256 MB de heap, todavía puede agotarla y morir sin código.
 
 La lista de códigos es cerrada: salvo esa excepción, el CLI no muestra otros. `src/__tests__/project-state-contract.test.ts` comprueba que coincide con el código y ejecuta los dos comandos sobre un conjunto de estados, que es una muestra y no una demostración para todos los posibles.
 
@@ -323,13 +338,15 @@ El tamaño se comprueba antes de analizar el archivo. Superarlo produce un aviso
 | JSON | 8 MB (8 388 608 bytes), salvo `profiles.json` en `status`, 1 MB (1 048 576 bytes) |
 | Índices de módulos, `modules` y `session.plan` de `lifecycle.json` | 20 000 módulos |
 | Etiquetas y directivas YAML no reconocidas en un archivo que lee `qap_status` | 100 |
-| Tiempo de análisis de YAML | 5 s por archivo y 15 s en total para los que lee el CLI; otro tanto para los que lee el servidor en la misma consulta |
+| Tiempo de análisis de YAML | 5 s por archivo y 15 s en total para los que lee el CLI; otro tanto para los que lee el servidor en la misma consulta. `qap_plan` y la comprobación del plan de `qap_test` analizan juntos los casos del módulo, con un solo plazo: lo que quede de esos 15 s |
 
 El coste de un YAML depende de su contenido y no solo de su tamaño, así que se limita con un reloj: al vencer el plazo, el motor de JavaScript detiene el análisis esté donde esté, también dentro de la librería. Un comando dedica como máximo unos 30 s a analizar YAML, sea cual sea el contenido. El plazo limita el tiempo, no la memoria. Al agotarse un plazo:
 
 - `status` termina con código 0 y avisa: `tarda más de 5 s en analizarse`, o `no se ha analizado: se agotaron los 15 s…; tampoco los YAML siguientes`, una vez y con el nombre del primero que se quedó sin analizar;
 - `plan` termina con `project_file_too_large` y el nombre del archivo, lo lea el CLI o `qap_plan`, sea un caso o el `context.yaml` del módulo;
 - `qap_test`, al comprobar el plan, responde `status: blocked` con ese mismo código y no ejecuta nada.
+
+Cada análisis con plazo abre un hilo vigilante del motor, y el tiempo de crearlo se descuenta del plazo. `qap_plan` y la comprobación del plan de `qap_test` leen primero todos los casos del módulo y después los analizan juntos, con un solo vigilante para el lote; el `context.yaml` del módulo tiene el suyo, con su corte a los 5 s. Son dos vigilantes por llamada, sea cual sea el número de casos. Dentro del lote, un caso que tarda más de 5 s se rechaza igual, con `tarda más de 5 s en analizarse`, termine bien o con un error. Un caso que no termina, en cambio, no se corta a los 5 s, sino al agotarse el total de la llamada, y el mensaje depende de lo que llevara entonces: con 5 s o más, el del archivo; con menos, el de los 15 s. En los dos casos nombra el archivo y el código es `project_file_too_large`. El CLI, `qap_status` y las operaciones de módulo de `qap_project` siguen abriendo un vigilante por archivo.
 
 En `plan`, en `qap_plan` y en esa comprobación de `qap_test` responde igual un YAML cuya profundidad o cuyos alias no admite el analizador, también si es `rules.yaml` o el `context.yaml` del proyecto, que solo lee `plan`. `status` avisa con `anida o repite con alias demasiados elementos para analizarlo` si es un caso o un `context.yaml` de módulo que `qap_status` no comprueba. Si es el `views/default/context.yaml` que `qap_status` comprueba al proponer la entrevista, el aviso es `no es YAML válido; se supone que la vista no usa una sesión guardada`, también con código 0. En `status <module>`, que no llama a `qap_status`, el `context.yaml` del módulo, sea o no el de la vista, termina con `project_file_invalid`. Ninguno de esos límites se confunde con un caso roto (`corrupt_test_case`) ni con un contexto vacío. Solo un archivo de configuración ausente o mal escrito (`context.yaml`, `selectors.json` y, en `plan`, también `rules.yaml` y `profiles.json`) cuenta como vacío.
 
@@ -375,9 +392,9 @@ Se sabe que sí lo detiene, aunque el generador la omitiría, una regla que por 
 
 ### Límite conocido: procesamiento posterior al análisis
 
-**Cerrado:** tiene topes de tiempo y de volumen. Lo que sigue abierto está al final del apartado.
+**Cerrado:** tiene topes de tiempo, de volumen y de memoria del proceso. Lo que sigue abierto está al final del apartado.
 
-Lo que QAP hace con un archivo después de leerlo está en `@qap/knowledge` y `@qap/engine`. Los dos comprueban un presupuesto de tiempo y de volumen, `ProcessingBudget` (`packages/engine/src/processing-budget.ts`):
+Lo que QAP hace con un archivo después de leerlo está en `@qap/knowledge` y `@qap/engine`. Los dos comprueban un presupuesto de tiempo, de volumen y de memoria, `ProcessingBudget` (`packages/engine/src/processing-budget.ts`):
 
 | Límite | Por defecto | Máximo |
 |---|---|---|
@@ -385,10 +402,11 @@ Lo que QAP hace con un archivo después de leerlo está en `@qap/knowledge` y `@
 | `items`: reglas, casos, combinaciones de rol y regla, nodos y dependencias, entradas de carpeta, líneas de un informe | 250 000 | 1 000 000 |
 | `characters`: caracteres de los textos generados, de los archivos de configuración leídos o de los casos al calcular su huella, contados cada vez que un alias los repite | 134 217 728 | 268 435 456 |
 | `depth`: niveles de anidamiento al calcular la huella semántica y la de los casos | 200 | 1 000 |
+| `memory_mb`: memoria en uso de todo el proceso (el heap de V8), en MB de 2^20 bytes. Se mide en las comprobaciones del presupuesto: en la primera y después como mucho una vez por milisegundo. El tope efectivo es el menor entre este valor y la mitad, redondeada hacia abajo al MB, del límite de heap que declara el motor (`heap_size_limit`) | 1 024 | 16 384 |
 
-- **Dónde se aplica:** los generadores de casos, el orden y los ciclos de las dependencias, la huella semántica, la detección de documentos y servicios, los candidatos a módulo, el informe de brechas, las preguntas de la entrevista y del onboarding, la escritura de casos por lotes (`FileSystemStorage.writeFiles`), y toda la llamada a `qap_plan`, incluida la huella de los casos. `qap_test` comprueba el plan antes de ejecutarlo con los mismos límites que `qap_plan`: tamaño de cada archivo y del módulo, número de casos, tiempo de análisis, plazo y volumen. El plazo empieza en esa comprobación y no cubre el resto de `qap_test`.
-- **Cómo se configura:** solo desde código, con la opción `{ budget: new ProcessingBudget({ timeout_ms: 5000 }) }` de cada función. No hay variable de entorno ni opción del CLI. Sin la opción, cada llamada usa los valores por defecto, salvo `qap_plan`, que usa 30 000 ms y 1 000 000 de `items`; un host los cambia, también para la comprobación de `qap_test`, con `createMcpServer({ planLimits: { timeout_ms: 45000 } })`. Una opción sin definir (`undefined`) deja el valor de `qap_plan`. Un valor que no es entero, menor que 1 o mayor que el máximo se rechaza con `INVALID_LIMITS`.
-- **Qué ocurre al superarlo:** la función lanza `ProcessingLimitError` con `TIME_EXCEEDED`, `VOLUME_EXCEEDED` o `DEPTH_EXCEEDED`. El mensaje es corto y no cita el contenido del proyecto. `plan` y `qap_plan` responden `test_case_limit_exceeded`, con código 65 en el CLI. `qap_test` responde `status: blocked` con ese mismo código, o con `project_file_too_large` si lo que no cabe es un archivo o su análisis, y no ejecuta nada. `qap_status` sigue y avisa (`project_scan_skipped` o `legacy_project_state_unreadable`). Las demás herramientas de la lista anterior responden `processing_limit_exceeded`, nunca `execution_failed`; las que solo buscaban documentos para sugerirlos (`qap_init`, `qap_context_set`, `qap_context_ingest`) terminan y lo dicen en `advertencias`.
+- **Dónde se aplica:** los generadores de casos, el orden y los ciclos de las dependencias, la huella semántica, la detección de documentos y servicios, los candidatos a módulo, el informe de brechas, las preguntas de la entrevista y del onboarding, la escritura de casos por lotes (`FileSystemStorage.writeFiles`), y toda la llamada a `qap_plan`, incluida la huella de los casos. `qap_test` comprueba el plan antes de ejecutarlo con los mismos límites que `qap_plan`: tamaño de cada archivo y del módulo, número de casos, tiempo de análisis, plazo, volumen y memoria. El plazo empieza en esa comprobación y no cubre el resto de `qap_test`. `qap_plan` y esa comprobación analizan todos los casos del módulo en un solo tramo, sin comprobaciones del presupuesto entre caso y caso: ahí miden además la memoria antes de analizar cada caso (`ProcessingBudget.checkMemory`, que no mira el reloj).
+- **Cómo se configura:** solo desde código, con la opción `{ budget: new ProcessingBudget({ timeout_ms: 5000 }) }` de cada función. No hay variable de entorno ni opción del CLI. Sin la opción, cada llamada usa los valores por defecto, salvo `qap_plan`, que usa 30 000 ms y 1 000 000 de `items`; un host los cambia, también para la comprobación de `qap_test`, con `createMcpServer({ planLimits: { timeout_ms: 45000 } })`. `memory_mb` se configura igual, por ejemplo `createMcpServer({ planLimits: { memory_mb: 512 } })`, y `qap_plan` no cambia su valor por defecto; el CLI no tiene forma de cambiarlo. Una opción sin definir (`undefined`) deja el valor de `qap_plan`. Un valor que no es entero, menor que 1 o mayor que el máximo se rechaza con `INVALID_LIMITS`.
+- **Qué ocurre al superarlo:** la función lanza `ProcessingLimitError` con `TIME_EXCEEDED`, `VOLUME_EXCEEDED`, `DEPTH_EXCEEDED` o `MEMORY_EXCEEDED`. El mensaje es corto y no cita el contenido del proyecto. El plazo se comprueba antes que la memoria. Con la memoria, el mensaje es `Se superan los N MB de memoria del proceso (<etapa>).`, donde N es el tope efectivo, que puede ser menor que el configurado; `plan` y `qap_plan` lo dicen así («no cabe en la memoria del proceso», «no caben…», «no se pueden escribir los casos…») y nunca como que la operación «tarda»; `qap_status` avisa de que los documentos «no se pueden examinar con la memoria que el proceso tiene disponible» o, si el corte llega al interpretar el estado del proyecto, de que el archivo o la carpeta implicados «no se puede procesar con la memoria que el proceso tiene disponible»; y las operaciones de módulo de `qap_project` que calculan la huella semántica responden `module_operation_failed` con ese mensaje (código 1 en el CLI), no `module_file_too_large`. `plan` y `qap_plan` responden `test_case_limit_exceeded`, con código 65 en el CLI. `qap_test` responde `status: blocked` con ese mismo código, o con `project_file_too_large` si lo que no cabe es un archivo o su análisis, y no ejecuta nada. `qap_status` sigue y avisa (`project_scan_skipped` o `legacy_project_state_unreadable`). Las demás herramientas de la lista anterior responden `processing_limit_exceeded`, nunca `execution_failed`; las que solo buscaban documentos para sugerirlos (`qap_init`, `qap_context_set`, `qap_context_ingest`) terminan y lo dicen en `advertencias`.
 
 Las respuestas tampoco crecen sin tope con el contenido del proyecto:
 
@@ -400,7 +418,7 @@ Las respuestas tampoco crecen sin tope con el contenido del proyecto:
 
 `qap_plan` forma la respuesta antes de guardar `plan.json`, así que no puede fallar por ella con el plan ya cambiado. Si el guardado falla cuando el archivo ya se reemplazó, por ejemplo al liberar su bloqueo, comprueba que contiene el plan nuevo y responde `success`; `persistence_failed` significa que no lo contiene.
 
-`plan` tiene 30 s hasta que los casos están escritos, y dentro de ellos 10 s para generarlos, normalizarlos y validarlos; `qap_plan` tiene después otros 30 s. El volumen se decide antes de escribir. Si vence el plazo mientras escribe, se detiene entre dos archivos y dice cuántos quedaron: todos están completos, `plan.json` no cambia y repetir el comando continúa donde se quedó. Si vence el de `qap_plan`, los casos quedan escritos y `plan.json` no cambia. Fuera de esos plazos quedan el arranque y las comprobaciones de acceso anteriores a la herramienta.
+`plan` tiene 30 s hasta que los casos están escritos, y dentro de ellos 10 s para generarlos, normalizarlos y validarlos; `qap_plan` tiene después otros 30 s. El volumen se decide antes de escribir. Si vence el plazo mientras escribe, se detiene entre dos archivos y dice cuántos quedaron: todos están completos, `plan.json` no cambia y repetir el comando continúa donde se quedó. Si vence el de `qap_plan`, los casos quedan escritos y `plan.json` no cambia. Con la memoria ocurre lo mismo en los tres momentos, y el mensaje nombra la memoria y no el plazo: antes de escribir no se escribe nada; al escribir se detiene entre dos archivos y dice cuántos quedaron; y en `qap_plan` los casos quedan escritos y `plan.json` no cambia. Fuera de esos plazos quedan el arranque y las comprobaciones de acceso anteriores a la herramienta.
 
 La comprobación es cooperativa: el código la hace en cada vuelta de sus bucles. Para que entre dos comprobaciones no haya trabajo sin acotar, las expresiones que eran cuadráticas ahora son lineales y las dependencias se recorren sin recursión. Los topes que el CLI y los manejadores del MCP ponían desde fuera siguen como segunda barrera. Estos son los casos que los motivaron, medidos con esos topes externos:
 
@@ -413,7 +431,7 @@ La comprobación es cooperativa: el código la hace en cada vuelta de sus bucles
 | `engine/src/interview-engine.ts`: limpieza cuadrática de textos, llamada desde `knowledge/src/document-detector.ts` | `name` de `package.json` con 262 144 `<` | Más de 150 s | `status` terminaba en 12 s, con el aviso `project_scan_skipped` |
 | La misma limpieza, al preparar la entrevista o el siguiente paso | `label` o `text` de `selectors.json` o `description` de `rules.yaml` con más de 100 000 `<` | 40 s y más de 150 s | `status` terminaba en 7 s, con el aviso `legacy_project_state_unreadable` |
 
-Las cifras se midieron una vez con el ejecutable y la máquina sin carga. Las de `status` son anteriores a la limpieza lineal: ahora esos textos se procesan enteros, sin aviso. Las pruebas `processing-limits.test.ts` de `packages/knowledge` y de `packages/mcp` y `processing-budget.test.ts` de `packages/engine` fijan dónde corta `ProcessingBudget` con un reloj propio. No lo hacen con el tiempo de análisis de los YAML, que usa el reloj real: en una máquina muy lenta, una prueba que lee muchos casos puede fallar por él.
+Las cifras se midieron una vez con el ejecutable y la máquina sin carga. Las de `status` son anteriores a la limpieza lineal: ahora esos textos se procesan enteros, sin aviso. Las pruebas `processing-limits.test.ts` de `packages/knowledge` y de `packages/mcp` y `processing-budget.test.ts` de `packages/engine` fijan dónde corta `ProcessingBudget` con un reloj propio. El corte por memoria lo fijan con una sonda propia en lugar de la medida real, sin ocupar memoria: la de `packages/mcp` lo provoca en cada una de las medidas de una llamada a `qap_plan` y, dentro del lote, antes del primer caso, del segundo y del tercero, también en la comprobación del plan de `qap_test`; `plan-command.test.ts` de `packages/cli` fija lo que dice `plan`. Una prueba mide el proceso de verdad, con `planLimits: { memory_mb: 1 }`. El tiempo de análisis de los YAML usa el reloj real, pero en el servidor `ParseBudget` solo lo lee, y solo crea el hilo vigilante, a través de `watchdog` (`packages/mcp/src/handlers/status.handler.ts`), que las pruebas sustituyen. `processing-limits.test.ts` de `packages/mcp` cuenta los vigilantes sin temporizador: dos por llamada, con 3 casos y con 4 500, en `qap_plan` y en la comprobación del plan. `status-corrupt-project-files.test.ts` fija los cortes del lote con plazos de milisegundos, un reloj simulado y el corte real del motor. Donde una prueba no lo sustituye, el plazo sigue siendo el real.
 
 **900 reglas con rango (4 501 casos).** Medido con el ejecutable en Windows:
 
@@ -424,16 +442,20 @@ Las cifras se midieron una vez con el ejecutable y la máquina sin carga. Las de
 | Repetido sin cambios, dos ejecuciones | 24,0 s y 24,5 s, con código 0 |
 | 1 100 reglas (5 501 casos) | Código 65 en 1,2 s, sin escribir nada |
 
-Generar los casos nunca fue lo caro: el tiempo se iba en tomar un bloqueo por cada archivo escrito y en comprobar los enlaces de `.qa/`, resolviendo cada ruta varias veces. De los 26 s, unos 9 s son la escritura, y 6 s, la comprobación de enlaces. La prueba con 900 reglas de `packages/mcp/src/__tests__/processing-limits.test.ts` planifica los casos con el reloj del presupuesto parado y sin el reloj de análisis de YAML, así que su resultado no depende de la máquina. Ninguna prueba demuestra que esos 4 500 casos se analicen dentro de los 15 s reales: con el procesador muy ocupado, `qap_plan` puede responder `project_file_too_large` (`se agotaron los 15 s de análisis de la consulta`) aunque el módulo esté dentro de los límites de volumen, como ocurrió una vez al ejecutar en paralelo toda la batería de `@qap/mcp`. El caso no está en la batería del ejecutable: escribe miles de archivos y su duración sí depende de ella.
+Generar los casos nunca fue lo caro: el tiempo se iba en tomar un bloqueo por cada archivo escrito y en comprobar los enlaces de `.qa/`, resolviendo cada ruta varias veces. De los 26 s, unos 9 s son la escritura, y 6 s, la comprobación de enlaces. La prueba con 900 reglas de `packages/mcp/src/__tests__/processing-limits.test.ts` planifica los casos con el reloj del presupuesto parado y sin el reloj de análisis de YAML, así que su resultado no depende de la máquina. Con el procesador muy ocupado, `qap_plan` llegó a responder `project_file_too_large` (`se agotaron los 15 s de análisis de la consulta`) con ese módulo, que está dentro de los límites de volumen: ocurrió una vez al ejecutar en paralelo toda la batería de `@qap/mcp`. La causa era que cada caso abría su propio hilo vigilante y el tiempo de crearlo se descontaba de los 15 s: un cuarto de milisegundo con la máquina sin carga y una décima de segundo con 20 procesos ocupando el procesador (medido una vez), es decir, unos 450 s para 4 500 casos. Ahora los casos se analizan en un lote con un solo vigilante, y la llamada abre dos, sea cual sea su número. Lo fija, en el mismo archivo, la prueba «con la CPU ocupada, 4500 casos caben en los 15 s de análisis»: con un reloj simulado que cobra 100 ms por vigilante, los 4 500 casos gastan 200 ms del plazo y el plan se guarda. No se ha repetido con carga real. El caso no está en la batería del ejecutable: escribe miles de archivos y su duración sí depende de ella.
 
 **Lo que queda abierto.**
 
 - Fuera de la lista «Dónde se aplica» no hay presupuesto. Por ejemplo, `qap_plan` con `case_workflow`, el resto de `qap_test`, que lee `environments.yaml` sin límite, y los archivos del proyecto que leen otras herramientas.
-- El presupuesto limita el tiempo y el volumen, no la memoria del proceso. Contenido hostil dentro de los límites de tamaño puede todavía ocupar mucha: `qap_plan` y `qap_test` tienen a la vez en memoria todos los casos ejecutables del módulo, y un texto de 256 KB entre comillas dobles ocupa unos 8 MB una vez analizado. Con 125 casos así, que caben en los 32 MB, `qap_plan` agota un proceso limitado a 256 MB.
+- El tope de memoria es cooperativo y mide el heap de V8 de todo el proceso, con la basura aún sin recoger y lo que ocupe el host; no cuenta la memoria de fuera del heap (los `Buffer`, por ejemplo). No interrumpe una operación en curso: lo que un solo análisis o una sola asignación ocupe entre dos medidas no se corta. Un host que ya ocupa más que el tope recibe el bloqueo en la primera medida. El caso que lo motivó: `qap_plan` y `qap_test` tienen a la vez en memoria todos los casos ejecutables del módulo, y un texto de 256 KB entre comillas dobles ocupa unos 8 MB una vez analizado; 125 casos así caben en los 32 MB del módulo. Medido una vez con Node 24.15 en Windows, llamando a `qap_plan` del paquete compilado (no está en la batería): sin opciones de Node, responde `test_case_limit_exceeded` al llegar a 1 024 MB, en la lectura de los casos y a los 5,7 s, sin tocar `plan.json`; con `--max-old-space-size=256` (tope efectivo de 224 MB) responde lo mismo tras analizar 18 casos, y con `512` (352 MB), tras 33, cuando con la medida anulada el proceso moría en ambos con código 134. Con `--max-old-space-size=128` sigue muriendo con 134 aunque el tope esté activo: el motor declara allí 320 MB de límite, el tope efectivo queda en 160 MB y la memoria se agota antes (la causa se deduce de esas cifras, sin más prueba).
 - No interrumpe una operación en curso: una lectura de disco, el formato de un caso o la validación de uno contra el esquema terminan antes de la siguiente comprobación. Con los casos generados las acota el tope de 256 KB por caso.
 - Los plazos no se adaptan a la máquina: en una bastante más lenta, un módulo grande que antes terminaba tarde se detiene con `test_case_limit_exceeded`.
 - La comprobación de enlaces de `.qa/` que hace `qap_plan` no se interrumpe a medias: si agota el plazo, se detiene al terminarla y el mensaje lo dice. Ver [coste por volumen](#coste-por-volumen).
 - El analizador de rutas del código (`knowledge/src/route-scanner.ts`), que usan otras herramientas del MCP, tiene sus propios límites de archivos y de tiempo, que comprueba entre archivos y no dentro de uno.
+- Solo `qap_plan` y la comprobación del plan de `qap_test` analizan los casos con un vigilante por lote. El CLI, `qap_status` y las operaciones de módulo de `qap_project` siguen abriendo uno por archivo y descontando de sus 15 s el tiempo de crearlo: con miles de YAML y el procesador muy ocupado pueden agotar el plazo aunque los archivos sean pequeños (deducido del código y de la medición anterior, sin prueba).
+- El análisis del lote es un tramo síncrono de hasta 15 s: mientras dura, el servidor no atiende cancelaciones ni otras peticiones.
+- Los textos de todos los casos del módulo, hasta 32 MB, están en memoria a la vez antes de analizarse y se sueltan al terminar de cargarlos. Además, tras un caso que no se puede analizar ya se han leído los archivos siguientes; el resultado es el mismo.
+- La mejora con el procesador ocupado está probada con un reloj simulado, no con carga real.
 
 ### Dos comandos a la vez
 

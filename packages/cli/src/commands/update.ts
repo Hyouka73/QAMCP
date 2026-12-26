@@ -2,9 +2,9 @@ import { join } from 'node:path';
 
 import { confirm } from '@inquirer/prompts';
 
-import { DataError } from '../errors.js';
+import { CliError, DataError } from '../errors.js';
 import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
-import type { ToolPayload } from '../lib/project-tool.js';
+import { printable, type ToolPayload } from '../lib/project-tool.js';
 
 export interface UpdateCommandOptions {
   /** Aplica los cambios sin pedir confirmación. */
@@ -31,6 +31,8 @@ interface UpdatePreview {
   diff: DiffEntry[];
   /** Solo si hay diferencias. Vale mientras no cambien los archivos que se compararon. */
   confirmation_token?: string;
+  /** Archivos de la vista `default` que QAP seguirá leyendo en lugar de los que se actualizan. */
+  shadowed_by?: unknown;
 }
 
 function printDiff(diffs: DiffEntry[]): void {
@@ -53,6 +55,37 @@ function printBackup({ backup_path: path }: ToolPayload): void {
   if (typeof path === 'string') console.log(`Respaldo creado en: ${join(process.cwd(), ...path.split('/'))}`);
 }
 
+function printShadowingViews(views: unknown): void {
+  if (!Array.isArray(views)) return;
+  for (const view of views as unknown[]) {
+    if (typeof view === 'string') console.log(printable(`Aviso: ${view} tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.`));
+  }
+}
+
+const isDiffEntry = (value: unknown): value is DiffEntry => {
+  const entry = value as Partial<DiffEntry> | null;
+  return typeof entry === 'object' && entry !== null &&
+    typeof entry.field === 'string' && typeof entry.before === 'string' && typeof entry.after === 'string';
+};
+
+/** Tras un fallo de la aplicación: dónde está el respaldo y, si el servidor lo dice, qué cambios llegaron a escribirse. */
+function printIncomplete(payload: ToolPayload): void {
+  printBackup(payload);
+  const { applied, pending } = payload;
+  if (!Array.isArray(applied) || !Array.isArray(pending)) return;
+  const written = (applied as unknown[]).filter(isDiffEntry);
+  console.log(`Cambios escritos antes del fallo (${written.length} de ${applied.length + pending.length})${written.length === 0 ? ': ninguno.' : ':'}`);
+  for (const { field } of written) console.log(`  - ${field}`);
+}
+
+/** Cuántas entradas del diff mostrado confirma el servidor, en la misma posición y con los mismos valores. */
+function countConfirmed(shown: DiffEntry[], applied: unknown[]): number {
+  return shown.filter(({ field, before, after }, index) => {
+    const entry = applied[index];
+    return isDiffEntry(entry) && entry.field === field && entry.before === before && entry.after === after;
+  }).length;
+}
+
 export async function handleUpdate(moduleName?: string, options: UpdateCommandOptions = {}): Promise<void> {
   if (!moduleName) {
     throw new DataError('Debe especificar un módulo para actualizar (ej. "qap update <module>").');
@@ -64,7 +97,7 @@ export async function handleUpdate(moduleName?: string, options: UpdateCommandOp
   // Las dos llamadas deben decir lo mismo: el token no autoriza a incluir archivos que la vista previa dejó fuera.
   const target = { module_key: moduleName, include_protected: Boolean(options.force) };
   const preview = await callModuleTool('qap_project', { action: 'module_update_preview', ...target }, printProtectedFiles);
-  const { diff: diffs, confirmation_token } = preview as unknown as UpdatePreview;
+  const { diff: diffs, confirmation_token, shadowed_by: shadowingViews } = preview as unknown as UpdatePreview;
   printProtectedFiles(preview);
 
   console.log(`\n=== Diff para el módulo '${moduleName}' ===`);
@@ -73,6 +106,7 @@ export async function handleUpdate(moduleName?: string, options: UpdateCommandOp
     return;
   }
   printDiff(diffs);
+  printShadowingViews(shadowingViews);
   console.log('');
 
   if (options.dryRun) {
@@ -91,7 +125,17 @@ export async function handleUpdate(moduleName?: string, options: UpdateCommandOp
     }
   }
 
-  const applied = await callModuleTool('qap_project', { action: 'module_update_apply', ...target, confirmation_token }, printBackup);
+  const applied = await callModuleTool('qap_project', { action: 'module_update_apply', ...target, confirmation_token }, printIncomplete);
   printBackup(applied);
-  console.log(`✔ Módulo '${moduleName}' actualizado (${String(applied.applied_count)} campo(s) aplicados). Hash semántico recalculado.`);
+  // El éxito se anuncia solo si el servidor confirma, uno por uno, los cambios que se mostraron.
+  const confirmed = Array.isArray(applied.applied) ? applied.applied as unknown[] : [];
+  const matching = countConfirmed(diffs, confirmed);
+  if (matching !== diffs.length || confirmed.length !== diffs.length) {
+    const unexpected = confirmed.length > diffs.length ? ` y ${confirmed.length - diffs.length} que no se mostraron` : '';
+    const restore = typeof applied.backup_id === 'string'
+      ? ` Restaura el estado anterior con 'qap rollback ${moduleName} --to ${applied.backup_id}'.` : '';
+    throw new CliError(`La actualización del módulo '${moduleName}' no coincide con la vista previa: ` +
+      `el servidor confirmó ${matching} de ${diffs.length} cambio(s)${unexpected}.${restore}`);
+  }
+  console.log(`✔ Módulo '${moduleName}' actualizado (${diffs.length} campo(s) aplicados). Hash semántico recalculado.`);
 }

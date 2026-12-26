@@ -12,7 +12,7 @@ import YAML from 'yaml';
 
 import { ApplicationServiceError } from '../application/application-service.js';
 import { McpToolError } from '../dispatcher.js';
-import { ParseBudget, StatusHandler } from '../handlers/status.handler.js';
+import { OutOfTimeError, ParseBudget, StatusHandler, watchdog } from '../handlers/status.handler.js';
 import { acquireProjectOperation, ProjectOperationError } from '../project-reset.js';
 
 import { createAuthorizedMcpServer, testHost } from './fixtures/authorized-host.js';
@@ -799,6 +799,70 @@ describe('especificación de archivos corruptos', () => {
       expect(Error.stackTraceLimit).toBe(stackTraceLimit);
     });
 
+    describe('en un lote, con un solo vigilante para todos sus archivos', () => {
+      const FILE_SPENT = 'tarda más de 5 s en analizarse';
+      const CALL_SPENT = 'no se ha analizado: se agotaron los 15 s de análisis de la consulta; tampoco los YAML siguientes';
+      /** El reloj con el que `ParseBudget` mide: el vigilante corta con el real. */
+      const clock = () => { const time = { now: 0 }; vi.spyOn(watchdog, 'now').mockImplementation(() => time.now); return time; };
+      afterEach(() => { vi.restoreAllMocks(); });
+
+      it('corta el trabajo que no termina al vencer el plazo de la consulta, y la deja agotada', () => {
+        const { stackTraceLimit } = Error;
+        const opened = vi.spyOn(watchdog, 'run');
+        const budget = new ParseBudget(250, 100);
+        let current = 0;
+        expect(() => budget.batch(() => { for (; current < 5; current += 1) budget.run(current === 2 ? forever : () => 1); })).toThrow(OutOfTimeError);
+        expect([current, opened.mock.calls.map(([, timeout]) => timeout), Error.stackTraceLimit]).toEqual([2, [250], stackTraceLimit]);
+        // Fuera del lote vuelve a tener su vigilante, con el milisegundo que pueda quedar.
+        expect(() => budget.run(forever)).toThrow(new OutOfTimeError(CALL_SPENT));
+        expect(() => budget.batch(forever)).toThrow(new OutOfTimeError(CALL_SPENT));
+      });
+
+      it.each([[99, CALL_SPENT], [100, FILE_SPENT]])('del archivo cortado cuando llevaba %i ms de sus 100 dice: %s', (elapsed, reason) => {
+        const time = clock();
+        const budget = new ParseBudget(250, 100);
+        expect(() => budget.batch(() => { budget.run(() => 1); budget.run(() => { time.now += elapsed; return forever(); }); })).toThrow(new OutOfTimeError(reason));
+      });
+
+      it('el archivo lento que termina se rechaza como fuera de un lote, también si termina con un error', () => {
+        const time = clock();
+        const opened = vi.spyOn(watchdog, 'run');
+        const error = new SyntaxError('x');
+        const taking = (elapsed: number, work: () => unknown) => () => {
+          const budget = new ParseBudget();
+          return budget.batch(() => [budget.run(() => 1), budget.run(() => { time.now += elapsed; return work(); })]);
+        };
+        expect(taking(5_000, () => 7)()).toEqual([1, 7]);
+        expect(taking(5_000, () => { throw error; })).toThrow(error);
+        expect(taking(5_001, () => 7)).toThrow(new OutOfTimeError(FILE_SPENT));
+        expect(taking(5_001, () => { throw error; })).toThrow(new OutOfTimeError(FILE_SPENT));
+        expect(opened).toHaveBeenCalledTimes(4);
+      });
+
+      it('muchos archivos rápidos que juntos agotan el plazo de la consulta', () => {
+        clock();
+        const opened = vi.spyOn(watchdog, 'run');
+        const budget = new ParseBudget(200, 100);
+        let files = 0;
+        expect(() => budget.batch(() => { for (;;) budget.run(() => { files += 1; }); })).toThrow(new OutOfTimeError(CALL_SPENT));
+        expect([files > 0, opened.mock.calls.length]).toEqual([true, 1]);
+      });
+
+      it('conserva los errores, los resultados y la configuración de las trazas, y no abre otro dentro ni ninguno sin plazo', () => {
+        const { stackTraceLimit } = Error;
+        const opened = vi.spyOn(watchdog, 'run');
+        const error = new SyntaxError('x');
+        const budget = new ParseBudget();
+        expect(budget.batch(() => [budget.run(() => 7), budget.batch(() => budget.run(() => Error.stackTraceLimit))])).toEqual([7, 0]);
+        expect(() => budget.batch(() => budget.run(() => { throw error; }))).toThrow(error);
+        expect([opened.mock.calls.length, Error.stackTraceLimit]).toEqual([2, stackTraceLimit]);
+        expect(budget.run(() => 8)).toBe(8);
+        expect(opened).toHaveBeenCalledTimes(3);
+        expect(() => new ParseBudget(0).batch(() => 1)).toThrow(new OutOfTimeError(CALL_SPENT));
+        expect(opened).toHaveBeenCalledTimes(3);
+      });
+    });
+
     const COSTLY: ReadonlyArray<readonly [string, string]> = [
       ['un error por carácter', `a: ${'}'.repeat(LIMIT - 3)}`], ['escapes no válidos', `z: "${'\\x'.repeat(LIMIT / 2 - 3)}"`],
       ['comas sueltas', `[${','.repeat(LIMIT - 2)}]`], ['anclas repetidas', '& '.repeat(LIMIT / 2)],
@@ -838,7 +902,7 @@ describe('especificación de archivos corruptos', () => {
       const stuck = (matches: (stage: string) => boolean) => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
         .mockImplementation((stage) => { if (matches(stage)) for (;;); });
       const searching = (stage: string) => stage.startsWith('detección');
-      const exceeded = (code: 'TIME_EXCEEDED' | 'VOLUME_EXCEEDED') => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
+      const exceeded = (code: 'TIME_EXCEEDED' | 'VOLUME_EXCEEDED' | 'MEMORY_EXCEEDED') => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
         .mockImplementation(() => { throw new ProcessingLimitError(code, 'Tope (prueba).'); });
       afterEach(() => { vi.restoreAllMocks(); });
       const SLOW = 'contiene textos que tardan demasiado en procesarse (más de 5 s)';
@@ -857,6 +921,7 @@ describe('especificación de archivos corruptos', () => {
 
       it.each([
         ['TIME_EXCEEDED', 'tardan más de 10 s en examinarse'], ['VOLUME_EXCEEDED', 'son demasiados para examinarlos'],
+        ['MEMORY_EXCEEDED', 'no se pueden examinar con la memoria que el proceso tiene disponible'],
       ] as const)('%s al buscar documentos avisa', async (code, motivo) => {
         exceeded(code);
         const { isError, data } = await project.query();
@@ -865,15 +930,17 @@ describe('especificación de archivos corruptos', () => {
           motivo: `o los documentos del proyecto ${motivo}; no se buscan documentos ni servicios del proyecto` }]]);
       });
 
-      it('superar un límite al preparar la entrevista avisa', async () => {
+      it.each([
+        ['VOLUME_EXCEEDED', 'contiene demasiados datos'], ['MEMORY_EXCEEDED', 'no se puede procesar con la memoria que el proceso tiene disponible'],
+      ] as const)('superar un límite al preparar la entrevista avisa (%s)', async (code, motivo) => {
         project.put(VIEW, 'routes: []\n');
         project.put(RULES, 'rules:\n  - {id: a, source: dom, status: inferred, category: campo, description: x}\n');
         vi.spyOn(ProcessingBudget.prototype, 'checkTime').mockImplementation((stage) => {
-          if (!searching(stage)) throw new ProcessingLimitError('VOLUME_EXCEEDED', 'Tope (prueba).');
+          if (!searching(stage)) throw new ProcessingLimitError(code, 'Tope (prueba).');
         });
         const { isError, data } = await project.query();
         expect([isError, data.advertencias_archivos]).toEqual([false, [{ codigo: 'legacy_project_state_unreadable', archivo: '.qa/modules/checkout',
-          motivo: 'contiene demasiados datos. Tope (prueba).' }]]);
+          motivo: `${motivo}. Tope (prueba).` }]]);
       });
 
       it('un package.json caro de examinar se procesa entero, y si el trabajo no termina se corta y avisa', async () => {
