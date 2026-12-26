@@ -88,6 +88,7 @@ describe('P0.1 · Transferencia A→B con Chromium real', () => {
     const orchestrator = new FlowOrchestrator(storage, runner, lockManager, flowStore);
 
     const caseA: TCCase = {
+      _version: '1',
       id: 'TC-A-001',
       name: 'Capturar ID sintético en módulo A',
       steps: [
@@ -97,6 +98,7 @@ describe('P0.1 · Transferencia A→B con Chromium real', () => {
     };
 
     const caseB: TCCase = {
+      _version: '1',
       id: 'TC-B-001',
       name: 'Verificar registro en módulo B con ID de A',
       steps: [
@@ -152,12 +154,14 @@ describe('P0.1 · Transferencia A→B con Chromium real', () => {
     const orchestrator = new FlowOrchestrator(storage, runner, lockManager, flowStore);
 
     const caseA: TCCase = {
+      _version: '1',
       id: 'TC-A-NOCAP',
       name: 'Módulo A sin capturar la variable esperada',
       steps: [{ type: 'navigate', url: `${baseUrl}/module-a` }],
     };
 
     const caseB: TCCase = {
+      _version: '1',
       id: 'TC-B-NEEDS-CAP',
       name: 'Módulo B requiere variable de flujo faltante',
       steps: [
