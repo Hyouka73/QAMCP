@@ -1,4 +1,4 @@
-import { appendFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,6 +52,14 @@ afterEach(() => {
   rmdirOrUnlinkJunction(join(workspace, isOutside ? 'sub' : 'enlace'));
   rmSync(base, { recursive: true, force: true });
 });
+
+/**
+ * La ruta real del workspace. No siempre es `workspace`: el directorio temporal puede venir con un
+ * nombre corto de Windows (RUNNER~1) o a través de un enlace, y `realPath` es siempre la ruta resuelta.
+ */
+function realWorkspace(): string {
+  return realpathSync.native(workspace);
+}
 
 function rmdirOrUnlinkJunction(path: string): void {
   if (process.platform === 'win32') rmdirSync(path);
@@ -128,9 +136,9 @@ describe('rutas', () => {
   it('si la raíz es un enlace, admite rutas absolutas por el enlace y por su destino', async () => {
     symlinkSync(workspace, join(base, 'raiz'), 'junction');
     try {
-      for (const path of ['sub/x.csv', join(base, 'raiz', 'sub', 'x.csv'), join(workspace, 'sub', 'x.csv')]) {
+      for (const path of ['sub/x.csv', join(base, 'raiz', 'sub', 'x.csv'), join(realWorkspace(), 'sub', 'x.csv')]) {
         expect(await confineExistingPath(join(base, 'raiz'), path), path)
-          .toEqual({ ok: true, value: { realPath: join(workspace, 'sub', 'x.csv'), workspacePath: 'sub/x.csv' } });
+          .toEqual({ ok: true, value: { realPath: join(realWorkspace(), 'sub', 'x.csv'), workspacePath: 'sub/x.csv' } });
       }
     } finally {
       rmdirOrUnlinkJunction(join(base, 'raiz'));
@@ -142,7 +150,7 @@ describe('directorio confinado', () => {
   it('lo crea por tramos, o usa el que haya', async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       expect(await ensureConfinedDirectory(workspace, join('nuevo', 'dentro')))
-        .toEqual({ ok: true, value: { realPath: join(workspace, 'nuevo', 'dentro'), workspacePath: 'nuevo/dentro' } });
+        .toEqual({ ok: true, value: { realPath: join(realWorkspace(), 'nuevo', 'dentro'), workspacePath: 'nuevo/dentro' } });
     }
   });
 
