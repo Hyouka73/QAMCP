@@ -63,6 +63,24 @@ const lifecycle = (phase: string, extra: Record<string, unknown> = {}): string =
   _version: '1', phase, session: { id: '', started_at: '', plan: [] }, modules: {}, history: [], ...extra,
 });
 
+/**
+ * Ninguna prueba de este archivo trata de la memoria real del proceso: las que prueban ese tope lo inyectan (`exceeded`).
+ * `ProcessingBudget` compara con su tope el heap usado de V8, que incluye la basura que el motor aún no ha recolectado: depende
+ * de la máquina y de cuándo recolecta. Tras los YAML costosos quedan cientos de MB sin recolectar; en el CI pasaron de 1024 MB
+ * y `qap_status` añadió avisos de memoria a listas que aquí se afirman exactas. Forzar la recolección solo lo haría menos
+ * probable, porque se seguiría midiendo el proceso. Por eso aquí no se mide; se repone antes de cada prueba porque varios
+ * `afterEach` restauran todas las sustituciones.
+ */
+beforeEach(() => {
+  vi.spyOn(ProcessingBudget.prototype as unknown as { measureMemory(stage: string): void }, 'measureMemory').mockImplementation(() => {});
+});
+
+it('la memoria real del proceso no decide el resultado de las pruebas de este archivo', () => {
+  // Si el presupuesto dejara de medir por donde se sustituye, este archivo volvería a depender del heap sin que nada lo dijera.
+  const full = new ProcessingBudget({}, () => 0, () => ({ used: Infinity, limit: 0 }));
+  expect(() => { full.checkTime('prueba'); full.checkMemory('prueba'); }).not.toThrow();
+});
+
 describe('qap_status con archivos de proyecto corruptos', () => {
   let root: string;
   let client: Client;
