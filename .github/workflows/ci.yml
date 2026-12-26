@@ -89,9 +89,12 @@ jobs:
         run: pnpm --filter @qap/playwright-runner exec playwright-core install chromium
         timeout-minutes: 10
 
-      # Un paquete cada vez y en orden topológico: varias baterías abren puertos, navegadores y bases
-      # SQLite, y en paralelo se quitan tiempo unas a otras. --no-bail recorre los 14 aunque uno
-      # falle, y el paso termina con error si alguno falló.
+      # Un paquete cada vez: varias baterías abren puertos, navegadores y bases SQLite, y en paralelo
+      # se quitan tiempo unas a otras. scripts/test-all.mjs ejecuta `pnpm run test` en cada paquete,
+      # en orden alfabético de carpeta, y no se detiene en el primer fallo: recorre los 14, imprime un
+      # resumen por paquete y termina con error si alguno falló. No se usa `pnpm -r --no-bail test`:
+      # cuando un paquete falla, pnpm no ejecuta los que dependen de él y su estado queda oculto.
+      # El script detiene el paquete que pase de 60 min; el tope del paso cubre la batería entera.
       - name: Ejecutar las pruebas
-        run: pnpm -r --workspace-concurrency=1 --no-bail test
+        run: pnpm test:ci
         timeout-minutes: 120
