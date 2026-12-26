@@ -218,7 +218,7 @@ export function registerCommands(program: Command): void {
   program
     .command('update [module]')
     .description('Actualiza un módulo con diff de selectores, respaldo previo y recálculo de hash')
-    .option('-y, --yes', 'Aplica los cambios sin pedir confirmación')
+    .option('-y, --yes', 'Aplica los cambios sin pedir confirmación (obligatorio para aplicar si no hay terminal interactiva)')
     .option('--dry-run', 'Muestra el diff sin modificar archivos')
     .option('--force', 'Ignora la protección manually_edited: true')
     .action(async (moduleName?: string, options?: { yes?: boolean; dryRun?: boolean; force?: boolean }) => {

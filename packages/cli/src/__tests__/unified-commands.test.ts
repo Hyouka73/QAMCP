@@ -282,15 +282,21 @@ Total encontrados: 2
     });
 
     it('update no escribe nada si los archivos cambian durante la pregunta', async () => {
-      let edited: Record<string, string> = {};
-      confirm.mockImplementation(() => {
-        write(`${MODULE}/context.yaml`, `${CONTEXT}nota: editado a mano\n`);
-        edited = tree();
-        return Promise.resolve(true);
-      });
-      expect(await qap('update', 'checkout')).toMatchObject({ code: 69, error: "Los archivos del módulo 'checkout' cambiaron después de la vista previa; " +
-        'no se modificó nada. Repite el comando para ver el estado actual.' });
-      expect(tree()).toEqual(edited);
+      const { isTTY } = process.stdin;
+      // La pregunta solo se hace con terminal: sin ella el comando termina antes, con código 2.
+      process.stdin.isTTY = true;
+      try {
+        let edited: Record<string, string> = {};
+        confirm.mockImplementation(() => {
+          write(`${MODULE}/context.yaml`, `${CONTEXT}nota: editado a mano\n`);
+          edited = tree();
+          return Promise.resolve(true);
+        });
+        expect(await qap('update', 'checkout')).toMatchObject({ code: 69, error: "Los archivos del módulo 'checkout' cambiaron después de la vista previa; " +
+          'no se modificó nada. Repite el comando para ver el estado actual.' });
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(tree()).toEqual(edited);
+      } finally { process.stdin.isTTY = isTTY; }
     });
 
     it('rollback --to sin módulo restaura el identificador indicado', async () => {
@@ -401,6 +407,18 @@ Total encontrados: 2
       expect(stderr).not.toContain('qap: error');
       expect(status).toBe(0);
       expect(read(`${MODULE}/context.yaml`)).toContain('nueva');
+    }, 60_000);
+
+    it('update sin --yes con la entrada redirigida termina en 2 y no modifica nada', () => {
+      authorizeProject(root);
+      const before = tree();
+      const { status, stdout, stderr } = run(['update', 'checkout']);
+      expect(stderr).toMatch(/^qap: error: No hay una terminal interactiva .*--yes.* No se modificó nada\.$/m);
+      expect(status).toBe(ExitCode.USAGE);
+      expect(stdout).toContain("=== Diff para el módulo 'checkout' ===");
+      expect(stdout).not.toContain('actualizado');
+      expect(stdout).not.toContain('Respaldo creado');
+      expect(tree()).toEqual(before);
     }, 60_000);
 
     it('rollback sin --yes con la entrada redirigida termina en 2 y no restaura', () => {
