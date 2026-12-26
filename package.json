@@ -8,6 +8,8 @@
     "clean": "pnpm run -r --if-present clean",
     "lint": "eslint .",
     "test": "pnpm run -r --if-present test",
+    "test:ci": "node scripts/test-all.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
     "release:check": "node scripts/release-check.mjs"
   },
   "devDependencies": {

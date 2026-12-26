@@ -1,5 +1,5 @@
 import { chromium, type Browser, type BrowserContext } from 'playwright-core';
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import type { AuthProfile } from '@qap/shared';
 
 import { executeAutoLogin, InteractiveLoginRequired } from '../modes/auto-login.js';
@@ -13,6 +13,15 @@ describe('executeAutoLogin (S2-004)', () => {
 
   const TEST_USERNAME = 'usuario-test';
   const TEST_PASSWORD = 'clave-test-123';
+
+  // Contrato vigente de las opciones: quien acota el login declara el origen exacto permitido,
+  // además del plazo, igual que los llamadores acotados de producción (verified-handoff en
+  // @qap/mcp). El otro llamador, session-resolver en @qap/playwright-runner, no pasa opciones y
+  // deja que el origen se derive de login_route; ese camino lo cubren las pruebas sin opciones.
+  const opcionesAcotadas = (timeoutMs: number): { origin: string; timeoutMs: number } => ({
+    origin: new URL(mockServer.url).origin,
+    timeoutMs,
+  });
 
   beforeAll(async () => {
     mockServer = await startMockLoginServer(TEST_USERNAME, TEST_PASSWORD);
@@ -98,6 +107,42 @@ describe('executeAutoLogin (S2-004)', () => {
     ).rejects.toThrow(/login_route/);
   });
 
+  it('debe rechazar sin navegar cuando login_route queda fuera del origen acotado', async () => {
+    const profile: AuthProfile = {
+      id: 'perfil-origen-ajeno',
+      env: 'local',
+      username: TEST_USERNAME,
+      credential_source: 'keychain',
+      login_mode: 'auto',
+      login_route: `${mockServer.url}/login`,
+      post_login_condition: { type: 'url_contains', value: '/dashboard' },
+    };
+
+    // Se observa la apertura y no el estado final: executeAutoLogin cierra su página al salir,
+    // así que context.pages() quedaría vacío aunque hubiese llegado a abrir una.
+    const abrirPagina = vi.spyOn(context, 'newPage');
+    let paginasAbiertas = 0;
+    context.on('page', () => {
+      paginasAbiertas += 1;
+    });
+
+    try {
+      await expect(
+        executeAutoLogin(
+          profile,
+          { username: TEST_USERNAME, password: TEST_PASSWORD },
+          context,
+          { origin: 'http://origen-ajeno.invalid', timeoutMs: 3000 }
+        )
+      ).rejects.toMatchObject({ reason: 'login_navigation_failed' });
+
+      expect(abrirPagina).not.toHaveBeenCalled();
+      expect(paginasAbiertas).toBe(0);
+    } finally {
+      abrirPagina.mockRestore();
+    }
+  });
+
   it('no debe atribuir fallo de credenciales incorrectas a CAPTCHA sin evidencia de reto interactivo visible', async () => {
     const profile: AuthProfile = {
       id: 'perfil-cred-invalida',
@@ -117,7 +162,7 @@ describe('executeAutoLogin (S2-004)', () => {
         profile,
         { username: 'usuario-inexistente', password: 'wrong-password' },
         context,
-        { timeoutMs: 3000 }
+        opcionesAcotadas(3000)
       );
       expect.unreachable('Debió fallar el login con credenciales incorrectas');
     } catch (err) {
@@ -174,7 +219,7 @@ describe('executeAutoLogin (S2-004)', () => {
         },
         { username: TEST_USERNAME, password: TEST_PASSWORD },
         context,
-        { timeoutMs: 3000 }
+        opcionesAcotadas(3000)
       )
     ).rejects.toMatchObject({ reason: 'submit_button_disabled' });
 
@@ -194,7 +239,7 @@ describe('executeAutoLogin (S2-004)', () => {
           },
           { username: TEST_USERNAME, password: TEST_PASSWORD },
           ctx2,
-          { timeoutMs: 3000 }
+          opcionesAcotadas(3000)
         )
       ).rejects.toMatchObject({ reason: 'login_form_not_found' });
     } finally {
@@ -217,7 +262,7 @@ describe('executeAutoLogin (S2-004)', () => {
           },
           { username: TEST_USERNAME, password: TEST_PASSWORD },
           ctx3,
-          { timeoutMs: 3000 }
+          opcionesAcotadas(3000)
         )
       ).rejects.toMatchObject({ reason: 'challenge_detected' });
     } finally {

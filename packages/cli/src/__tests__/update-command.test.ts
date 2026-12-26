@@ -14,6 +14,7 @@ const { confirmMock } = vi.hoisted(() => ({ confirmMock: vi.fn() }));
 vi.mock('@inquirer/prompts', () => ({ confirm: confirmMock }));
 
 describe('qap update (S75-015)', () => {
+  const { isTTY } = process.stdin;
   let rootDir: string;
   let originalCwd: string;
   let logSpy: ReturnType<typeof vi.spyOn>;
@@ -30,9 +31,12 @@ describe('qap update (S75-015)', () => {
     process.chdir(rootDir);
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     confirmMock.mockReset();
+    // Sin terminal por defecto, como en un script: la prueba que pregunta declara la suya.
+    process.stdin.isTTY = false;
   });
 
   afterEach(() => {
+    process.stdin.isTTY = isTTY;
     process.chdir(originalCwd);
     rmSync(rootDir, { recursive: true, force: true });
     vi.restoreAllMocks();
@@ -91,7 +95,8 @@ describe('qap update (S75-015)', () => {
     expect(logged()).toContain('#email-input');
   });
 
-  it('sin --yes pide confirmación y, si se rechaza, no modifica ni respalda', async () => {
+  it('sin --yes y con terminal pide confirmación y, si se rechaza, no modifica ni respalda', async () => {
+    process.stdin.isTTY = true;
     confirmMock.mockResolvedValue(false);
     seedModule();
     seedDiscoveredCache();
@@ -103,7 +108,8 @@ describe('qap update (S75-015)', () => {
     expect(existsSync(backupsDir())).toBe(false);
   });
 
-  it('sin --yes pide confirmación y, si se acepta, aplica los cambios', async () => {
+  it('sin --yes y con terminal pide confirmación y, si se acepta, aplica los cambios', async () => {
+    process.stdin.isTTY = true;
     confirmMock.mockResolvedValue(true);
     seedModule();
     seedDiscoveredCache();

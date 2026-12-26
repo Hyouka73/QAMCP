@@ -13,7 +13,12 @@ it('survives a physically killed publisher and recovers without exposing or dele
   const reporterUrl = pathToFileURL(path.resolve('../reporter/dist/index.js')).href;
   const { QapDatabase, startViewerServer } = await import(reporterUrl);
   const accessToken = crypto.randomUUID();
-  const viewerAuth = { headers: { authorization: 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64') } };
+  // El visor vive en este mismo proceso y la prueba bloquea el bucle de eventos (spawnSync, SQLite síncrono) entre peticiones.
+  // Si el bloqueo supera el keepAliveTimeout del servidor (5 s, habitual con la suite en paralelo), el servidor cierra la
+  // conexión en reposo sin que el cliente llegue a enterarse y la siguiente petición la reutiliza: ECONNRESET.
+  // Cada petición abre y cierra su propia conexión, así el resultado no depende de la duración del bloqueo.
+  const noReuse = { connection: 'close' };
+  const viewerAuth = { headers: { ...noReuse, authorization: 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64') } };
   const viewer = await startViewerServer({ accessToken, storage: { getProjectRoot: () => root }, port: 0, host: '127.0.0.1', silent: true });
   const runner = new PlaywrightRunner({ projectRoot: root });
   const plan = { modules: ['demo'], cases: ['TC-1'], environment: 'local' };
@@ -65,7 +70,7 @@ it('survives a physically killed publisher and recovers without exposing or dele
     const screenshotUrl = `${viewer.url}/artifacts/${pending.result.artifacts!.screenshots![0].replace(/^\.qa\//, '')}`;
     expect((await fetch(runUrl, viewerAuth)).status).toBe(404);
     expect((await fetch(screenshotUrl, viewerAuth)).status).toBe(404);
-    expect((await fetch(`${viewer.url}/api/runs/already-committed`)).status).toBe(401);
+    expect((await fetch(`${viewer.url}/api/runs/already-committed`, { headers: noReuse })).status).toBe(401);
     const committed = await fetch(`${viewer.url}/api/runs/already-committed`, viewerAuth);
     expect(committed.status).toBe(200);
     expect(await committed.json()).toMatchObject({ success: true, run: { runId: 'already-committed' } });

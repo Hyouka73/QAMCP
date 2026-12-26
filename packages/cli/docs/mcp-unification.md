@@ -62,7 +62,7 @@ En los cinco últimos, el CLI valida las opciones, pregunta e imprime; leer, com
 | Suboperación | Estado | Cómo |
 |---|---|---|
 | Diff y `--dry-run` | migrado | `action="module_update_preview"` y `module_key`; salida `diff[]`, `protected_files[]`, `confirmation_token` y, si una vista tiene prioridad sobre lo que se va a escribir, `shadowed_by[]` |
-| Aplicación, `--yes`, respaldo y hash semántico | migrado | `action="module_update_apply"` con `confirmation_token`; salida `applied[]` (las entradas del diff que el servidor encuentra en disco al releer lo escrito), `applied_count` (su número), `backup_id` y `backup_path`. La pregunta la hace el CLI entre las dos llamadas, y solo anuncia el éxito si `applied` coincide con el diff que mostró |
+| Aplicación, `--yes`, respaldo y hash semántico | migrado | `action="module_update_apply"` con `confirmation_token`; salida `applied[]` (las entradas del diff que el servidor encuentra en disco al releer lo escrito), `applied_count` (su número), `backup_id` y `backup_path`. Sin `--yes`, el CLI pregunta entre las dos llamadas; si no hay terminal interactiva, no llama a `module_update_apply` y termina con código 2. Solo anuncia el éxito si `applied` coincide con el diff que mostró |
 | `--force` | migrado | `include_protected: true` en las dos acciones |
 
 La fuente del diff es `.qa/cache/discover/<module>.module.json`. Los expedientes de `qap_discover` están en otro almacén y no intervienen.
@@ -146,6 +146,7 @@ Sin la opción, `withLocalQapClient` se comporta como antes.
 | `update` | Anunciaba el éxito con el número de cambios de la vista previa, sin comprobar lo escrito | Lo anuncia solo si el servidor encuentra en disco, uno por uno, los cambios que se mostraron. Si no, código 1 |
 | `update` | Con `views/default/` comparaba contra la vista y escribía en la raíz del módulo, así que el diff se repetía | Compara y escribe la raíz, y avisa de que la vista tiene prioridad. No modifica la vista |
 | `update` | En un fallo a medias mostraba solo dónde estaba el respaldo | Añade qué cambios llegaron a escribirse |
+| `update` | Sin `--yes` y sin terminal interactiva abría igualmente el diálogo de confirmación: con la entrada vacía terminaba con código 1 y un error del diálogo, y una `y` recibida por la entrada redirigida aplicaba los cambios | Muestra el diff, no modifica ni respalda nada y termina con código 2 y un texto que pide `--yes`. Afecta a los scripts y a la integración continua que lo llamen sin `--yes`, también a los que respondían por la entrada. `--dry-run` y un módulo sin diferencias siguen terminando con código 0 |
 | `rollback` | Un fallo a medias mostraba el error del sistema y podía dejar archivos `.rollback-tmp` | El mismo código 1, con cuántos archivos se restauraron y sin temporales |
 | `rollback` | Un archivo del manifiesto fuera del respaldo se leía para comparar su hash | Se da por ausente, con el mismo código 65 |
 | `rollback` | Listaba las carpetas de respaldo que empiezan por punto. `--to` sin módulo fallaba con `ENOTDIR` si había un archivo suelto en `.qa/cache/backups/` | Las omite: son respaldos que no llegaron a publicarse. El archivo suelto se ignora |
@@ -172,6 +173,7 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 - **Opciones de `prune` que no son números válidos.** Código 1, sin consultar al servidor.
 - **Uso incorrecto.** Falta un argumento obligatorio o la opción no existe: código 2. `update` sin módulo y `rollback` sin módulo ni `--to`: código 65.
 - **`rollback` sin `--yes` y sin terminal interactiva.** Código 2. Lista los respaldos, no restaura nada y el texto pide repetir el comando con `--yes`. La falta de respaldos, un identificador que no existe y los bloqueos del host se informan antes, con su código.
+- **`update` sin `--yes` y sin terminal interactiva.** Código 2, con el mismo criterio que `rollback`: la entrada estándar no es una terminal. Muestra el diff, no llama a `module_update_apply`, no modifica ni respalda nada, y el texto pide repetir el comando con `--yes`, o con `--dry-run` para ver solo el diff. Solo ocurre cuando habría que preguntar: `--dry-run` y un módulo sin diferencias terminan con código 0 sin `--yes`. Un módulo que no existe o sin descubrir, un archivo ilegible y los bloqueos del host se informan antes, con su código.
 - **`update` que el servidor no confirma.** Si `applied` no coincide con el diff mostrado, entrada por entrada y en el mismo orden, el CLI no anuncia el éxito: código 1, con cuántos cambios confirmó el servidor y, si hubo respaldo, el `qap rollback` que lo restaura. No lleva código delante ni está en la tabla.
 
 `src/__tests__/unified-commands.test.ts` comprueba que la tabla coincide con `MODULE_ERROR_CODES`.
@@ -207,7 +209,7 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 
 **Qué queda tras un fallo a medias:**
 
-- `update`: si falla el respaldo, el módulo no cambia. Si falla después, el comando imprime la ruta del respaldo y el `qap rollback` que lo restaura. En los dos casos añade `Cambios escritos antes del fallo (a de n):` con los campos que el servidor encontró escritos, o `ninguno.`; un archivo que no se puede releer no cuenta como escrito. El `qap rollback` que sugiere no lleva `--yes`: sin terminal interactiva hay que añadirlo.
+- `update`: si falla el respaldo, el módulo no cambia. Si falla después, el comando imprime la ruta del respaldo y el `qap rollback` que lo restaura. En los dos casos añade `Cambios escritos antes del fallo (a de n):` con los campos que el servidor encontró escritos, o `ninguno.`; un archivo que no se puede releer no cuenta como escrito. El `qap rollback` que sugiere no lleva `--yes`: sin terminal interactiva hay que añadirlo, igual que al propio `update`.
 - `rollback`: si falla la copia, el módulo no cambia. Si falla el reemplazo, el texto dice cuántos archivos se restauraron; el respaldo sigue intacto y repetir el comando lo completa.
 - `prune`: lo ya borrado no se recupera. Las marcas del historial de ejecuciones que no se llegaron a borrar se retiran, y repetir el comando con las mismas opciones continúa.
 
@@ -217,7 +219,6 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 - La redacción solo cubre `variables`. `rules` no tiene esquema: `module_context` devuelve sus elementos tal cual, salvo los vacíos, y `context` imprime entero el que no tiene `description` ni `name`. Un secreto escrito en una regla queda visible. Un `rules` que no es una lista cuenta como vacío, sin aviso.
 - `qap_prune` exige una autorización publicada también en un host que la llame sin el CLI. Rechaza claves desconocidas, booleanos escritos como texto y números negativos, y `olderThanDays: 0` ya no equivale a 30.
 - Con `views/default/` presente, `update` compara y escribe la raíz del módulo, y no modifica la vista: QAP sigue leyendo la vista y no lo actualizado. Solo avisa: `shadowed_by` en las dos respuestas, con los archivos de la vista que corresponden a los que se sobrescriben, y una línea `Aviso: <archivo> tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.` en el CLI, tras el diff.
-- `update` sin `--yes` y sin terminal interactiva no falla con un mensaje propio, como `rollback`: llama igualmente al diálogo de confirmación. Lo que ocurre entonces no lo fija ninguna prueba (no verificado). En un script hay que usar `--yes` o `--dry-run`.
 - El CLI y `@qap/mcp` tienen que ser de la misma versión. Con un `@qap/mcp` anterior, que no devuelve `applied`, `update` termina con código 1 y `el servidor confirmó 0 de N cambio(s)` aunque los cambios se hayan escrito. Ocurre, por ejemplo, con `packages/mcp/dist` sin recompilar.
 - Si el proceso muere durante el reemplazo de `rollback`, el módulo puede quedar a medias. Si muere entre la marca y el borrado de `prune`, el historial marca como ausentes ejecuciones que siguen en disco. En los dos casos se resuelve repitiendo el comando (deducido del código, sin prueba).
 - Un editor externo puede cambiar un archivo entre la última comprobación y la escritura. Los comandos de QAP que toman el bloqueo no. `qap discover` con `--amend` no lo toma al guardar `.qa/cache/discover/<module>.module.json`: si coincide con un `update`, este aplica lo que mostró o termina con `confirmation_stale`.
