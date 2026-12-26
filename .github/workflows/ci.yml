@@ -1,0 +1,97 @@
+# CI del monorepo QAP: instala, compila, comprueba tipos en los 14 paquetes y ejecuta sus pruebas.
+#
+# El lint no es un paso: quedan errores históricos fuera del alcance de este workflow.
+# No usa secretos ni hardware: las pruebas de mobile usan un adb falso; las de navegador, el Chromium
+# que se instala aquí y el Google Chrome que trae la imagen del runner.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# En un PR solo interesa el último commit: una corrida nueva cancela la anterior del mismo PR.
+# En develop y main cada push conserva su corrida completa (grupo propio, sin cancelar), para que
+# cada commit integrado tenga su veredicto y una rotura se pueda atribuir.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verificar:
+    name: Compilar, tipos y pruebas
+    # Windows: la batería se ha medido en Windows y no es independiente del sistema. Hay pruebas que
+    # solo se ejecutan ahí (diálogos de PowerShell, llavero, rutas que solo difieren en mayúsculas) y
+    # el perfil de pruebas solo fija la carpeta de navegadores de Playwright en Windows.
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        # PowerShell 7, el shell nativo del runner. Cada paso ejecuta un solo comando, así que el
+        # código de salida del paso es el de ese comando.
+        shell: pwsh
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      # La raíz no declara packageManager: la versión se fija aquí. Es la que hizo la instalación
+      # local, que usa este lockfile (lockfileVersion 9.0) y el allowBuilds de pnpm-workspace.yaml.
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 5
+        with:
+          version: 12.3.4
+
+      # Versión exacta: es la de las mediciones (véase packages/utcp/vitest.config.ts).
+      - name: Instalar Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 10
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 15
+
+      - name: Compilar
+        run: pnpm build
+        timeout-minutes: 20
+
+      # Después de compilar: los paquetes se importan entre sí por sus dist/.
+      - name: Comprobar tipos (tsc --noEmit en los 14 paquetes)
+        run: pnpm typecheck
+        timeout-minutes: 15
+
+      # Las pruebas de navegador no se omiten si falta Chromium: fallan. Se instala el que pide cada
+      # versión de playwright-core del lockfile (1.63.0 en la raíz y 1.62.1 en los paquetes de
+      # navegador), en la carpeta por defecto, que es donde lo busca el perfil de pruebas.
+      - name: Recuperar los navegadores de Playwright
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 10
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Instalar Chromium (playwright-core de la raíz)
+        run: pnpm exec playwright-core install chromium
+        timeout-minutes: 10
+
+      - name: Instalar Chromium (playwright-core de los paquetes de navegador)
+        run: pnpm --filter @qap/playwright-runner exec playwright-core install chromium
+        timeout-minutes: 10
+
+      # Un paquete cada vez y en orden topológico: varias baterías abren puertos, navegadores y bases
+      # SQLite, y en paralelo se quitan tiempo unas a otras. --no-bail recorre los 14 aunque uno
+      # falle, y el paso termina con error si alguno falló.
+      - name: Ejecutar las pruebas
+        run: pnpm -r --workspace-concurrency=1 --no-bail test
+        timeout-minutes: 120
