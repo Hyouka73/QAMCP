@@ -10,7 +10,7 @@ import { parseUrl, ReconScope } from '../reconnaissance/network.js';
 import { acquire } from '../reconnaissance/transport.js';
 import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from '../reconnaissance/types.js';
 
-import { launchIsolated, startDenyProxy } from './browser.js';
+import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView } from './types.js';
@@ -155,7 +155,7 @@ export class BlackBoxCrawler {
       if (signal.aborted) throw new Error('CANCELLED_OR_DEADLINE');
       proxy = await startDenyProxy(() => result.budget.deny_proxy_connections++);
       result.cleanup.proxy_closed = false;
-      browser = await launchIsolated(proxy.url, this.dependencies.browser, Math.min(limits.navigation_timeout_ms, limits.total_timeout_ms));
+      browser = await launchIsolated(proxy.url, this.dependencies.browser, launchTimeoutMs(limits));
       result.cleanup.browser_closed = false;
       context = await browser.newContext({
         javaScriptEnabled: spaMode,

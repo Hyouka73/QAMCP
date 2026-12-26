@@ -2,7 +2,21 @@ import { createServer } from 'node:net';
 
 import type { Browser } from 'playwright-core';
 
-import type { CrawlerDependencies } from './types.js';
+import type { CrawlerDependencies, CrawlerLimits } from './types.js';
+
+/**
+ * Launching is not navigating: a cold browser start is paid once per run and depends on the
+ * host, not on the target route, so a short per-route deadline must not starve it.
+ */
+export const MIN_LAUNCH_TIMEOUT_MS = 5000;
+
+/**
+ * Browser launch deadline for a crawl: the per-route deadline raised to the launch floor,
+ * always bounded by the global deadline. Never shorter than min(navigation, total).
+ */
+export function launchTimeoutMs(limits: Pick<CrawlerLimits, 'navigation_timeout_ms' | 'total_timeout_ms'>): number {
+  return Math.min(Math.max(limits.navigation_timeout_ms, MIN_LAUNCH_TIMEOUT_MS), limits.total_timeout_ms);
+}
 
 /** Deny-only loopback proxy: never resolves or forwards any target, including CONNECT. */
 export async function startDenyProxy(onConnection: () => void) {
