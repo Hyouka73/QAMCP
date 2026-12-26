@@ -59,6 +59,93 @@ describe('qap_project: consultas sobre módulos', { timeout: 30_000 }, () => {
         { name: '0', value: 'x' }, { name: '1', value: 'y' }]);
     });
 
+    it('redacta variables sensibles por nombre o patrón de secreto sin ocultar las variables operativas', async () => {
+      const sentinels = [
+        'S3cr3t-Pass-Alpha!',
+        'tok_session_beta_9911',
+        'key_api_gamma_8822',
+        'sec_client_delta_7733',
+        'cookie_val_epsilon_6644',
+        'storage_zeta_5555',
+        'clave_eta_4466',
+        'pin_9384',
+        'Bearer_theta_3377_secret',
+        ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJzdWIiOiJpb3RhIn0', 'sig_iota_2288'].join('.'),
+        'kappa_url_pass_1199',
+        'lambda_query_tok_1010',
+        'mu_inline_pwd_2020',
+        ['sk', 'test', 'fixtureNu3030'].join('_'),
+        'nested_xi_secret_5050',
+      ];
+      module('checkout', [
+        'description: Pago',
+        'base_url: https://tienda.example.com',
+        'variables:',
+        '  usuario: comprador@example.com',
+        '  moneda: MXN',
+        '  status_code: 200',
+        '  countryCode: MX',
+        '  key_count: 4',
+        '  author: qa-team',
+        `  password: "${sentinels[0]}"`,
+        `  session_token: "${sentinels[1]}"`,
+        `  API_KEY: "${sentinels[2]}"`,
+        `  clientSecret: "${sentinels[3]}"`,
+        `  set-cookie: "${sentinels[4]}"`,
+        `  storage_state: "${sentinels[5]}"`,
+        `  contraseña: "${sentinels[6]}"`,
+        `  pin: "${sentinels[7]}"`,
+        '  private_key: null',
+        `  cabecera_http: "Bearer ${sentinels[8]}"`,
+        `  carga_jwt: "${sentinels[9]}"`,
+        `  webhook_interno: "https://admin:${sentinels[10]}@staging.example.com/hook"`,
+        `  callback_url: "https://staging.example.com/cb?access_token=${sentinels[11]}&modo=qa"`,
+        `  cuerpo_json: '{"user":"ana","password":"${sentinels[12]}"}'`,
+        `  proveedor_pago: "${sentinels[13]}"`,
+        '  estructura_anidada:',
+        '    rol: buyer',
+        `    token: "${sentinels[14]}"`,
+        '',
+      ].join('\n'));
+
+      const answer = await project.project('module_context', { module_key: 'checkout' });
+      const serialized = JSON.stringify(answer);
+
+      for (const sentinel of sentinels) {
+        expect(serialized).not.toContain(sentinel);
+      }
+      expect(answer).toMatchObject({
+        isError: false,
+        status: 'success',
+        read_only: true,
+        module: 'checkout',
+        variables: [
+          { name: 'usuario', value: 'comprador@example.com' },
+          { name: 'moneda', value: 'MXN' },
+          { name: 'status_code', value: '200' },
+          { name: 'countryCode', value: 'MX' },
+          { name: 'key_count', value: '4' },
+          { name: 'author', value: 'qa-team' },
+          { name: 'password', value: '[REDACTED]' },
+          { name: 'session_token', value: '[REDACTED]' },
+          { name: 'API_KEY', value: '[REDACTED]' },
+          { name: 'clientSecret', value: '[REDACTED]' },
+          { name: 'set-cookie', value: '[REDACTED]' },
+          { name: 'storage_state', value: '[REDACTED]' },
+          { name: 'contraseña', value: '[REDACTED]' },
+          { name: 'pin', value: '[REDACTED]' },
+          { name: 'private_key', value: '[REDACTED]' },
+          { name: 'cabecera_http', value: '[REDACTED]' },
+          { name: 'carga_jwt', value: '[REDACTED]' },
+          { name: 'webhook_interno', value: '[REDACTED]' },
+          { name: 'callback_url', value: '[REDACTED]' },
+          { name: 'cuerpo_json', value: '[REDACTED]' },
+          { name: 'proveedor_pago', value: '[REDACTED]' },
+          { name: 'estructura_anidada', value: '[REDACTED]' },
+        ],
+      });
+    });
+
     it('distingue un archivo inválido, vacío, demasiado grande y uno que no es un archivo, sin citar su contenido', async () => {
       const label = '.qa/modules/checkout/context.yaml';
       const answer = () => project.project('module_context', { module_key: 'checkout' });

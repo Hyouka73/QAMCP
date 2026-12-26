@@ -49,7 +49,7 @@ En los cinco últimos, el CLI valida las opciones, pregunta e imprime; leer, com
 
 | Suboperación | Estado | Cómo |
 |---|---|---|
-| Descripción, URL base, rutas, reglas y variables | migrado | `qap_project` con `action="module_context"` y `module_key`; solo lectura |
+| Descripción, URL base, rutas, reglas y variables | migrado | `qap_project` con `action="module_context"` y `module_key`; solo lectura (las variables sensibles se redactan con `[REDACTED]`) |
 
 ### `search <query> [module]`
 
@@ -135,6 +135,7 @@ Sin la opción, `withLocalQapClient` se comporta como antes.
 | Los cuatro que reciben un módulo | Un nombre como `../x` o `a/b` salía de `.qa/modules/` o entraba en una subcarpeta. En Windows, `checkout.` abría `checkout` | Se tratan como un módulo que no existe, igual que los nombres reservados de Windows (`con`, `nul`, `com1`…) y los terminados en punto o espacio, en cualquier sistema |
 | `context`, `update`, `rollback` | Interpretaban archivos de cualquier tamaño | Un YAML de más de 256 KB, un JSON de más de 8 MB o un YAML que agota el plazo de análisis termina con código 65 sin escribir nada |
 | `context`, `update`, `rollback`, `prune` | Ante un archivo ilegible mostraban el mensaje del analizador, de SQLite o de JavaScript | El mismo código 1, con un texto que nombra el archivo y no cita su contenido |
+| `context` | Mostraba todas las variables del módulo en claro | Oculta con `[REDACTED]` las variables de nombre sensible o cuyo valor contiene credenciales o secretos |
 | `search` | Mostraba todas las coincidencias y admitía cualquier consulta | Muestra como máximo 20 000 filas, u 8 MB de texto, con el total real; una consulta de más de 4096 caracteres termina con código 69 (`invalid_arguments`). `search` omite un módulo cuyo archivo supera los límites. A los 15 s deja de leer módulos; si no los revisó todos, muestra `Búsqueda incompleta: no se revisaron todos los módulos.` y el total es el de los revisados |
 | `update`, `rollback` | Si los archivos cambiaban durante la pregunta, aplicaban lo que hubiera | Código 69 y no escriben nada |
 | `update` | Si la raíz de `context.yaml` era una lista, mezclaba sus índices como claves | La sustituye por un contexto limpio. El original queda en el respaldo |
@@ -200,7 +201,7 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 
 **Límites conocidos:**
 
-- `context` y `module_context` devuelven las variables del módulo sin ocultar, también a un agente MCP. No se deben guardar contraseñas en `variables`.
+- `context` y `module_context` ocultan con `[REDACTED]` las variables de nombre sensible o cuyo valor presenta formato de credencial o secreto; un secreto bajo un nombre genérico y sin formato reconocible seguiría visible, por lo que no se deben guardar contraseñas en `variables`.
 - `qap_prune` exige una autorización publicada también en un host que la llame sin el CLI. Rechaza claves desconocidas, booleanos escritos como texto y números negativos, y `olderThanDays: 0` ya no equivale a 30.
 - Con `views/default/` presente, `update` lee la vista y escribe en la raíz del módulo, así que el diff se repite. Es anterior a la migración.
 - Si el proceso muere durante el reemplazo de `rollback`, el módulo puede quedar a medias. Si muere entre la marca y el borrado de `prune`, el historial marca como ausentes ejecuciones que siguen en disco. En los dos casos se resuelve repitiendo el comando (deducido del código, sin prueba).

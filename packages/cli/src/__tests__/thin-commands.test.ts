@@ -91,11 +91,41 @@ URL Base: https://tienda.example.com
 
 --- Variables ---
   • usuario: comprador@example.com
-  • password: Secreta-123
+  • password: [REDACTED]
   • vacio: null
 ───────────────────────────────────────────────
 
 `);
+      expect(output).not.toContain('Secreta-123');
+    });
+
+    it('redacta en el CLI cualquier variable sensible o con formato de secreto aunque viniera sin redactar', async () => {
+      reply({
+        status: 'success', read_only: true, module: 'checkout', description: 'Pago', base_url: 'https://tienda.example.com',
+        routes: [], rules: [],
+        variables: [
+          { name: 'usuario', value: 'comprador@example.com' },
+          { name: 'API_KEY', value: 'PlainApiKey-9911' },
+          { name: 'contraseña', value: 'ClavePlana-8822' },
+          { name: 'cabecera', value: 'Bearer PlainBearerToken-7733' },
+          { name: 'endpoint', value: 'https://user:PlainUrlPass-6644@staging.example.com/pay' },
+        ],
+      });
+
+      await handleContext('checkout');
+
+      expect(output).not.toContain('PlainApiKey-9911');
+      expect(output).not.toContain('ClavePlana-8822');
+      expect(output).not.toContain('PlainBearerToken-7733');
+      expect(output).not.toContain('PlainUrlPass-6644');
+      expect(output).toContain([
+        '--- Variables ---',
+        '  • usuario: comprador@example.com',
+        '  • API_KEY: [REDACTED]',
+        '  • contraseña: [REDACTED]',
+        '  • cabecera: [REDACTED]',
+        '  • endpoint: [REDACTED]',
+      ].join('\n'));
     });
 
     it('con todo vacío usa los textos por defecto', async () => {
