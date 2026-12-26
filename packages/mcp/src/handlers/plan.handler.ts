@@ -9,7 +9,7 @@ import {
   SemanticHasher,
   type TestNode,
 } from '@qap/knowledge';
-import { ProcessingBudget, ProcessingLimitError, type ProcessingLimits, type ProcessingOptions, type TestCase } from '@qap/engine';
+import { ProcessingBudget, ProcessingLimitError, type MemoryProbe, type ProcessingLimits, type ProcessingOptions, type TestCase } from '@qap/engine';
 import { normalizeTcCase, type ModuleContext } from '@qap/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -553,11 +553,11 @@ async function checkPlanIntegrity(
     };
   }
   assertCaseCount(moduleName, caseIds.length);
+  const loadedCases = await storage.loadCases(moduleName, caseIds, () => budget.addItems(1, READ_STAGE), () => budget.checkMemory(READ_STAGE));
   const currentCases: TestCase[] = [];
-  for (const id of caseIds) {
-    budget.addItems(1, READ_STAGE);
+  for (const [index, id] of caseIds.entries()) {
     try {
-      const tc = await storage.getTestCase(moduleName, id);
+      const tc = loadedCases[index]();
       if (tc && Array.isArray(tc.steps) && tc.steps.length > 0) {
         if (!hasUsableFields(tc)) throw new TypeError('Unusable fields');
         currentCases.push(tc);
@@ -596,26 +596,31 @@ const MAX_MODULE_BYTES = 32 * 1024 * 1024;
 /**
  * Total time and volume of a call, from checking the links of .qa/ to the moment before saving the plan. The volume is the
  * maximum the primitive admits: a module within MAX_MODULE_BYTES must not be rejected for it unless its aliases expand or it
- * declares hundreds of thousands of dependencies.
+ * declares hundreds of thousands of dependencies. The memory of the process keeps the limit of the primitive: a module within
+ * MAX_MODULE_BYTES can still take a gigabyte once parsed.
  */
 const PLAN_LIMITS: ProcessingLimits = { timeout_ms: 30_000, items: 1_000_000 };
 const READ_STAGE = 'lectura de los casos';
 const DEPENDENCY_STAGE = 'dependencias de los casos';
 /** A limit that is present but undefined is the one of the plan, not the general one. */
-export function planBudget(limits: ProcessingLimits = {}, clock?: () => number): ProcessingBudget {
+export function planBudget(limits: ProcessingLimits = {}, clock?: () => number, memory?: MemoryProbe): ProcessingBudget {
   const { timeout_ms = PLAN_LIMITS.timeout_ms, items = PLAN_LIMITS.items } = limits;
-  return new ProcessingBudget({ ...limits, timeout_ms, items }, clock);
+  return new ProcessingBudget({ ...limits, timeout_ms, items }, clock, memory);
 }
 
-const limitMessage = (error: ProcessingLimitError, action: string): string => error.code === 'TIME_EXCEEDED'
-  ? `${action} el plan del módulo tarda más de ${(error.max ?? 0) / 1000} s. Reparte sus casos en varios módulos.`
-  : `${action} el plan del módulo no es posible. ${error.message} Reparte sus casos en varios módulos.`;
+function limitMessage(error: ProcessingLimitError, action: string): string {
+  if (error.code === 'TIME_EXCEEDED') return `${action} el plan del módulo tarda más de ${(error.max ?? 0) / 1000} s. Reparte sus casos en varios módulos.`;
+  const reason = error.code === 'MEMORY_EXCEEDED' ? 'no cabe en la memoria del proceso' : 'no es posible';
+  return `${action} el plan del módulo ${reason}. ${error.message} Reparte sus casos en varios módulos.`;
+}
 
 export interface PlanHandlerOptions {
   /** Replace those of PLAN_LIMITS. An invalid value, or one above the maximum of the primitive, is rejected. */
   readonly limits?: ProcessingLimits;
   /** Milliseconds, for the tests. */
   readonly clock?: () => number;
+  /** Memory of the process, for the tests. */
+  readonly memory?: MemoryProbe;
 }
 
 class PlanLimitError extends Error {
@@ -642,7 +647,14 @@ function assertCaseCount(moduleName: string, count: number): void {
   throw new PlanLimitError('test_case_limit_exceeded', `El módulo '${moduleName}' tiene ${count} casos de prueba y se admiten ${MAX_CASES}. Repártelos en varios módulos.`);
 }
 
-/** Reads the YAML files of the module within a time budget, once each and without printing their content. */
+/** What parsing a file gave. */
+type Parsed = { value: unknown } | { error: unknown };
+const failedCase = (error: unknown) => (): never => { throw error; };
+
+/**
+ * Reads the YAML files of the module within a time budget, once each and without printing their content. The cases are
+ * parsed together, under one watchdog: with one per case, thousands of cases spent the budget on creating threads.
+ */
 class PlanStorage extends FileSystemStorage {
   private readonly budget = new ParseBudget();
   private caseBytes = 0;
@@ -659,14 +671,20 @@ class PlanStorage extends FileSystemStorage {
     return size;
   }
 
-  private async parse(path: string): Promise<unknown> {
+  private async content(path: string): Promise<string> {
     this.checkSize(path, MAX_YAML_BYTES);
-    const content = await this.read(path);
-    try { return parseYamlValue(this.budget, content); } catch (error) {
-      const limit = parserLimit(error);
-      if (limit === undefined) throw error;
-      throw new PlanLimitError('project_file_too_large', `${path} ${limit}.`);
-    }
+    return this.read(path);
+  }
+
+  /** The error to throw for a file the parser gave up on. */
+  private parseFailure(path: string, error: unknown): unknown {
+    const limit = parserLimit(error);
+    return limit === undefined ? error : new PlanLimitError('project_file_too_large', `${path} ${limit}.`);
+  }
+
+  private async parse(path: string): Promise<unknown> {
+    const content = await this.content(path);
+    try { return parseYamlValue(this.budget, content); } catch (error) { throw this.parseFailure(path, error); }
   }
 
   override async readJson<T>(path: string): Promise<T> {
@@ -679,8 +697,8 @@ class PlanStorage extends FileSystemStorage {
     return await this.parse(await this.exists(view) ? view : `.qa/modules/${moduleName}/context.yaml`) as ModuleContext;
   }
 
-  /** Same search order as the overridden method. */
-  override async getTestCase(moduleName: string, caseId: string): Promise<TestCase> {
+  /** Same search order as the overridden `getTestCase`. */
+  private async casePath(moduleName: string, caseId: string): Promise<string> {
     const tests = `.qa/modules/${moduleName}/tests`;
     let path = `${tests}/cases/${caseId}.yaml`;
     this.classicCases ??= hasYamlFiles(join(this.root, tests));
@@ -691,8 +709,64 @@ class PlanStorage extends FileSystemStorage {
     if (this.caseBytes > MAX_MODULE_BYTES) {
       throw new PlanLimitError('test_case_limit_exceeded', `Los casos del módulo '${moduleName}' suman más de ${MAX_MODULE_BYTES / 1024 / 1024} MB. Repártelos en varios módulos.`);
     }
-    const testCase: unknown = normalizeTcCase(await this.parse(path) as Record<string, unknown>);
-    return testCase as TestCase;
+    return path;
+  }
+
+  /** Apart from `loadCases`, so that what it returns does not keep the text of the files in memory. */
+  private loadedCase(path: string, parsed: Parsed): () => TestCase {
+    return () => {
+      if ('error' in parsed) throw this.parseFailure(path, parsed.error);
+      const testCase: unknown = normalizeTcCase(parsed.value as Record<string, unknown>);
+      return testCase as TestCase;
+    };
+  }
+
+  /**
+   * Reads the cases in order, calling `beforeEach` before each one, and then parses them all under one watchdog, calling
+   * `beforeParse` before each one. Returns one function per case, which gives the case or throws what `beforeEach`, reading or
+   * parsing threw for it. Reading stops at the first case that fails and so does parsing, and there are no functions after that
+   * case: the caller asks for them in order and stops at the first that throws. What the batch throws between two files, as
+   * `beforeParse` does, is of no case and leaves from here as it is.
+   */
+  async loadCases(moduleName: string, caseIds: readonly string[], beforeEach: () => void, beforeParse: () => void): Promise<Array<() => TestCase>> {
+    const files: Array<{ path: string; content: string }> = [];
+    let unread: { error: unknown } | undefined;
+    for (const caseId of caseIds) {
+      try {
+        beforeEach();
+        const path = await this.casePath(moduleName, caseId);
+        files.push({ path, content: await this.content(path) });
+      } catch (error) {
+        unread = { error };
+        break;
+      }
+    }
+    // Outside the work: none of its `catch` runs if the watchdog stops it, and then the file it was on is the first without a result.
+    const parsed: Parsed[] = [];
+    try {
+      if (files.length) {
+        this.budget.batch(() => {
+          for (const { content } of files) {
+            beforeParse();
+            try { parsed.push({ value: parseYamlValue(this.budget, content) }); } catch (error) {
+              parsed.push({ error });
+              return;
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (!(error instanceof OutOfTimeError)) throw error;
+      parsed[Math.min(parsed.length, files.length - 1)] = { error };
+    }
+    const cases = parsed.map((result, index) => this.loadedCase(files[index].path, result));
+    if (unread && cases.length === files.length) cases.push(failedCase(unread.error));
+    return cases;
+  }
+
+  override async getTestCase(moduleName: string, caseId: string): Promise<TestCase> {
+    const [testCase] = await this.loadCases(moduleName, [caseId], () => undefined, () => undefined);
+    return testCase();
   }
 }
 
@@ -827,7 +901,7 @@ export class PlanHandler implements IMcpToolHandler {
     }
 
     const args = raw as unknown as PlanArguments;
-    const budget = planBudget(this.options.limits, this.options.clock);
+    const budget = planBudget(this.options.limits, this.options.clock, this.options.memory);
 
     // 1. Path resolution, strict write authorization, symlink/junction & hardlink rejection
     let rootDir: string;
@@ -841,7 +915,7 @@ export class PlanHandler implements IMcpToolHandler {
     // The case workflow does not use this budget, so a slow check of the links must not stop it.
     if (args.case_workflow === undefined) {
       try { budget.checkTime('enlaces de .qa/'); } catch (error) {
-        if (!(error instanceof ProcessingLimitError)) throw error;
+        if (!(error instanceof ProcessingLimitError) || error.code !== 'TIME_EXCEEDED') throw error;
         return result({ status: 'error', code: 'test_case_limit_exceeded', persisted: false,
           message: `Comprobar los enlaces de .qa/ ha agotado los ${(error.max ?? 0) / 1000} s de la llamada. Depende de cuántos archivos hay en .qa/, no de los casos del módulo. No se ha guardado ningún plan nuevo.` }, true);
       }
@@ -1028,10 +1102,10 @@ export class PlanHandler implements IMcpToolHandler {
     const executableCases: TestCase[] = [];
     const preservedCases: string[] = [];
 
-    for (const caseId of caseIds) {
-      budget.addItems(1, READ_STAGE);
+    const loadedCases = await storage.loadCases(moduleName, caseIds, () => budget.addItems(1, READ_STAGE), () => budget.checkMemory(READ_STAGE));
+    for (const [index, caseId] of caseIds.entries()) {
       try {
-        const tc = await storage.getTestCase(moduleName, caseId);
+        const tc = loadedCases[index]();
         if (!tc) continue;
         if (UpdateGuard.isProtectedObject(tc as unknown as Record<string, unknown>)) {
           // Without steps, its `id` may be of any type: then the case goes by the name of its file.

@@ -230,7 +230,7 @@ export function registerCommands(program: Command): void {
     .command('rollback [module]')
     .description('Restaura un módulo a un respaldo previo desde .qa/cache/backups/')
     .option('--to <id>', 'Identificador (timestamp) del respaldo a restaurar')
-    .option('-y, --yes', 'Restaura sin pedir confirmación')
+    .option('-y, --yes', 'Restaura sin pedir confirmación (obligatorio si no hay terminal interactiva)')
     .action(async (moduleName?: string, options?: { to?: string; yes?: boolean }) => {
       await handleRollback(moduleName, options);
     });

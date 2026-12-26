@@ -2,14 +2,29 @@ import { redactModuleVariableValue } from '@qap/mcp';
 
 import { CliError } from '../errors.js';
 import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
+import { printable } from '../lib/project-tool.js';
 
 interface ModuleContextPayload {
   description: string;
   base_url: string;
   routes: unknown[];
-  rules: Array<Record<string, unknown>>;
+  /** Sin esquema: objetos, texto o cualquier otro valor que admita YAML. */
+  rules: unknown[];
   /** Con el valor ya en texto: por JSON no viajan todos los que admite YAML. */
   variables: Array<{ name: string; value: string }>;
+  /** Solo si el servidor omitió algo del archivo. */
+  advertencias_archivos?: unknown;
+}
+
+interface FileWarning {
+  archivo: string;
+  motivo: string;
+}
+
+/** Lo que el servidor omitió del archivo y por qué. */
+function readFileWarnings(value: unknown): FileWarning[] {
+  if (!Array.isArray(value)) return [];
+  return (value as Array<Partial<FileWarning> | null>).map((item) => ({ archivo: String(item?.archivo), motivo: String(item?.motivo) }));
 }
 
 function asDisplayString(value: unknown, fallback: string): string {
@@ -24,7 +39,9 @@ export async function handleContext(moduleName: string): Promise<void> {
   }
 
   const context = await callModuleTool('qap_project', { action: 'module_context', module_key: moduleName }) as unknown as ModuleContextPayload;
-  const { routes, rules, variables } = context;
+  const { routes, variables } = context;
+  // El servidor ya omite las reglas vacías; aquí se repite por si la respuesta viene de uno que no lo hace.
+  const rules = context.rules.filter((rule) => rule !== null && rule !== undefined);
   const description = context.description || 'Sin descripción';
   const baseUrl = context.base_url || 'N/A';
 
@@ -49,12 +66,16 @@ export async function handleContext(moduleName: string): Promise<void> {
   console.log(`\n--- Reglas de Negocio / Prerrequisitos (${rules.length}) ---`);
   if (rules.length > 0) {
     rules.forEach((rule) => {
-      const id = (rule.id as string) || 'RULE';
-      const desc = (rule.description as string) || (rule.name as string) || JSON.stringify(rule);
+      const fields = typeof rule === 'object' && rule !== null && !Array.isArray(rule) ? rule as Record<string, unknown> : {};
+      const id = (fields.id as string) || 'RULE';
+      const desc = (fields.description as string) || (fields.name as string) || JSON.stringify(rule);
       console.log(`  • ${id}: ${desc}`);
     });
   } else {
     console.log('  (No hay reglas registradas)');
+  }
+  for (const { archivo, motivo } of readFileWarnings(context.advertencias_archivos)) {
+    console.log(printable(`  Aviso: ${archivo} ${motivo}.`));
   }
 
   console.log(`\n--- Variables ---`);

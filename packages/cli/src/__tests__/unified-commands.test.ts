@@ -146,6 +146,38 @@ URL Base: https://tienda.example.com
       expect(tree()).toEqual(before);
     });
 
+    it('context omite una regla vacía, avisa y redacta de extremo a extremo', async () => {
+      const secrets = ['Clave-G2-9101', 'BearerTokG2x9102'];
+      write(`${MODULE}/context.yaml`, [
+        'description: pagos con una regla vacía',
+        'rules:',
+        '  -',
+        '  - { id: R1, description: ok }',
+        'variables:',
+        '  usuario: ana',
+        `  password: "${secrets[0]}"`,
+        `  cabecera: "Bearer ${secrets[1]}"`,
+        '',
+      ].join('\n'));
+      const before = tree();
+
+      const res = await qap('context', 'checkout');
+
+      expect(res).toMatchObject({ code: 0, output: expect.stringContaining([
+        '--- Reglas de Negocio / Prerrequisitos (1) ---',
+        '  • R1: ok',
+        `  Aviso: ${MODULE}/context.yaml 'rules' tiene 1 elemento(s) vacío(s), que se omiten.`,
+        '',
+        '--- Variables ---',
+        '  • usuario: ana',
+        '  • password: [REDACTED]',
+        '  • cabecera: [REDACTED]',
+        '',
+      ].join('\n')) as string });
+      for (const secret of secrets) expect(res.output).not.toContain(secret);
+      expect(tree()).toEqual(before);
+    });
+
     it('context prefiere la vista por defecto y admite variables en lista o una raíz que no es un objeto', async () => {
       write(`${MODULE}/views/default/context.yaml`, 'description: de la vista\nvariables: [uno, dos]\n');
       expect((await qap('context', 'checkout')).output).toMatch(/Descripción: de la vista\n[^]* {2}• 0: uno\n {2}• 1: dos\n/);
@@ -207,6 +239,36 @@ Total encontrados: 2
       expect(files.map((file) => sha256(read(file)))).toEqual(hashes);
     });
 
+    it('update no anuncia como vaciado lo que discover no trae, y al repetirlo no queda nada que aplicar', async () => {
+      write('.qa/cache/discover/checkout.module.json', JSON.stringify({ name: 'checkout', description: 'nueva', cases: [] }));
+      const updated = await qap('update', 'checkout', '--yes');
+      expect(updated).toMatchObject({ code: 0, output: expect.stringMatching(
+        /^\n=== Diff para el módulo 'checkout' ===\n {2}description:\n {4}- antes: original\n {4}- nuevo: nueva\n\nRespaldo creado en: .+\n✔ Módulo 'checkout' actualizado \(1 campo\(s\) aplicados\)\. Hash semántico recalculado\.\n$/) as string });
+      expect(read(`${MODULE}/context.yaml`)).toMatch(/^description: nueva$/m);
+      expect(read(`${MODULE}/context.yaml`)).toMatch(/^base_route: \/viejo$/m);
+      expect(read(`${MODULE}/context.yaml`)).toMatch(/^tags:\n {2}- old$/m);
+
+      const before = tree();
+      expect(await qap('update', 'checkout', '--yes')).toEqual({ code: 0, output: "\n=== Diff para el módulo 'checkout' ===\n" +
+        '  Sin cambios que aplicar: el módulo ya está sincronizado (o sus cambios están en archivos protegidos).\n' });
+      expect(tree()).toEqual(before);
+    });
+
+    it('update con una vista default compara y escribe la raíz, avisa de que la vista tiene prioridad y no se repite', async () => {
+      const view = `${MODULE}/views/default/context.yaml`;
+      write(view, 'description: de la vista\n');
+      const updated = await qap('update', 'checkout', '--yes');
+      expect(updated).toMatchObject({ code: 0, output: expect.stringContaining('  description:\n    - antes: original\n    - nuevo: nueva\n') as string });
+      expect(updated.output).toContain('    - nuevo: #new-email\n' +
+        'Aviso: views/default/context.yaml tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.\n\n');
+      expect(updated.output).toContain("✔ Módulo 'checkout' actualizado (4 campo(s) aplicados). Hash semántico recalculado.\n");
+      expect(read(view)).toBe('description: de la vista\n');
+      expect(read(`${MODULE}/context.yaml`)).toContain('nueva');
+
+      expect(await qap('update', 'checkout', '--dry-run')).toEqual({ code: 0, output: "\n=== Diff para el módulo 'checkout' ===\n" +
+        '  Sin cambios que aplicar: el módulo ya está sincronizado (o sus cambios están en archivos protegidos).\n' });
+    });
+
     it.each([
       ['módulo inexistente', ['update', 'otro'], undefined, 65, "El módulo 'otro' no existe en el almacenamiento."],
       ['sin descubrir', ['update', 'checkout'], null, 65, "No hay datos descubiertos para 'checkout'. Ejecuta 'qap discover checkout --phase navigate' primero."],
@@ -237,6 +299,20 @@ Total encontrados: 2
         output: "Respaldos de 'checkout' (del más reciente al más antiguo):\n  - 2026-01-10T09-00-00-000Z  (seleccionado)\n" +
           '✔ Rollback completado para el módulo "checkout" utilizando el respaldo 2026-01-10T09-00-00-000Z.\n' });
       expect(read(`${MODULE}/context.yaml`)).toContain('respaldada');
+    });
+
+    it('rollback sin --yes y sin terminal termina en 2 y no restaura nada', async () => {
+      const { isTTY } = process.stdin;
+      process.stdin.isTTY = false;
+      try {
+        const before = tree();
+        expect(await qap('rollback', 'checkout')).toEqual({ code: ExitCode.USAGE,
+          output: "Respaldos de 'checkout' (del más reciente al más antiguo):\n  - 2026-01-10T09-00-00-000Z  (seleccionado)\n",
+          error: 'No hay una terminal interactiva para confirmar el rollback del módulo "checkout" con el respaldo "2026-01-10T09-00-00-000Z". ' +
+            'Repite el comando con --yes para restaurarlo. No se restauró nada.' });
+        expect(tree()).toEqual(before);
+        expect(confirm).not.toHaveBeenCalled();
+      } finally { process.stdin.isTTY = isTTY; }
     });
 
     it.each([
@@ -325,6 +401,17 @@ Total encontrados: 2
       expect(stderr).not.toContain('qap: error');
       expect(status).toBe(0);
       expect(read(`${MODULE}/context.yaml`)).toContain('nueva');
+    }, 60_000);
+
+    it('rollback sin --yes con la entrada redirigida termina en 2 y no restaura', () => {
+      authorizeProject(root);
+      const before = tree();
+      const { status, stdout, stderr } = run(['rollback', 'checkout']);
+      expect(stderr).toMatch(/^qap: error: No hay una terminal interactiva .*--yes/m);
+      expect(status).toBe(ExitCode.USAGE);
+      expect(stdout).toContain('2026-01-10T09-00-00-000Z  (seleccionado)');
+      expect(stdout).not.toContain('Rollback completado');
+      expect(tree()).toEqual(before);
     }, 60_000);
   });
 

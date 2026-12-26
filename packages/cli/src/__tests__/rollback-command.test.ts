@@ -48,7 +48,7 @@ describe('qap rollback (S7-008 & S75-016)', () => {
       'module: checkout\ndescription: version actual rota\n'
     );
 
-    await handleRollback('checkout', {});
+    await handleRollback('checkout', { yes: true });
 
     const restored = readFileSync(join(rootDir, '.qa', 'modules', 'checkout', 'context.yaml'), 'utf-8');
     expect(restored).toContain('version respaldada');
@@ -72,7 +72,7 @@ describe('qap rollback (S7-008 & S75-016)', () => {
       })
     );
 
-    await handleRollback(undefined, { to: backupId });
+    await handleRollback(undefined, { to: backupId, yes: true });
 
     const restored = readFileSync(join(rootDir, '.qa', 'modules', 'checkout', 'context.yaml'), 'utf-8');
     expect(restored).toContain('version segura con hash');
@@ -98,7 +98,7 @@ describe('qap rollback (S7-008 & S75-016)', () => {
     mkdirSync(join(rootDir, '.qa', 'modules', 'checkout'), { recursive: true });
     writeFileSync(targetFile, 'contenido original intacto\n');
 
-    await expect(handleRollback(undefined, { to: backupId })).rejects.toThrow(DataError);
+    await expect(handleRollback(undefined, { to: backupId, yes: true })).rejects.toThrow(DataError);
 
     // Validar que el archivo original NO fue tocado debido al fallo de integridad
     const current = readFileSync(targetFile, 'utf-8');
@@ -118,7 +118,7 @@ describe('qap rollback (S7-008 & S75-016)', () => {
     writeFileSync(join(rootDir, '.qa', 'modules', 'checkout', 'context.yaml'), 'module: checkout\ndescription: v2 rota\n');
 
     const backupId = backupPath!.split(/[\\/]/).pop()!;
-    await handleRollback(undefined, { to: backupId });
+    await handleRollback(undefined, { to: backupId, yes: true });
 
     const restoredContext = readFileSync(join(rootDir, '.qa', 'modules', 'checkout', 'context.yaml'), 'utf-8');
     expect(restoredContext).toContain('v1');
@@ -143,6 +143,6 @@ describe('qap rollback (S7-008 & S75-016)', () => {
     manifest.files['context.yaml'] = 'hash-invalido-forzado';
     fs2.writeFileSync(manifestPath, JSON.stringify(manifest));
 
-    await expect(handleRollback('checkout', {})).rejects.toThrow(DataError);
+    await expect(handleRollback('checkout', { yes: true })).rejects.toThrow(DataError);
   });
 });

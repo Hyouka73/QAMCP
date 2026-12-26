@@ -1028,7 +1028,10 @@ describe('qap_plan termina siempre con un resultado o un bloqueo con código', (
   const testCase = (fields: Record<string, unknown>): string => JSON.stringify({ id: 'TC-1', name: 'x', steps: [{ type: 'navigate', url: '/' }], ...fields });
 
   /** Los YAML se analizan de verdad, pero sin el reloj real de `ParseBudget`: con muchos casos, sus 15 s dependen de la carga de la máquina. */
-  const parseWithoutClock = () => vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(work => work());
+  const parseWithoutClock = (): void => {
+    vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(work => work());
+    vi.spyOn(ParseBudget.prototype, 'batch').mockImplementation(work => work());
+  };
   /**
    * Un módulo con esos casos sin escribir miles de archivos: se simulan el listado y la lectura. Con la carpeta `tests` creada y
    * vacía, tampoco se buscan ahí uno a uno.

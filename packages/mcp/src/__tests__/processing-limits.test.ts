@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolDispatcher } from '../dispatcher.js';
 import { PlanHandler, computeCasesFingerprint, planBudget, verifyPlanIntegrity } from '../handlers/plan.handler.js';
-import { OutOfTimeError, ParseBudget } from '../handlers/status.handler.js';
+import { OutOfTimeError, ParseBudget, watchdog } from '../handlers/status.handler.js';
 import { TestHandler, type TestHandlerOptions } from '../handlers/test.handler.js';
 import { handleGapReportTools, handleInterviewTools } from '../index.js';
 
@@ -39,12 +39,24 @@ const plan = async (options?: ConstructorParameters<typeof PlanHandler>[1]) => a
   .execute({ targetPath: root, module: 'checkout' }, { requestId: 1, signal: new AbortController().signal }));
 /** Cada lectura del reloj es un milisegundo, así que un plazo de N corta exactamente en la comprobación N + 1. */
 const ticking = () => { let now = 0; return { clock: () => now++, reads: () => now }; };
+const MB = 2 ** 20;
+/** La memoria del proceso es holgada hasta la medida `from`, que ya supera el tope por defecto, como las siguientes. No se asigna nada. */
+const heap = (from = Infinity) => {
+  let measures = 0;
+  return { memory: () => ({ used: (measures += 1) >= from ? 1_024 * MB + 1 : MB, limit: 4_096 * MB }), measures: () => measures };
+};
 /**
- * Analiza los YAML de verdad, pero sin el reloj real de `ParseBudget`, que `planLimits` no cubre. Su corte crea un hilo de V8 por
- * archivo: 0,4 ms sin carga, 4 ms con 12 procesos ocupando la CPU y 90 ms con 20. Con 4500 casos, solo eso agotaba los 15 s de la
- * llamada. Ese corte se prueba en status-corrupt-project-files.test.ts.
+ * Analiza los YAML de verdad, pero sin el reloj real de `ParseBudget`, que `planLimits` no cubre: ni el de cada archivo ni el del
+ * lote de casos. Cada corte crea un hilo de V8: 0,4 ms sin carga, 4 ms con 12 procesos ocupando la CPU y 90 ms con 20. Los cortes se
+ * prueban en status-corrupt-project-files.test.ts, y que los casos de un módulo solo crean uno, en «un solo vigilante».
  */
-const parseWithoutClock = () => vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(work => work());
+const parseWithoutClock = () => {
+  const run = vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(work => work());
+  const batch = vi.spyOn(ParseBudget.prototype, 'batch').mockImplementation(work => work());
+  return { mockRestore: (): void => { run.mockRestore(); batch.mockRestore(); } };
+};
+/** Un YAML que la librería no terminaría de analizar. */
+const forever = (): never => { for (;;) { /* Solo lo corta el vigilante. */ } };
 /** Para lo que no depende de los archivos: el módulo tiene esos casos sin escribir uno por cada uno, simulando el listado y la lectura. */
 const virtualCases = (cases: readonly Data[]): void => {
   const original = FileSystemStorage.prototype.read;
@@ -150,6 +162,7 @@ describe('plazo total de qap_plan', () => {
   it.each<[ProcessingLimits, string]>([
     [{ timeout_ms: MAX_PROCESSING_LIMITS.timeout_ms + 1 }, 'timeout_ms'], [{ timeout_ms: 0 }, 'timeout_ms'], [{ timeout_ms: 1.5 }, 'timeout_ms'],
     [{ items: MAX_PROCESSING_LIMITS.items + 1 }, 'items'],
+    [{ memory_mb: MAX_PROCESSING_LIMITS.memory_mb + 1 }, 'memory_mb'], [{ memory_mb: 0 }, 'memory_mb'],
   ])('%o se rechaza al crear el servidor, no en la primera llamada', (planLimits, limit) => {
     const invalid = expect.objectContaining({ code: 'INVALID_LIMITS', limit }) as unknown;
     expect(() => new PlanHandler({ projectRoots: [root] }, { limits: planLimits })).toThrow(invalid);
@@ -330,6 +343,41 @@ describe('qap_test comprueba el plan con los límites de qap_plan', () => {
     expect({ ...JSON.parse(read(PLAN)) as Data, timestamp: '' }).toEqual({ ...JSON.parse(before) as Data, timestamp: '' });
   }, SEVERAL_CALLS_MS);
 
+  const CALL_SPENT = 'no se ha analizado: se agotaron los 15 s de análisis de la consulta; tampoco los YAML siguientes';
+  /** El vigilante corta de verdad, pero a los 500 ms. `elapsed` es lo que el reloj de `ParseBudget` dice que llevaba el caso. */
+  it.each([['qap_plan', 'error'], ['qap_test', 'blocked']].flatMap(([name, status]) => [
+    { name, status, elapsed: 4_999, reason: CALL_SPENT }, { name, status, elapsed: 5_000, reason: 'tarda más de 5 s en analizarse' },
+  ]))('un caso que no termina lo corta el vigilante de todos, que lo nombra y dice por qué ($name, a los $elapsed ms)', async ({ name, status, elapsed, reason }) => {
+    parseClock.mockRestore();
+    const before = read(PLAN);
+    let now = 0;
+    vi.spyOn(watchdog, 'now').mockImplementation(() => now);
+    const real = watchdog.run.bind(watchdog);
+    const opened = vi.spyOn(watchdog, 'run').mockImplementation((work, timeout) => real(work, Math.min(timeout, 500)));
+    const parse = ParseBudget.prototype.run;
+    // TC-B es el segundo YAML que analiza qap_plan y el tercero de qap_test, que empieza por context.yaml.
+    const stuck = name === 'qap_plan' ? 2 : 3;
+    let files = 0;
+    vi.spyOn(ParseBudget.prototype, 'run').mockImplementation(function <T>(this: ParseBudget, work: () => T): T {
+      files += 1;
+      return parse.call(this, files === stuck ? () => { now += elapsed; return forever(); } : work) as T;
+    });
+    expect(await (name === 'qap_plan' ? plan : run)()).toMatchObject({ isError: true, status, code: 'project_file_too_large', message: `${MODULE}/tests/TC-B.yaml ${reason}.` });
+    expect(opened.mock.calls.map(([, timeout]) => timeout)).toEqual(name === 'qap_plan' ? [15_000] : [5_000, 15_000]);
+    expect(read(PLAN)).toBe(before);
+  });
+
+  it('si el vigilante corta antes de empezar el primer caso, se nombra ese', async () => {
+    parseClock.mockRestore();
+    vi.spyOn(watchdog, 'run').mockImplementation(() => { throw Object.assign(new Error('Script execution timed out.'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' }); });
+    expect(await plan()).toMatchObject({ isError: true, status: 'error', code: 'project_file_too_large', message: `${MODULE}/tests/TC-A.yaml ${CALL_SPENT}.` });
+  });
+
+  it.each([['qap_plan', 'error'], ['qap_test', 'blocked']])('un tope que salta entre caso y caso no es de ninguno: sale como tope (%s)', async (name, status) => {
+    vi.spyOn(ParseBudget.prototype, 'batch').mockImplementation(() => { throw new ProcessingLimitError('VOLUME_EXCEEDED', 'Tope (prueba).'); });
+    expect(await (name === 'qap_plan' ? plan : run)()).toMatchObject({ isError: true, status, code: LIMIT, message: expect.stringContaining('Tope (prueba).') as string });
+  });
+
   // La pila se agota hacia los 1500 niveles: 10 000 la agotan siempre, en una décima parte del tiempo que 100 000.
   const unparsable = [['los alias repetidos', `a: &a x\nzz: [${'*a,'.repeat(200)}*a]\n`], ['la profundidad', `zz: ${'['.repeat(10_000)}${']'.repeat(10_000)}\n`]];
   it.each(unparsable.flatMap(([text, content]) => ['context.yaml', 'tests/TC-B.yaml'].map(name => [text, name, content])))('lo mismo si lo que no admite el analizador es %s (%s)', async (_text, name, content) => {
@@ -450,6 +498,176 @@ describe('900 reglas de rango', () => {
   }, 600_000);
 });
 
+describe('un solo vigilante para todos los casos de un módulo', () => {
+  const cases = (count: number) => Array.from({ length: count }, (_, index) => testCase(`c${index}`));
+  /** Sin temporizador: quedan solo las veces que se abre y el plazo que se le da. */
+  const count = () => vi.spyOn(watchdog, 'run').mockImplementation(work => work());
+  beforeEach(() => parseClock.mockRestore());
+
+  it.each([3, 4_500])('%i casos abren dos por llamada, el suyo y el de context.yaml, en qap_plan y al comprobar el plan', async (total) => {
+    vi.spyOn(watchdog, 'now').mockReturnValue(0);
+    const opened = count();
+    virtualCases(cases(total));
+    expect(await plan({ clock: () => 0 })).toMatchObject({ isError: false, total_cases: total, persisted: true });
+    expect(opened.mock.calls.map(([, timeout]) => timeout)).toEqual([15_000, 5_000]);
+    opened.mockClear();
+    expect(await verifyPlanIntegrity(new FileSystemStorage({ rootDir: root }), 'checkout', { budget: planBudget({}, () => 0) })).toMatchObject({ validity: 'valid' });
+    expect(opened.mock.calls.map(([, timeout]) => timeout)).toEqual([5_000, 15_000]);
+    // Con 4500 casos: 1 s sin carga. Solo evita que se cuelgue.
+  }, 240_000);
+
+  it('con la CPU ocupada, 4500 casos caben en los 15 s de análisis', async () => {
+    // Con 20 procesos ocupando la CPU, abrir un vigilante tarda unos 100 ms, que se descuentan del plazo. Uno por caso serían 450 s.
+    let now = 0;
+    vi.spyOn(watchdog, 'now').mockImplementation(() => now);
+    const opened = vi.spyOn(watchdog, 'run').mockImplementation((work, timeout) => {
+      const started = now;
+      now += 100;
+      const value = work();
+      if (now - started > timeout) throw Object.assign(new Error('Script execution timed out.'), { code: 'ERR_SCRIPT_EXECUTION_TIMEOUT' });
+      return value;
+    });
+    virtualCases(cases(4_500));
+    expect(await plan({ clock: () => 0 })).toMatchObject({ isError: false, total_cases: 4_500, persisted: true });
+    expect([opened.mock.calls.length, now]).toEqual([2, 200]);
+  }, 240_000);
+
+  it('un caso roto se nombra antes que un tope que vence al leer los siguientes, como cuando se analizaban uno a uno', async () => {
+    put(`${MODULE}/tests/TC-A.yaml`, JSON.stringify(testCase('TC-A')));
+    put(`${MODULE}/tests/TC-B.yaml`, 'a: [');
+    put(`${MODULE}/tests/TC-C.yaml`, JSON.stringify(testCase('TC-C')));
+    const reads = vi.spyOn(FileSystemStorage.prototype, 'read');
+    const opened = count();
+    expect(await plan({ clock: () => (reads.mock.calls.length >= 2 ? 30_001 : 0) })).toMatchObject({ isError: true, code: 'corrupt_test_case', case_id: 'TC-B' });
+    expect([reads.mock.calls.length, opened.mock.calls.length]).toEqual([2, 1]);
+    put(`${MODULE}/tests/TC-B.yaml`, JSON.stringify(testCase('TC-B')));
+    reads.mockClear();
+    expect(await plan({ clock: () => (reads.mock.calls.length >= 2 ? 30_001 : 0) })).toMatchObject({ isError: true, code: LIMIT });
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it('un caso listado dos veces se lee dos veces y sale como id repetido', async () => {
+    put(`${MODULE}/tests/TC-A.yaml`, JSON.stringify(testCase('TC-A')));
+    put(`${MODULE}/tests/cases/TC-A.yaml`, JSON.stringify(testCase('otro')));
+    const reads = vi.spyOn(FileSystemStorage.prototype, 'read');
+    expect(await plan()).toMatchObject({ isError: true, code: 'duplicate_case_ids', duplicate_ids: ['TC-A'] });
+    expect(reads.mock.calls.map(([path]) => path.replaceAll('\\', '/'))).toEqual([`${MODULE}/tests/TC-A.yaml`, `${MODULE}/tests/TC-A.yaml`]);
+  });
+});
+
+describe('tope de memoria del proceso', () => {
+  const READ = 'lectura de los casos';
+  const noRoom = (action: string, stage: string, max = 1_024): string =>
+    `${action} el plan del módulo no cabe en la memoria del proceso. Se superan los ${max} MB de memoria del proceso (${stage}). Reparte sus casos en varios módulos.`;
+  const refused = (stage: string, max?: number) =>
+    ({ isError: true, status: 'error', code: LIMIT, persisted: false, message: `${noRoom('Calcular', stage, max)} No se ha guardado ningún plan nuevo.` });
+  const run = async (options: TestHandlerOptions = {}) => answer(await new TestHandler({ projectRoots: [root] }, options)
+    .execute({ targetPath: root, module: 'checkout' }, { requestId: 1, signal: new AbortController().signal }));
+  const verify = (memory: () => { used: number; limit: number }, clock: () => number = () => 0) =>
+    verifyPlanIntegrity(new FileSystemStorage({ rootDir: root }), 'checkout', { budget: planBudget({}, clock, memory) });
+  let before: string;
+  beforeEach(async () => {
+    for (const id of ['TC-A', 'TC-B', 'TC-C']) put(`${MODULE}/tests/${id}.yaml`, JSON.stringify(testCase(id)));
+    expect(await plan()).toMatchObject({ isError: false, persisted: true });
+    before = read(PLAN);
+  });
+
+  it('qap_plan: se supere en la medida que se supere, responde con código y no toca el plan anterior', async () => {
+    const free = heap();
+    expect(await plan({ clock: ticking().clock, memory: free.memory })).toMatchObject({ isError: false, total_cases: 3, persisted: true });
+    const measures = free.measures();
+    expect(measures).toBeGreaterThan(20);
+    put(PLAN, 'plan anterior');
+    // Con un reloj que avanza en cada lectura, el presupuesto mide en todas sus comprobaciones, además de antes de analizar cada caso.
+    const stages = new Set<string>();
+    for (let from = 1; from <= measures; from += 1) {
+      const reply = await plan({ clock: ticking().clock, memory: heap(from).memory });
+      const stage = /\((.+)\)\. Reparte/.exec(String(reply.message))?.[1] ?? '';
+      expect(reply).toEqual(refused(stage));
+      stages.add(stage);
+      expect(read(PLAN)).toBe('plan anterior');
+    }
+    // La primera es la de los enlaces de .qa/, que con el plazo tiene otro mensaje: con la memoria no dice que «ha agotado» nada.
+    expect([...stages]).toEqual(['enlaces de .qa/', READ, 'orden de los casos', 'grafo de dependencias', 'huella semántica', 'huella de los casos', 'guardado del plan']);
+    expect(await plan({ clock: ticking().clock, memory: heap(measures + 1).memory })).toMatchObject({ isError: false, persisted: true });
+    expect(JSON.parse(read(PLAN))).toMatchObject({ matrix: { cases: ['TC-A', 'TC-B', 'TC-C'] } });
+    // Son unos 80 planes completos, como en el barrido del plazo. Solo evita que se cuelgue.
+  }, 240_000);
+
+  /** Con el reloj parado el presupuesto solo mide por su cuenta en su primera comprobación: las demás medidas son las del lote. */
+  const inBatch = [0, 1, 2].map(parsedCases => ({ parsedCases, from: 2 + parsedCases }));
+
+  it.each(inBatch)('qap_plan: superado dentro del lote, con $parsedCases casos ya analizados, sale como tope y no como un caso roto', async ({ parsedCases, from }) => {
+    parseClock.mockRestore(); // Con el lote y su vigilante de verdad: el error tiene que salir de ellos tal cual.
+    const opened = vi.spyOn(watchdog, 'run');
+    const parses = vi.spyOn(ParseBudget.prototype, 'run');
+    const probe = heap(from);
+    expect(await plan({ clock: () => 0, memory: probe.memory })).toEqual(refused(READ));
+    expect([probe.measures(), parses.mock.calls.length, opened.mock.calls.map(([, timeout]) => timeout)]).toEqual([from, parsedCases, [15_000]]);
+    expect(read(PLAN)).toBe(before);
+  });
+
+  it('qap_plan: con memoria holgada mide una vez antes de analizar cada caso, y nada más con el reloj parado', async () => {
+    const probe = heap();
+    expect(await plan({ clock: () => 0, memory: probe.memory })).toMatchObject({ isError: false, total_cases: 3, persisted: true });
+    expect(probe.measures()).toBe(1 + 3);
+  });
+
+  it.each(inBatch)('al comprobar el plan para qap_test, superado dentro del lote con $parsedCases casos ya analizados, no se puede verificar', async ({ parsedCases, from }) => {
+    parseClock.mockRestore();
+    const parses = vi.spyOn(ParseBudget.prototype, 'run');
+    const probe = heap(from);
+    expect(await verify(probe.memory)).toEqual({ validity: 'unverifiable', is_fresh: false, code: LIMIT, reason: noRoom('Comprobar', READ) });
+    // El primer YAML que se analiza al comprobar el plan es context.yaml.
+    expect([probe.measures(), parses.mock.calls.length]).toEqual([from, 1 + parsedCases]);
+    expect(read(PLAN)).toBe(before);
+  });
+
+  it('al comprobar el plan para qap_test, superado en cualquier otra medida tampoco se puede verificar', async () => {
+    const free = heap();
+    expect(await verify(free.memory, ticking().clock)).toMatchObject({ validity: 'valid' });
+    expect(free.measures()).toBeGreaterThan(10);
+    for (let from = 1; from <= free.measures(); from += 1) {
+      const reply = await verify(heap(from).memory, ticking().clock);
+      const stage = /\((.+)\)\. Reparte/.exec(String(reply.reason))?.[1] ?? '';
+      expect(reply).toEqual({ validity: 'unverifiable', is_fresh: false, code: LIMIT, reason: noRoom('Comprobar', stage) });
+    }
+    expect(await verify(heap(free.measures() + 1).memory, ticking().clock)).toMatchObject({ validity: 'valid' });
+  }, 240_000);
+
+  it('qap_test no ejecuta nada si la memoria se agota entre dos casos del plan', async () => {
+    // TestHandler no admite una sonda: se supera en la segunda medida del lote.
+    let measures = 0;
+    vi.spyOn(ProcessingBudget.prototype, 'checkMemory').mockImplementation((stage) => {
+      measures += 1;
+      if (measures === 2) throw new ProcessingLimitError('MEMORY_EXCEEDED', `Se superan los 1024 MB de memoria del proceso (${stage}).`, { limit: 'memory_mb', max: 1_024 });
+    });
+    expect(await run()).toMatchObject({ isError: true, status: 'blocked', code: LIMIT, message: noRoom('Comprobar', READ), desbloquear_con: 'qap_plan' });
+    expect(measures).toBe(2);
+    expect(read(PLAN)).toBe(before);
+  });
+
+  it('el tope efectivo es la mitad del heap que admite el motor cuando es menor que el configurado', async () => {
+    const small = (used: number) => () => ({ used, limit: 448 * MB });
+    expect(await plan({ clock: () => 0, memory: small(224 * MB + 1) })).toEqual(refused('enlaces de .qa/', 224));
+    expect(await plan({ clock: () => 0, memory: small(224 * MB) })).toMatchObject({ isError: false, persisted: true });
+    expect(await plan({ limits: { memory_mb: 64 }, clock: () => 0, memory: small(64 * MB + 1) })).toEqual(refused('enlaces de .qa/', 64));
+  });
+
+  it('memory_mb se configura como los demás límites y deja los del plan', () => {
+    expect(planBudget({ memory_mb: 64 }).limits).toEqual({ ...planBudget().limits, memory_mb: 64 });
+    expect(planBudget().limits).toMatchObject({ timeout_ms: 30_000, items: 1_000_000, memory_mb: 1_024 });
+  });
+
+  it('con planLimits.memory_mb el host baja el tope, y lo aplican qap_plan y qap_test midiendo el proceso de verdad', async () => {
+    // Sin sonda: cualquier proceso de Node ocupa más de 1 MB.
+    const call = await connect({ planLimits: { memory_mb: 1 } });
+    expect(await call('qap_plan', { module: 'checkout' })).toEqual(refused('enlaces de .qa/', 1));
+    expect(await call('qap_test', { module: 'checkout', environment: 'local' })).toMatchObject({ isError: true, status: 'blocked', code: LIMIT, message: noRoom('Comprobar', 'huella semántica', 1) });
+    expect(read(PLAN)).toBe(before);
+  });
+});
+
 describe('el tope nunca sale como un fallo sin explicar', () => {
   const failure = { isError: true, status: 'error', code: 'processing_limit_exceeded', message: expect.stringMatching(/^Tope \(prueba\)\. Lo que la herramienta/) as string };
 
@@ -457,6 +675,12 @@ describe('el tope nunca sale como un fallo sin explicar', () => {
     const dispatcher = new ToolDispatcher().register({ definition: { name: 'lenta', description: 'x', inputSchema: { type: 'object' } },
       execute: () => { throw new ProcessingLimitError('TIME_EXCEEDED', 'Tope (prueba).'); } }).seal();
     expect(answer(await dispatcher.dispatch({ name: 'lenta' }, { requestId: 1, signal: new AbortController().signal }))).toEqual(failure);
+  });
+
+  it('tampoco el de memoria', async () => {
+    const dispatcher = new ToolDispatcher().register({ definition: { name: 'grande', description: 'x', inputSchema: { type: 'object' } },
+      execute: () => { throw new ProcessingLimitError('MEMORY_EXCEEDED', 'Tope (prueba).'); } }).seal();
+    expect(answer(await dispatcher.dispatch({ name: 'grande' }, { requestId: 1, signal: new AbortController().signal }))).toEqual(failure);
   });
 
   it('las herramientas de entrevista y de brechas', () => {

@@ -1,6 +1,6 @@
 import { confirm } from '@inquirer/prompts';
 
-import { DataError } from '../errors.js';
+import { DataError, UsageError } from '../errors.js';
 import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
 
 export interface RollbackCommandOptions {
@@ -50,8 +50,14 @@ export async function handleRollback(targetName?: string, options: RollbackComma
   }
   printBackups(snapshot);
 
-  // 2. Confirmación solo si no se pasa --yes y hay un terminal interactivo
-  if (!options.yes && process.stdin.isTTY) {
+  // 2. Sin --yes hay que confirmar; sin terminal interactiva no se puede preguntar: falla sin restaurar
+  if (!options.yes) {
+    if (!process.stdin.isTTY) {
+      throw new UsageError(
+        `No hay una terminal interactiva para confirmar el rollback del módulo "${snapshot.module}" con el respaldo "${snapshot.selected}". ` +
+        'Repite el comando con --yes para restaurarlo. No se restauró nada.'
+      );
+    }
     const proceed = await confirm({
       message: `¿Está seguro de realizar el rollback del módulo '${snapshot.module}' utilizando el respaldo '${snapshot.selected}'?`,
       default: false,

@@ -1,8 +1,9 @@
-import { mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { LockManager } from '@qap/knowledge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ProcessingBudget, ProcessingLimitError } from '@qap/engine';
+import { FileSystemStorage, LockManager } from '@qap/knowledge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 
 import { computeModuleSemanticHash } from '../handlers/module-operations.js';
@@ -26,7 +27,10 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
     project.write(`${MODULE}/selectors.json`, JSON.stringify({ selectors: { email: '#old', propio: '#mio' } }));
     project.write(CACHE, JSON.stringify(DISCOVERED));
   });
-  afterEach(() => { project.dispose(); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    project.dispose();
+  });
 
   const preview = (args: Record<string, unknown> = {}) => project.project('module_update_preview', { module_key: 'checkout', ...args });
   const apply = (token: unknown, args: Record<string, unknown> = {}) =>
@@ -53,7 +57,7 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
       const previousHash = computeModuleSemanticHash(project.path(MODULE)).hash;
 
       const done = await apply(seen.confirmation_token);
-      expect(done).toEqual({ isError: false, status: 'success', module: 'checkout', applied_count: 5,
+      expect(done).toEqual({ isError: false, status: 'success', module: 'checkout', applied_count: 5, applied: seen.diff,
         backup_id: expect.any(String), backup_path: `.qa/cache/backups/checkout/${done.backup_id}` });
       expect(project.read(`${done.backup_path}/context.yaml`)).toBe(CONTEXT);
       expect(JSON.parse(project.read(`${done.backup_path}/semantic-hash.json`))).toMatchObject({ hash: previousHash });
@@ -99,12 +103,12 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
   });
 
   describe('qué se compara', () => {
-    it('sin context.yaml en la raíz compara contra vacío aunque exista el de la vista', async () => {
+    it('compara contra la raíz, que es donde escribe, aunque exista el de la vista; sin context.yaml en la raíz, contra vacío', async () => {
       rmSync(project.path(`${MODULE}/context.yaml`));
       project.write(`${MODULE}/views/default/context.yaml`, 'description: vista\n');
       expect((await preview()).diff[0]).toEqual({ field: 'description', before: '', after: 'nueva' });
       project.write(`${MODULE}/context.yaml`, CONTEXT);
-      expect((await preview()).diff[0]).toEqual({ field: 'description', before: 'vista', after: 'nueva' });
+      expect((await preview()).diff[0]).toEqual({ field: 'description', before: 'original', after: 'nueva' });
     });
 
     it('la vista protegida se lista pero no excluye los metadatos; la raíz protegida sí', async () => {
@@ -150,6 +154,136 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
     });
   });
 
+  describe('lo anunciado es lo que se guarda', () => {
+    type Entry = { field: string; before: string; after: string };
+    /** El texto de un campo del diff, leído de los archivos de la raíz del módulo. */
+    const onDisk = (field: string): string => {
+      if (field.startsWith('selectors.')) {
+        const { selectors } = JSON.parse(project.read(`${MODULE}/selectors.json`)) as { selectors: Record<string, unknown> };
+        return String(selectors[field.slice('selectors.'.length)]);
+      }
+      const context = YAML.parse(project.read(`${MODULE}/context.yaml`)) as Record<string, unknown>;
+      return field === 'tags' ? (context.tags as unknown[]).join(', ') : String(context[field]);
+    };
+    const discover = (data: Record<string, unknown>) => { project.write(CACHE, JSON.stringify({ name: 'checkout', ...data })); };
+
+    it.each<[string, () => void, string[]]>([
+      ['los datos de partida', () => undefined, ['description', 'tags', 'base_route', 'selectors.tarjeta', 'selectors.email']],
+      ['lo descubierto sin descripción ni ruta', () => { discover({ tags: ['nuevo'], context: DISCOVERED.context }); },
+        ['tags', 'selectors.tarjeta', 'selectors.email']],
+      ['etiquetas que solo cambian de forma', () => {
+        project.write(`${MODULE}/context.yaml`, "_version: '2'\nmodule: checkout\ndescription: original\ntags: ['a, b']\n");
+        discover({ description: 'nueva', tags: ['a', 'b'] });
+      }, ['description']],
+      ['un selector descubierto que no es texto', () => {
+        project.write(`${MODULE}/selectors.json`, JSON.stringify({ selectors: { igual: 5, distinto: 6 } }));
+        discover({ context: { inputs: [{ key: 'igual', selector: '5' }, { key: 'distinto', selector: 7 }, { key: 'nuevo', selector: 8 }] } });
+      }, ['selectors.distinto', 'selectors.nuevo']],
+      ['textos que YAML podría leer como otro tipo', () => {
+        discover({ description: 'yes', path: ' /con espacios ', tags: ['1e3', 'null', '2026-01-10', 'dos\nlíneas', ': # [x', ''] });
+      }, ['description', 'tags', 'base_route']],
+      ['la vista default presente', () => {
+        project.write(`${MODULE}/views/default/context.yaml`, 'description: vista\ntags: [de-la-vista]\n');
+        project.write(`${MODULE}/views/default/selectors.json`, JSON.stringify({ selectors: { email: '#vista' } }));
+      }, ['description', 'tags', 'base_route', 'selectors.tarjeta', 'selectors.email']],
+    ])('apply devuelve el diff de la vista previa, que coincide con el disco, y la siguiente vista previa queda vacía: %s', async (_name, arrange, fields) => {
+      arrange();
+      const seen = await preview();
+      const diff = seen.diff as Entry[];
+      expect(diff.map(({ field }) => field)).toEqual(fields);
+
+      const done = await apply(seen.confirmation_token);
+      expect(done).toMatchObject({ isError: false, status: 'success', applied_count: fields.length, applied: diff });
+      for (const { field, after } of diff) expect(onDisk(field), field).toBe(after);
+
+      const again = await preview();
+      expect(again).toMatchObject({ isError: false, status: 'success', diff: [] });
+      expect(again).not.toHaveProperty('confirmation_token');
+    });
+
+    it('un dato que falta en lo descubierto ni se anuncia ni se borra', async () => {
+      discover({ cases: [] });
+      const before = project.tree();
+      const seen = await preview();
+      expect(seen).toEqual({ isError: false, status: 'success', read_only: true, module: 'checkout', diff: [], protected_files: [] });
+      expect(await apply('a'.repeat(64))).toMatchObject({ isError: true, code: 'confirmation_stale' });
+      expect(project.tree()).toEqual(before);
+      expect(existsSync(project.path('.qa/cache/backups'))).toBe(false);
+    });
+
+    it('solo se escriben los campos anunciados', async () => {
+      project.write(`${MODULE}/context.yaml`, "_version: '2'\nmodule: checkout\ndescription: original\ntags: ['a, b']\nbase_route: /old\n");
+      project.write(`${MODULE}/selectors.json`, JSON.stringify({ selectors: { n: 5 } }));
+      discover({ description: 'nueva', tags: ['a', 'b'], context: { inputs: [{ key: 'n', selector: '5' }] } });
+      const selectorsBefore = moduleTree()[`${MODULE}/selectors.json`];
+
+      const seen = await preview();
+      expect(seen.diff).toEqual([{ field: 'description', before: 'original', after: 'nueva' }]);
+      expect(await apply(seen.confirmation_token)).toMatchObject({ status: 'success', applied_count: 1, applied: seen.diff });
+      expect(YAML.parse(project.read(`${MODULE}/context.yaml`))).toEqual({
+        _version: '2', module: 'checkout', description: 'nueva', tags: ['a, b'], base_route: '/old' });
+      expect(moduleTree()[`${MODULE}/selectors.json`]).toBe(selectorsBefore);
+    });
+
+    it('con vista, compara y escribe la raíz, avisa y conserva los selectores propios de la raíz', async () => {
+      const views = ['views/default/context.yaml', 'views/default/selectors.json'];
+      project.write(`${MODULE}/${views[0]}`, 'description: vista\n');
+      project.write(`${MODULE}/${views[1]}`, JSON.stringify({ selectors: { email: '#vista' } }));
+      const viewsBefore = views.map(view => moduleTree()[`${MODULE}/${view}`]);
+
+      const seen = await preview();
+      expect(seen.shadowed_by).toEqual(views);
+      expect(seen.diff).toContainEqual({ field: 'description', before: 'original', after: 'nueva' });
+      expect(seen.diff).toContainEqual({ field: 'selectors.email', before: '#old', after: '#new' });
+
+      const done = await apply(seen.confirmation_token);
+      expect(done).toMatchObject({ isError: false, status: 'success', applied: seen.diff, shadowed_by: views });
+      expect(JSON.parse(project.read(`${MODULE}/selectors.json`))).toMatchObject({ selectors: { email: '#new', propio: '#mio', tarjeta: '#card' } });
+      expect(views.map(view => moduleTree()[`${MODULE}/${view}`])).toEqual(viewsBefore);
+      expect(await preview()).not.toHaveProperty('shadowed_by');
+    });
+
+    it('solo avisa de la vista de los archivos que va a sobrescribir', async () => {
+      project.write(`${MODULE}/views/default/context.yaml`, 'description: vista\n');
+      project.write(`${MODULE}/views/default/selectors.json`, '{}');
+      discover({ description: 'nueva' });
+      expect((await preview()).shadowed_by).toEqual(['views/default/context.yaml']);
+      discover({ context: DISCOVERED.context });
+      expect((await preview()).shadowed_by).toEqual(['views/default/selectors.json']);
+    });
+
+    it('si falla a mitad, dice qué cambios quedaron escritos', async () => {
+      const seen = await preview();
+      const diff = seen.diff as Entry[];
+      const selectorsBefore = moduleTree()[`${MODULE}/selectors.json`];
+      vi.spyOn(FileSystemStorage.prototype, 'saveModuleSelectors').mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'EPERM' }));
+
+      const failed = await apply(seen.confirmation_token);
+
+      expect(failed).toEqual({ isError: true, status: 'error', code: 'update_incomplete',
+        mensaje: `La actualización del módulo 'checkout' quedó incompleta. Restaura el estado anterior con 'qap rollback checkout --to ${failed.backup_id}'.`,
+        backup_id: expect.any(String), backup_path: `.qa/cache/backups/checkout/${failed.backup_id}`,
+        applied_count: 3, applied: diff.slice(0, 3), pending: diff.slice(3) });
+      expect(diff.slice(3).map(({ field }) => field)).toEqual(['selectors.tarjeta', 'selectors.email']);
+      expect(project.read(`${MODULE}/context.yaml`)).toContain('nueva');
+      expect(moduleTree()[`${MODULE}/selectors.json`]).toBe(selectorsBefore);
+    });
+
+    it('si lo que queda en disco no es lo anunciado, no anuncia éxito', async () => {
+      const seen = await preview();
+      const diff = seen.diff as Entry[];
+      // Una escritura que dice haber terminado sin haber cambiado el archivo.
+      vi.spyOn(FileSystemStorage.prototype, 'saveModuleContext').mockResolvedValueOnce(undefined);
+
+      const failed = await apply(seen.confirmation_token);
+
+      expect(failed).toMatchObject({ isError: true, status: 'error', code: 'update_incomplete', backup_id: expect.any(String),
+        mensaje: `La actualización del módulo 'checkout' quedó incompleta. Restaura el estado anterior con 'qap rollback checkout --to ${failed.backup_id}'.`,
+        applied_count: 2, applied: diff.slice(3), pending: diff.slice(0, 3) });
+      expect(project.read(`${MODULE}/context.yaml`)).toBe(CONTEXT);
+    });
+  });
+
   describe('errores previos a escribir', () => {
     it.each([
       ['contexto con sintaxis inválida', `${MODULE}/context.yaml`, 'description: [SECRETO\n'], ['tags que no es una lista', `${MODULE}/context.yaml`, 'tags: ventas\n'],
@@ -175,6 +309,23 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
       expect(moduleTree()).toEqual(before);
     });
 
+    it('si la memoria del proceso se agota al calcular la huella, lo dice y no culpa a un archivo', async () => {
+      const before = project.tree();
+      const original = ProcessingBudget.prototype.checkTime;
+      const exceeded = (code: 'MEMORY_EXCEEDED' | 'VOLUME_EXCEEDED') => vi.spyOn(ProcessingBudget.prototype, 'checkTime')
+        .mockImplementation(function (this: ProcessingBudget, stage: string) {
+          if (stage === 'huella semántica') throw new ProcessingLimitError(code, 'Tope (prueba).');
+          original.call(this, stage);
+        });
+      exceeded('MEMORY_EXCEEDED');
+      expect(await preview()).toEqual({ isError: true, status: 'error', code: 'module_operation_failed', protected_files: [],
+        mensaje: 'No se pudo completar la operación. Tope (prueba).' });
+      vi.restoreAllMocks();
+      exceeded('VOLUME_EXCEEDED');
+      expect(await preview()).toMatchObject({ code: 'module_file_too_large', mensaje: `El archivo ${MODULE}/selectors.json supera los límites de lectura.` });
+      expect(project.tree()).toEqual(before);
+    });
+
     it('no escribe a través de una unión en la carpeta de respaldos', async () => {
       const outside = join(project.base, 'fuera');
       mkdirSync(outside);
@@ -191,9 +342,10 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
   describe('fallos al escribir', () => {
     it('si falla el respaldo, el módulo queda intacto y no se lista un respaldo a medias', async () => {
       project.write(`${MODULE}/repo-map.json/es-una-carpeta.txt`, '');
-      const { confirmation_token: token } = await preview();
+      const { confirmation_token: token, diff } = await preview();
       const before = moduleTree();
       expect(await apply(token)).toMatchObject({ isError: true, code: 'update_incomplete', backup_id: null, backup_path: null,
+        applied_count: 0, applied: [], pending: diff,
         mensaje: expect.stringMatching(/^No se pudo crear el respaldo del módulo 'checkout' \(E[A-Z]+.*\); no se modificó nada\.$/) });
       expect(moduleTree()).toEqual(before);
       expect(readdirSync(project.path('.qa/cache/backups/checkout'))).toEqual([]);
@@ -203,9 +355,10 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
     it('si falla después, dice qué respaldo devuelve el estado anterior, y sirve', async () => {
       // Una carpeta con contenido no se puede reemplazar por un archivo.
       project.write(`${MODULE}/semantic-hash.json/ocupado.txt`, '');
-      const { confirmation_token: token } = await preview();
+      const { confirmation_token: token, diff } = await preview();
       const failed = await apply(token);
       expect(failed).toMatchObject({ isError: true, code: 'update_incomplete', backup_id: expect.any(String), backup_path: `.qa/cache/backups/checkout/${failed.backup_id}`,
+        applied_count: 5, applied: diff, pending: [],
         mensaje: `La actualización del módulo 'checkout' quedó incompleta. Restaura el estado anterior con 'qap rollback checkout --to ${failed.backup_id}'.` });
       rmSync(project.path(`${MODULE}/semantic-hash.json`), { recursive: true });
       const listed = await backups({ module_key: 'checkout', backup_id: failed.backup_id });

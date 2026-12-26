@@ -381,12 +381,19 @@ export const routes = [
       closeSync(openSync(join(bigDir, `f${i}.ts`), 'w'));
     }
 
-    const res = scanProjectRoutes(tempDir, [
-      { path: 'many-files', name: 'many-files', framework: 'react' },
-    ]);
+    // El reloj se detiene para que el recorrido lo corte el número de archivos y no los 3 segundos, por lento que vaya el disco.
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(100000);
+    let res: ReturnType<typeof scanProjectRoutes>;
+    try {
+      res = scanProjectRoutes(tempDir, [
+        { path: 'many-files', name: 'many-files', framework: 'react' },
+      ]);
+    } finally {
+      dateSpy.mockRestore();
+    }
 
-    expect(res.advertencias).toContain('limite_archivos_excedido');
-  }, 15000);
+    expect(res.advertencias).toEqual(['limite_archivos_excedido']);
+  }, 60000);
 
   it('emite advertencia de tiempo_limite_excedido cuando Date.now excede los 3 segundos', () => {
     const appDir = join(tempDir, 'timed-app');

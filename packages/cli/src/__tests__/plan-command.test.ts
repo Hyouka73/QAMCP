@@ -500,15 +500,20 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
             writeFileSync(join(module, 'selectors.json'), JSON.stringify({ selectors: { submit: '#s', success: '#o', error: '#e', ...Object.fromEntries(rules.map(({ field }) => [field, '#f'])) } }));
         };
         const failure = (options = {}): Promise<CliError | undefined> => handlePlan('checkout', options).then(() => undefined, (error: unknown) => error as CliError);
-        /** Vence el plazo en la comprobación número `after` de las etapas que cumplen `matches`, sin depender de la máquina. */
-        const expire = (matches: (stage: string) => boolean, after: number) => {
+        /** Se supera un tope en la comprobación número `after` de las etapas que cumplen `matches`, sin depender de la máquina. */
+        const exceed = (limit: (budget: ProcessingBudget, stage: string) => ProcessingLimitError) => (matches: (stage: string) => boolean, after: number) => {
             const original = ProcessingBudget.prototype.checkTime;
             let checks = 0;
             return vi.spyOn(ProcessingBudget.prototype, 'checkTime').mockImplementation(function (this: ProcessingBudget, stage: string) {
-                if (matches(stage) && (checks += 1) >= after) throw new ProcessingLimitError('TIME_EXCEEDED', 'x', { limit: 'timeout_ms', max: this.limits.timeout_ms });
+                if (matches(stage) && (checks += 1) >= after) throw limit(this, stage);
                 original.call(this, stage);
             });
         };
+        const expire = exceed((budget) => new ProcessingLimitError('TIME_EXCEEDED', 'x', { limit: 'timeout_ms', max: budget.limits.timeout_ms }));
+        /** El error que da el presupuesto cuando la memoria del proceso supera el tope. No se asigna nada. */
+        const outOfMemory = (stage: string): ProcessingLimitError =>
+            new ProcessingLimitError('MEMORY_EXCEEDED', `Se superan los 1024 MB de memoria del proceso (${stage}).`, { limit: 'memory_mb', max: 1_024 });
+        const exhaust = exceed((_budget, stage) => outOfMemory(stage));
 
         it('se generan, validan y miden dentro de los límites', async () => {
             seed(900);
@@ -547,6 +552,40 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
 
             expect(await failure()).toBeUndefined();
             expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
+        });
+
+        it('si la memoria se agota al escribir, no dice que tarda: deja casos completos, lo dice y repetir el comando termina', async () => {
+            seed(2);
+            const spy = exhaust((name) => name === 'escritura de archivos', 1 + 11 + 1 + 5);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR, "test_case_limit_exceeded: no se pueden escribir los casos de 'checkout'. " +
+                'Se superan los 1024 MB de memoria del proceso (escritura de archivos). ' +
+                'Quedaron 4 de 11 archivos escritos, todos completos, y el plan anterior no ha cambiado. Repite el comando o reparte las reglas en varios módulos.']);
+            const written = readdirSync(join(tempDir, CASES));
+            expect(written).toHaveLength(4);
+            for (const name of written) expect(new SchemaValidator().validateTcCase(YAML.parse(readFileSync(join(tempDir, CASES, name), 'utf8'))).valid).toBe(true);
+            expect(existsSync(join(tempDir, '.qa/modules/checkout/tests/plan.json'))).toBe(false);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
+
+            expect(await failure()).toBeUndefined();
+            expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
+        });
+
+        it.each([
+            'casos de valores límite', 'normalización de los casos', 'validación de los casos', 'lectura de los casos', 'orden de los casos', 'formato de los casos', 'tamaño de los casos',
+        ])('si la memoria se agota en «%s», lo dice con su código y no escribe nada', async (stage) => {
+            seed(2);
+            const existing = '.qa/modules/checkout/tests/TC-A.yaml';
+            mkdirSync(join(tempDir, existing, '..'), { recursive: true });
+            writeFileSync(join(tempDir, existing), JSON.stringify({ id: 'TC-A', name: 'a', steps: [{ type: 'navigate', url: '/' }] }));
+            const spy = exhaust((name) => name === stage, 1);
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR, "test_case_limit_exceeded: los casos de 'checkout' no caben en la memoria del proceso. " +
+                `Se superan los 1024 MB de memoria del proceso (${stage}). No se ha escrito ninguno. Reparte sus reglas y roles en varios módulos.`]);
+            expect(existsSync(join(tempDir, CASES))).toBe(false);
+            expect(callLocalQapTool).not.toHaveBeenCalled();
         });
 
         it('si se pierde el bloqueo al escribir, dice cuántos casos quedaron', async () => {
@@ -602,6 +641,24 @@ describe('qap plan (S6-001)', { timeout: 30_000 }, () => {
             spy.mockRestore();
             expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR,
                 'test_case_limit_exceeded: Calcular el plan del módulo tarda más de 30 s. Reparte sus casos en varios módulos. No se ha guardado ningún plan nuevo.']);
+            expect(readFileSync(path, 'utf8')).toBe(before);
+            expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
+        });
+
+        it.each([
+            ['en una comprobación del plan', 'huella de los casos', () => exhaust((name) => name === 'huella de los casos', 1)],
+            // El comando no mide la memoria por su cuenta fuera de las comprobaciones: la primera medida aparte es la de qap_plan antes de analizar el primer caso.
+            ['entre dos casos que analiza', 'lectura de los casos', () => vi.spyOn(ProcessingBudget.prototype, 'checkMemory').mockImplementation((stage) => { throw outOfMemory(stage); })],
+        ] as const)('si a qap_plan no le cabe el plan en la memoria %s, los casos quedan escritos, el plan anterior no cambia y el código es el mismo', async (_where, stage, exhausted) => {
+            seed(2);
+            expect(await failure()).toBeUndefined();
+            const path = join(tempDir, '.qa/modules/checkout/tests/plan.json');
+            const before = readFileSync(path, 'utf8');
+            const spy = exhausted();
+            const error = await failure();
+            spy.mockRestore();
+            expect([error?.exitCode, error?.message]).toEqual([ExitCode.DATA_ERROR, 'test_case_limit_exceeded: Calcular el plan del módulo no cabe en la memoria del proceso. ' +
+                `Se superan los 1024 MB de memoria del proceso (${stage}). Reparte sus casos en varios módulos. No se ha guardado ningún plan nuevo.`]);
             expect(readFileSync(path, 'utf8')).toBe(before);
             expect(readdirSync(join(tempDir, CASES))).toHaveLength(11);
         });

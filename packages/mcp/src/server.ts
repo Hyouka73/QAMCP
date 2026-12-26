@@ -343,7 +343,7 @@ export interface McpServerOptions extends StateDependencies {
   readonly authorizationTtlMs?: number;
   readonly projectResetAuthorizer?: ResetAuthorizer;
   readonly humanReviewGateway?: IHumanReviewGateway;
-  /** Time and volume of a `qap_plan` call (30 s by default). An invalid value is rejected when the server is created. */
+  /** Time, volume and memory of a `qap_plan` call (30 s by default). An invalid value is rejected when the server is created. */
   readonly planLimits?: ProcessingLimits;
   /** Host policy for qap_utcp, qap_mobile and qap_document_validate. Never built from tool arguments. */
   readonly capabilities?: CapabilityOptions;
