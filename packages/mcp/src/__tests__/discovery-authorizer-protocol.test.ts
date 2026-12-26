@@ -179,5 +179,8 @@ describe.skipIf(process.platform !== 'win32')('Windows discovery child protocol 
       expect(layout.enabledSave).toBe(true);
       expect(layout.clearedSave).toBe(false);
     }
-  }, 20000);
+    // Three Windows PowerShell + WinForms start-ups in a row: about 9 s on an idle 16 thread machine, and 31.5 s with
+    // the whole suite pinned to 4 logical CPUs. spawnSync blocks, so vitest cannot interrupt it: the budget is checked when
+    // the test returns and only decides whether a run that passed its assertions is reported as timed out.
+  }, 60_000);
 });
