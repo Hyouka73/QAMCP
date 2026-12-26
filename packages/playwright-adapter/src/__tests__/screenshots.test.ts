@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { chromium } from 'playwright-core';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { ModuleContext } from '@qap/shared';
 
 import { captureScreenshot, getSensitiveSelectors } from '../screenshots.js';
 
@@ -69,8 +70,9 @@ describe('captureScreenshot (S4-002)', () => {
   });
 
   it('getSensitiveSelectors debe extraer sensitive_selectors del ModuleContext', () => {
-    const context = {
+    const context: ModuleContext = {
       _version: '1',
+      module: 'checkout',
       objective: 'Checkout',
       manually_edited: false,
       sensitive_selectors: ['#card-number', '#cvv'],
@@ -80,8 +82,9 @@ describe('captureScreenshot (S4-002)', () => {
   });
 
   it('getSensitiveSelectors debe devolver arreglo vacio si el modulo no declaro selectores', () => {
-    const context = {
+    const context: ModuleContext = {
       _version: '1',
+      module: 'checkout',
       objective: 'Checkout',
       manually_edited: false,
     };

@@ -18,6 +18,7 @@ import {
   isValidUsernameIdentifier,
   readProfile,
   readProfiles,
+  referenceKey,
   selectProfile,
   updateProfile,
 } from '../index.js';
@@ -241,14 +242,14 @@ describe('Gestión de identidades, perfiles multi-rol e inventarios QA (@qap/aut
     const root = createTempProject();
     const store = new Map<string, string>();
     vi.spyOn(KeychainCredentialProvider.prototype, 'get').mockImplementation(async (ref) => {
-      const val = store.get(`${ref.service}::${ref.account}`);
+      const val = store.get(referenceKey(ref));
       return val ? { password: val } : null;
     });
-    vi.spyOn(KeychainCredentialProvider.prototype, 'set').mockImplementation(async (ref, secret) => {
-      if (secret.password) store.set(`${ref.service}::${ref.account}`, secret.password);
+    const setSecret = vi.spyOn(KeychainCredentialProvider.prototype, 'set').mockImplementation(async (ref, secret) => {
+      if (secret.password) store.set(referenceKey(ref), secret.password);
     });
     vi.spyOn(KeychainCredentialProvider.prototype, 'delete').mockImplementation(async (ref) =>
-      store.delete(`${ref.service}::${ref.account}`),
+      store.delete(referenceKey(ref)),
     );
 
     const appId = 'workspace-lendus-core';
@@ -286,6 +287,27 @@ describe('Gestión de identidades, perfiles multi-rol e inventarios QA (@qap/aut
 
       expect((await manager.getProfileCredentials(p1, true))?.password).toBe('pass-antiguo-123');
       expect((await manager.getProfileCredentials(p2, true))?.password).toBe('pass-asesor-999');
+
+      // Cada secreto se guarda bajo su referencia completa (aplicación, entorno, perfil y cuenta), no solo bajo la cuenta
+      expect(store.size).toBe(2);
+      expect(setSecret).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationId: appId,
+          environment: 'local',
+          auth_profile_id: 'lendus-qa',
+          account: 'qa.lendus@gmail.com',
+        }),
+        { password: 'pass-antiguo-123' },
+      );
+      expect(setSecret).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationId: appId,
+          environment: 'local',
+          auth_profile_id: 'lendus-asesor',
+          account: 'asesor_402',
+        }),
+        { password: 'pass-asesor-999' },
+      );
 
       // Actualizar el username de lendus-qa NO debe reasociar silenciosamente la contraseña anterior
       const { profile: updated, previousUsername, usernameChanged } = updateProfile(
@@ -354,11 +376,11 @@ describe('Gestión de identidades, perfiles multi-rol e inventarios QA (@qap/aut
 
     const store = new Map<string, string>();
     vi.spyOn(KeychainCredentialProvider.prototype, 'get').mockImplementation(async (ref) => {
-      const val = store.get(`${ref.service}::${ref.account}`);
+      const val = store.get(referenceKey(ref));
       return val ? { password: val } : null;
     });
     vi.spyOn(KeychainCredentialProvider.prototype, 'set').mockImplementation(async (ref, secret) => {
-      if (secret.password) store.set(`${ref.service}::${ref.account}`, secret.password);
+      if (secret.password) store.set(referenceKey(ref), secret.password);
     });
 
     const csvPath = join(filesDir, 'cuentas.csv');
