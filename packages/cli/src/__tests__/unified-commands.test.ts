@@ -109,6 +109,43 @@ URL Base: https://tienda.example.com
       expect(tree()).toEqual(before);
     });
 
+    it('context redacta de extremo a extremo las variables sensibles del módulo', async () => {
+      const secrets = ['Clave-E2E-9001', 'tok_e2e_9002', 'BearerTokE2E9003', ['sk', 'test', 'fixtureE2e9004'].join('_')];
+      write(`${MODULE}/context.yaml`, [
+        "_version: '2'",
+        'module: checkout',
+        'description: pagos con variables sensibles',
+        'baseUrl: https://tienda.example.com',
+        'routes: [/checkout]',
+        'variables:',
+        '  usuario: ana',
+        '  moneda: MXN',
+        `  password: "${secrets[0]}"`,
+        `  api_token: "${secrets[1]}"`,
+        `  cabecera: "Bearer ${secrets[2]}"`,
+        `  llave_externa: "${secrets[3]}"`,
+        '',
+      ].join('\n'));
+      const before = tree();
+
+      const res = await qap('context', 'checkout');
+
+      expect(res.code).toBe(0);
+      for (const secret of secrets) {
+        expect(res.output).not.toContain(secret);
+      }
+      expect(res.output).toContain([
+        '--- Variables ---',
+        '  • usuario: ana',
+        '  • moneda: MXN',
+        '  • password: [REDACTED]',
+        '  • api_token: [REDACTED]',
+        '  • cabecera: [REDACTED]',
+        '  • llave_externa: [REDACTED]',
+      ].join('\n'));
+      expect(tree()).toEqual(before);
+    });
+
     it('context prefiere la vista por defecto y admite variables en lista o una raíz que no es un objeto', async () => {
       write(`${MODULE}/views/default/context.yaml`, 'description: de la vista\nvariables: [uno, dos]\n');
       expect((await qap('context', 'checkout')).output).toMatch(/Descripción: de la vista\n[^]* {2}• 0: uno\n {2}• 1: dos\n/);

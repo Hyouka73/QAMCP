@@ -1,3 +1,5 @@
+import { redactModuleVariableValue } from '@qap/mcp';
+
 import { CliError } from '../errors.js';
 import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
 
@@ -58,7 +60,7 @@ export async function handleContext(moduleName: string): Promise<void> {
   console.log(`\n--- Variables ---`);
   if (variables.length > 0) {
     variables.forEach(({ name, value }) => {
-      console.log(`  • ${name}: ${value}`);
+      console.log(`  • ${name}: ${redactModuleVariableValue(name, value)}`);
     });
   } else {
     console.log('  (No hay variables definidas)');
