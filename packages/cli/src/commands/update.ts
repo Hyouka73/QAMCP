@@ -2,12 +2,12 @@ import { join } from 'node:path';
 
 import { confirm } from '@inquirer/prompts';
 
-import { CliError, DataError } from '../errors.js';
+import { CliError, DataError, UsageError } from '../errors.js';
 import { callModuleTool, hasQaDirectory } from '../lib/module-tool.js';
 import { printable, type ToolPayload } from '../lib/project-tool.js';
 
 export interface UpdateCommandOptions {
-  /** Aplica los cambios sin pedir confirmación. */
+  /** Aplica los cambios sin pedir confirmación. Sin terminal interactiva es obligatorio para aplicar. */
   yes?: boolean;
   /** Muestra el diff y termina sin modificar archivos. */
   dryRun?: boolean;
@@ -114,7 +114,15 @@ export async function handleUpdate(moduleName?: string, options: UpdateCommandOp
     return;
   }
 
+  // Sin --yes hay que confirmar; sin terminal interactiva no se puede preguntar: falla sin aplicar ni respaldar.
+  // Va después del diff y de --dry-run: una simulación o un módulo ya sincronizado no necesitan confirmación.
   if (!options.yes) {
+    if (!process.stdin.isTTY) {
+      throw new UsageError(
+        `No hay una terminal interactiva para confirmar la actualización del módulo '${moduleName}' (${diffs.length} cambio(s)). ` +
+        'Repite el comando con --yes para aplicarla, o con --dry-run para ver solo el diff. No se modificó nada.'
+      );
+    }
     const proceed = await confirm({
       message: `¿Aplicar estos ${diffs.length} cambio(s) a '${moduleName}'?`,
       default: false,

@@ -289,13 +289,48 @@ Total encontrados: 2
       expect(output).toBe(`${PRINTED}[DRY RUN] 2 campo(s) cambiarían. Ningún archivo fue modificado.\n`);
     });
 
-    it('sin --yes pregunta, y si se rechaza no aplica', async () => {
+    it('sin --yes y con terminal pregunta, y si se rechaza no aplica', async () => {
+      process.stdin.isTTY = true;
       reply(preview());
       mocks.confirm.mockResolvedValue(false);
       await handleUpdate('checkout');
       expect(mocks.confirm.mock.calls).toEqual([[{ message: "¿Aplicar estos 2 cambio(s) a 'checkout'?", default: false }]]);
       expect(requests()).toEqual([requestPreview]);
       expect(output).toBe(`${PRINTED}Actualización cancelada por el usuario.\n`);
+    });
+
+    it('sin --yes y con terminal pregunta, y si se acepta aplica con el token de la vista previa', async () => {
+      process.stdin.isTTY = true;
+      reply(preview(), applied);
+      mocks.confirm.mockResolvedValue(true);
+      await handleUpdate('checkout');
+      expect(mocks.confirm.mock.calls).toEqual([[{ message: "¿Aplicar estos 2 cambio(s) a 'checkout'?", default: false }]]);
+      expect(requests()).toEqual([requestPreview,
+        ['qap_project', { action: 'module_update_apply', module_key: 'checkout', include_protected: false, confirmation_token: TOKEN }]]);
+      expect(output).toBe(`${PRINTED}${backupLine()}✔ Módulo 'checkout' actualizado (2 campo(s) aplicados). Hash semántico recalculado.\n`);
+    });
+
+    it.each([
+      ['sin opciones', {}, false],
+      ['con --force', { force: true }, true],
+    ])('sin terminal y sin --yes falla cerrado: muestra el diff, exige --yes y no aplica (%s)', async (_case, options, includeProtected) => {
+      reply(preview());
+      await expect(handleUpdate('checkout', options)).rejects.toMatchObject({
+        name: 'UsageError', exitCode: ExitCode.USAGE,
+        message: "No hay una terminal interactiva para confirmar la actualización del módulo 'checkout' (2 cambio(s)). " +
+          'Repite el comando con --yes para aplicarla, o con --dry-run para ver solo el diff. No se modificó nada.' });
+      expect(requests()).toEqual([['qap_project', { action: 'module_update_preview', module_key: 'checkout', include_protected: includeProtected }]]);
+      expect(output).toBe(PRINTED);
+      expect(mocks.confirm).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('--dry-run sin terminal y sin --yes no pregunta ni falla', async () => {
+      reply(preview());
+      await handleUpdate('checkout', { dryRun: true });
+      expect(requests()).toEqual([requestPreview]);
+      expect(output).toBe(`${PRINTED}[DRY RUN] 2 campo(s) cambiarían. Ningún archivo fue modificado.\n`);
+      expect(mocks.confirm).not.toHaveBeenCalled();
     });
 
     it('sin diferencias no pregunta ni aplica', async () => {
