@@ -156,6 +156,17 @@ function persistentId(scope: InteractiveScope, profile: AuthProfile): string {
 
 const MAX_SESSIONS = 32;
 const GRANTS_GATE_WAIT_MS = 2000;
+const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** Windows rechaza a veces abrir o reemplazar un archivo que otro proceso tiene abierto: se insiste 150 ms como mucho. */
+function retryTransientFileError<T>(action: () => T): T {
+  for (const pause of [10, 20, 40, 80]) {
+    try { return action(); }
+    catch (error) { if (!TRANSIENT_FILE_ERRORS.has(String((error as NodeJS.ErrnoException).code))) throw error; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+  }
+  return action();
+}
 const SESSION_TTL = 60 * 60_000;
 const DEFAULT_QA_AUTH_TTL_MS = 4 * 60 * 60_000;
 const MAX_QA_AUTH_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -201,6 +212,11 @@ function route(value: unknown, scope: InteractiveScope): string | undefined {
   return url.origin === scope.origin ? url.href : undefined;
 }
 
+const UNREADABLE_GRANTS_RECOVERY = 'Si vuelve a fallar, cierra todos los servidores QAP y cambia de nombre el archivo ' +
+  'qa-session-authorizations.enc de la carpeta workspaces de datos de QAP: se creará otro y habrá que volver a autorizar los perfiles.';
+const UNSAVED_GRANT_NOTICE = { aviso: { code: 'session_authorization_not_saved',
+  descripcion: 'Tu autorización vale para esta operación, pero no se pudo guardar y se te volverá a preguntar. ' + UNREADABLE_GRANTS_RECOVERY } };
+
 const RECOVERY: Record<string, string> = {
   credentials_not_configured: 'Aprovisiona el perfil en el host con qap_auth_provision y vuelve a solicitar auto con su identificador.',
   vault_locked: 'Desbloquea el Vault en el diálogo local al volver a solicitar auto.',
@@ -226,7 +242,7 @@ const RECOVERY: Record<string, string> = {
   profile_not_found: 'No se encontró un perfil que coincida con los criterios; créalo con action: "create" o verifica qap_auth_list.',
   profile_selection_ambiguous: 'Existen múltiples perfiles para este criterio; especifica profile, alias, username, role o scenario.',
   privileged_profile_authorization_required: 'El perfil o entorno es privilegiado y requiere autorización explícita de la política del host.',
-  authorization_revocation_not_saved: 'La revocación no se pudo guardar y otros servidores podrían seguir aceptándola; repítela.',
+  authorization_revocation_not_saved: 'La revocación no se pudo guardar y otros servidores podrían seguir aceptándola; repítela. ' + UNREADABLE_GRANTS_RECOVERY,
   invalid_username_identifier: 'Proporciona un identificador de usuario válido (no vacío y sin caracteres de control).',
 };
 
@@ -274,8 +290,11 @@ export class InteractiveAccess {
   private readonly key = randomBytes(32);
   private readonly sessions = new Map<string, SealedSession>();
   private readonly authorizations = new Map<string, QaSessionAuthorizationGrant>();
-  /** Revocadas aquí sin poder guardarlo: este proceso no vuelve a aceptarlas aunque sigan en el archivo. */
-  private readonly unsavedRevocations = new Set<string>();
+  /**
+   * Revocaciones pedidas aquí que no llegaron al archivo: este proceso no vuelve a aceptar lo que cubren, lo haya
+   * podido leer o no, salvo que se autorice de nuevo después.
+   */
+  private readonly unsavedRevocations = new Map<string, (key: string, grant: QaSessionAuthorizationGrant) => boolean>();
   private readonly logins = new Set<string>();
   private provisioning = false;
   private readonly ephemeral = new EphemeralCredentialProvider();
@@ -345,7 +364,9 @@ export class InteractiveAccess {
     if (!path || !key) { key?.fill(0); return true; }
     const current = new Map<string, QaSessionAuthorizationGrant>();
     const readable = this.readAuthorizations(path, key, current);
-    for (const id of this.unsavedRevocations) current.delete(id);
+    for (const [id, grant] of current) {
+      if ([...this.unsavedRevocations.values()].some(covers => covers(id, grant))) current.delete(id);
+    }
     for (const [id, grant] of this.authorizations) {
       if (!current.has(id) && grant.expiresAt > Date.now()) this.sessions.delete(id);
     }
@@ -357,7 +378,8 @@ export class InteractiveAccess {
   private readAuthorizations(path: string, key: Buffer, target: Map<string, QaSessionAuthorizationGrant>): boolean {
     try {
       if (!existsSync(path)) return true;
-      const encoded = readFileSync(path, 'utf8');
+      const encoded = retryTransientFileError(() => readFileSync(path, 'utf8'));
+      if (!encoded.length) return true;
       if (encoded.length > 1_000_000) return false;
       const envelope = JSON.parse(encoded) as { iv?: string; tag?: string; data?: string };
       if (![envelope.iv, envelope.tag, envelope.data].every(value => typeof value === 'string' && /^[0-9a-f]+$/i.test(value))) return false;
@@ -388,7 +410,8 @@ export class InteractiveAccess {
   /**
    * Aplica un cambio sobre el contenido actual del archivo, con la puerta del host tomada para que ninguna
    * escritura parta de una copia antigua. `change` devuelve si modificó algo y debe poder repetirse.
-   * Devuelve false si el resultado no quedó guardado.
+   * Devuelve false si el resultado no quedó guardado. Un archivo que no se puede leer nunca se sobrescribe: puede
+   * estar bloqueado un momento o cifrado con la clave de otro servidor.
    */
   private updateAuthorizations(change: () => boolean): boolean {
     const path = this.authorizationPath();
@@ -396,7 +419,9 @@ export class InteractiveAccess {
     try {
       return withProjectOperation(dirname(path), () => {
         const readable = this.loadAuthorizations();
-        if (!change() && readable && !this.unsavedRevocations.size) return true;
+        const changed = change();
+        if (!readable) return false;
+        if (!changed && !this.unsavedRevocations.size) return true;
         if (!this.persistAuthorizations()) return false;
         this.unsavedRevocations.clear();
         return true;
@@ -409,8 +434,9 @@ export class InteractiveAccess {
     }
   }
 
-  /** `saved` es false solo cuando hay archivo del host y la revocación no llegó a él. */
-  private revokeGrants(matches: (key: string, grant: QaSessionAuthorizationGrant) => boolean): { revoked: number; saved: boolean } {
+  /** `saved` es false solo cuando hay archivo del host y la revocación no llegó a él. `id` identifica lo pedido. */
+  private revokeGrants(id: string, matches: (key: string, grant: QaSessionAuthorizationGrant) => boolean): { revoked: number; saved: boolean } {
+    const requestedAt = Date.now();
     const revoked = new Set<string>();
     const saved = this.updateAuthorizations(() => {
       let changed = false;
@@ -423,7 +449,7 @@ export class InteractiveAccess {
       }
       return changed;
     }) || !this.persistsAuthorizations();
-    if (!saved) for (const key of revoked) this.unsavedRevocations.add(key);
+    if (!saved) this.unsavedRevocations.set(id, (key, grant) => matches(key, grant) && !(grant.grantedAt > requestedAt));
     return { revoked: revoked.size, saved };
   }
 
@@ -441,7 +467,7 @@ export class InteractiveAccess {
       const dir = dirname(path);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       writeFileSync(staging, JSON.stringify({ iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), data: data.toString('hex') }), { flag: 'wx', mode: 0o600 });
-      renameSync(staging, path);
+      retryTransientFileError(() => { renameSync(staging, path); });
       data.fill(0);
       return true;
     } catch {
@@ -506,9 +532,14 @@ export class InteractiveAccess {
     if (profile) {
       const target = sessionKey(scope, profile);
       this.sessions.delete(target);
-      return this.revokeGrants(key => key === target);
+      return this.revokeGrants(target, key => key === target);
     }
-    return this.revokeGrants((_key, grant) => grant.projectRoot === scope.projectRoot &&
+    const covered = [scope.projectRoot, scope.applicationId, scope.environmentId];
+    for (const id of this.sessions.keys()) {
+      const parts = JSON.parse(id) as unknown[];
+      if (covered.every((part, index) => parts[index] === part)) this.sessions.delete(id);
+    }
+    return this.revokeGrants(JSON.stringify([...covered, '*']), (_key, grant) => grant.projectRoot === scope.projectRoot &&
       grant.applicationId === scope.applicationId && grant.environmentId === scope.environmentId);
   }
 
@@ -613,9 +644,20 @@ export class InteractiveAccess {
   async consent(operation: Operation, scope: InteractiveScope, profile: string | undefined,
     targetUrl: string, details: string, signal: AbortSignal,
     options?: { requireIndependentApproval?: boolean }): Promise<string | undefined> {
+    return (await this.authorize(operation, scope, profile, targetUrl, details, signal, options)).refused;
+  }
+
+  /**
+   * `grant` dice en qué se apoya un permiso concedido: 'stored', en una autorización que debe seguir vigente hasta
+   * el final de la operación; 'unsaved', en una respuesta del operador que no se pudo guardar; 'none', solo en ella.
+   */
+  private async authorize(operation: Operation, scope: InteractiveScope, profile: string | undefined,
+    targetUrl: string, details: string, signal: AbortSignal,
+    options?: { requireIndependentApproval?: boolean }): Promise<{ refused?: string; grant: 'none' | 'stored' | 'unsaved' }> {
+    const refuse = (refused: string) => ({ refused, grant: 'none' as const });
     const prefix = operation === 'login' ? 'authentication' : operation;
-    if (signal.aborted) return prefix + '_authorization_cancelled';
-    if (!this.authorizer) return prefix + '_authorization_required';
+    if (signal.aborted) return refuse(prefix + '_authorization_cancelled');
+    if (!this.authorizer) return refuse(prefix + '_authorization_required');
 
     const targetOriginMatches = (() => {
       try { return new URL(targetUrl).origin === scope.origin; }
@@ -640,20 +682,20 @@ export class InteractiveAccess {
           origin: scope.origin,
           environment: scope.environmentId,
         });
-        return undefined;
+        return { grant: 'stored' };
       }
     }
 
     const response = await this.authorizer.requestAuthorization({
       ...scope, targetUrl, interactiveOperation: { operation, profile, details: 'Origen: ' + scope.origin + '\n' + details },
     }, signal).catch(() => ({ decision: 'unavailable' as const }));
-    if (signal.aborted) return prefix + '_authorization_cancelled';
-    if (response.decision === 'cancelled') return prefix +
-      (response.code === 'discovery_authorization_expired' ? '_authorization_expired' : '_authorization_cancelled');
-    if (response.decision === 'rejected') return prefix + '_authorization_rejected';
-    if (response.decision !== 'approved') return prefix + '_gui_unavailable';
+    if (signal.aborted) return refuse(prefix + '_authorization_cancelled');
+    if (response.decision === 'cancelled') return refuse(prefix +
+      (response.code === 'discovery_authorization_expired' ? '_authorization_expired' : '_authorization_cancelled'));
+    if (response.decision === 'rejected') return refuse(prefix + '_authorization_rejected');
+    if (response.decision !== 'approved') return refuse(prefix + '_gui_unavailable');
     if (response.root !== scope.projectRoot || response.targetUrl !== targetUrl) {
-      return 'authorization_context_mismatch';
+      return refuse('authorization_context_mismatch');
     }
 
     if (!options?.requireIndependentApproval && profile && targetOriginMatches && !scope.isProduction &&
@@ -691,8 +733,12 @@ export class InteractiveAccess {
         ttlMs,
         persistence: persisted ? 'host_config_encrypted' : 'process_only',
       });
+      if (persisted || !this.persistsAuthorizations()) return { grant: 'stored' };
+      // Al no estar en el archivo solo vale para esta operación; así la siguiente lectura no la toma por revocada.
+      this.authorizations.delete(grantKey);
+      return { grant: 'unsaved' };
     }
-    return undefined;
+    return { grant: 'none' };
   }
 
   readSession(scope: InteractiveScope, profile: string): VerifiedSession | undefined {
@@ -1570,11 +1616,11 @@ export class InteractiveAccess {
         ? configured.token_exchange_route : args.login_route ?? configured?.login_route ?? '/login', scope);
       if (!loginUrl || !verificationUrl) return interactiveBlocked('invalid_auth_routes');
 
-      let granted = false;
+      let grant: 'none' | 'stored' | 'unsaved' = 'none';
       const stillAuthorized = async () => sameInteractiveScope(scope, await interactiveScope(
         projectRoot(args, this.dependencies, true), this.dependencies, scope.environmentId)) &&
         (!configured || JSON.stringify(await configuredProfile(scope, resolvedProfileId)) === JSON.stringify(configured)) &&
-        (!granted || this.getSessionAuthorization(scope, resolvedProfileId) !== undefined);
+        (grant !== 'stored' || this.getSessionAuthorization(scope, resolvedProfileId) !== undefined);
       const recheck = async (): Promise<string | undefined> => {
         if (signal.aborted) return 'authentication_authorization_cancelled';
         if (!await stillAuthorized()) return 'authorization_context_mismatch';
@@ -1583,10 +1629,10 @@ export class InteractiveAccess {
       const details = ['Método: ' + method, 'Ruta de verificación: ' + verificationUrl, 'Marcador visible: ' + selector,
         ...(configured ? ['Cuenta: ' + configured.username, 'Proveedor: ' + configured.credential_source,
           'Se intentará reutilizar la sesión antes de enviar la credencial.'] : []), ...(role ? ['Rol: ' + role] : [])];
-      const refused = await this.consent('login', scope, resolvedProfileId, loginUrl, details.join('\n'), signal);
+      const consent = await this.authorize('login', scope, resolvedProfileId, loginUrl, details.join('\n'), signal);
       // Una revocación hecha mientras el inicio de sesión sigue en curso, aquí o en otro proceso, lo detiene.
-      granted = !refused && this.getSessionAuthorization(scope, resolvedProfileId) !== undefined;
-      const blocked = refused ?? await recheck();
+      grant = consent.grant;
+      const blocked = consent.refused ?? await recheck();
       if (blocked) return interactiveBlocked(blocked);
       const request = { origin: scope.origin, loginUrl, verificationUrl, selector, timeoutMs };
       if (cached && (method === 'reuse' || cached.session.verificationUrl === verificationUrl && cached.session.selector === selector)) {
@@ -1596,7 +1642,7 @@ export class InteractiveAccess {
         if (checked.state && cached.expires > Date.now()) {
           this.remember(scope, configured ?? this.sessions.get(id)!.profile, cached.session, cached.expires, configured);
           return result({ status: 'success', code: 'session_valid', profile: resolvedProfileId, verified: true,
-            environment: scope.environmentId, session_scope: cached.persistence });
+            environment: scope.environmentId, session_scope: cached.persistence, ...(consent.grant === 'unsaved' ? UNSAVED_GRANT_NOTICE : {}) });
         }
         if (checked.code && checked.code !== 'session_expired') return interactiveBlocked(checked.code);
         this.sessions.delete(id);
@@ -1650,7 +1696,7 @@ export class InteractiveAccess {
         } catch { /* A verified session is still usable in this host process. */ }
       }
       return result({ status: 'success', code: 'authentication_verified', profile: resolvedProfileId, environment: scope.environmentId,
-        verified: true, session_scope: persistence });
+        verified: true, session_scope: persistence, ...(consent.grant === 'unsaved' ? UNSAVED_GRANT_NOTICE : {}) });
     } catch {
       return interactiveBlocked(signal.aborted ? 'authentication_authorization_cancelled' : 'authentication_failed');
     } finally { this.logins.delete(id); }
