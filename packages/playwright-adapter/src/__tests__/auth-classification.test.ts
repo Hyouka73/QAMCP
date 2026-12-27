@@ -256,7 +256,12 @@ describe('B1 & B5: Clasificación de páginas y detección de AuthWall con Chrom
 
   // Caso 12: SPA con skeleton sin espera de asentamiento (C2 / skipDomSettling)
   it('12. SPA con skeleton: con espera deshabilitada extrae solo esqueleto (0 botones y 0 campos)', async () => {
-    const adapter = new PlaywrightAdapter({ baseUrl: fixture.baseUrl, headless: true, skipDomSettling: true, urlStabilityWindowMs: 100 });
+    const adapter = new PlaywrightAdapter({
+      baseUrl: fixture.baseUrl, headless: true, skipDomSettling: true, urlStabilityWindowMs: 100,
+      // Reloj de la pagina en pausa: el contenido real no aparece por mucho que tarde la extraccion. Si el
+      // adaptador esperase el asentamiento, tampoco terminaria y la prueba fallaria.
+      preparePage: async page => { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1); },
+    });
     const module = await adapter.discover({ name: 'spa_skeleton_inmediato', path: '/spa-skeleton' });
 
     const ctx = getCtx(module);
