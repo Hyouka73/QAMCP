@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -574,6 +574,95 @@ it('stops a login in progress when another process revokes its authorization', a
   expect(response).toContain('authorization_context_mismatch');
   expect(await access.profiles(root)).toEqual([]);
   access.close(); other.close();
+});
+
+/** Two hosts sharing one grant file, with a handoff profile and a browser that always captures a session. */
+async function sharedGrants() {
+  const { root, bound, deps } = await fixture();
+  createProfile({ id: 'qa-viewer', application_id: bound.applicationId, env: bound.environmentId,
+    username: 'qa-viewer', credential_source: 'ephemeral', login_mode: 'handoff', login_origin: origin,
+    login_route: '/login', verification_route: '/private', post_login_condition: { type: 'selector_present', value: '#signed-in' } }, { basePath: root });
+  const path = join(root, '..', 'host', 'qa-session-authorizations.enc');
+  const policy = { sessionPersistenceKey: 'f'.repeat(64), authorizationPersistencePath: path };
+  const ask = vi.fn((request: DiscoveryAuthorizationRequest) => Promise.resolve(approved(request)));
+  const open = (sessionPersistenceKey = policy.sessionPersistenceKey) => {
+    const access = new InteractiveAccess(deps, { requestAuthorization: ask }, capture(), undefined, { ...policy, sessionPersistenceKey });
+    cleanup.push(() => { access.close(); });
+    return access;
+  };
+  const scope = (await interactiveScope(root, deps))!;
+  return { path, ask, open, scope,
+    login: async (access: InteractiveAccess) => JSON.stringify(await access.login({ targetPath: root, profile: 'qa-viewer', env: bound.environmentId, method: 'handoff' }, signal())),
+    revoke: async (access: InteractiveAccess, profile = 'qa-viewer') =>
+      JSON.stringify(await access.login({ targetPath: root, profile, action: 'revoke', env: bound.environmentId }, signal())),
+    accepts: (access: InteractiveAccess) => access.hasValidSessionAuthorization(scope, 'qa-viewer', 'login') };
+}
+
+it.each(['qa-viewer', '*'])('remembers a revocation of %s requested while the grant file was unreadable', async profile => {
+  const { path, open, login, revoke, accepts } = await sharedGrants();
+  const access = open(), other = open();
+  expect(await login(access)).toContain('authentication_verified');
+  const saved = readFileSync(path);
+  writeFileSync(path, 'unreadable');
+  expect(await revoke(access, profile)).toContain('authorization_revocation_not_saved');
+  writeFileSync(path, saved); // Readable again, still holding the grant that could not be removed.
+  expect(accepts(other)).toBe(true);
+  expect(accepts(access)).toBe(false);
+  expect(await revoke(access, profile)).toContain('authorization_revoked');
+  expect(accepts(other)).toBe(false);
+  await new Promise(done => setTimeout(done, 5));
+  expect(await login(access)).toContain('authentication_verified');
+  expect([accepts(access), accepts(other)]).toEqual([true, true]); // A later approval is a new authorization.
+});
+
+it.each(['corrupt', 'truncated', 'oversized', 'foreign key'])('never overwrites a %s grant file, says how to recover, and recovers', async kind => {
+  const { path, ask, open, login, revoke, accepts } = await sharedGrants();
+  await login(open(kind === 'foreign key' ? '1'.repeat(64) : undefined));
+  const valid = readFileSync(path, 'utf8');
+  const content = { corrupt: 'not json', truncated: valid.slice(0, -20), oversized: valid + ' '.repeat(1_000_001), 'foreign key': valid }[kind]!;
+  writeFileSync(path, content);
+  const access = open();
+  ask.mockClear();
+  for (const round of [1, 2]) {
+    const response = await login(access); // Usable meanwhile: each login works, asking every time.
+    expect(response).toContain('authentication_verified');
+    expect(response).toContain('session_authorization_not_saved');
+    expect(response).toContain('qa-session-authorizations.enc');
+    expect(ask).toHaveBeenCalledTimes(round);
+  }
+  const revoked = await revoke(access);
+  expect(revoked).toContain('authorization_revocation_not_saved');
+  expect(revoked).toContain('qa-session-authorizations.enc');
+  expect(readFileSync(path, 'utf8') === content).toBe(true);
+
+  renameSync(path, path + '.apartado');
+  await new Promise(done => setTimeout(done, 5));
+  expect(await login(access)).not.toContain('session_authorization_not_saved');
+  expect(accepts(open())).toBe(true);
+  expect(await revoke(access)).toContain('authorization_revoked');
+});
+
+it('starts from an empty grant file, which holds nothing to lose', async () => {
+  const { path, open, login, revoke, accepts } = await sharedGrants();
+  writeFileSync(path, '');
+  expect(await revoke(open())).toContain('authorization_revoked');
+  expect(await login(open())).not.toContain('session_authorization_not_saved');
+  expect(accepts(open())).toBe(true);
+});
+
+it.each(['revoked', 'unreadable'])('stops a login whose stored authorization is %s right after being accepted', async change => {
+  const { path, ask, scope, open, login } = await sharedGrants();
+  const access = open(), other = open();
+  await login(other);
+  ask.mockClear();
+  const check = access.hasValidSessionAuthorization.bind(access);
+  vi.spyOn(access, 'hasValidSessionAuthorization').mockImplementation((...parameters) => {
+    const valid = check(...parameters);
+    if (change === 'revoked') other.revokeAuthorization(scope, 'qa-viewer'); else writeFileSync(path, 'unreadable');
+    return valid;
+  });
+  expect(await login(access)).toContain('authorization_context_mismatch');
+  expect(ask).not.toHaveBeenCalled();
 });
 
 it('expires persisted QA authorization before reuse', async () => {
