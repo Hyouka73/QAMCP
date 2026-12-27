@@ -1313,7 +1313,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       } catch { return canonicalResult({ status: 'blocked', code: 'conversation_not_in_workspace' }, true); }
     }
     if (options.workspaceBootstrap) {
-      interactiveAccess?.refreshPersistedAuthorizations();
       if (!hostManagedMode && options.hostRegistryPath) authorizedRoots.splice(0, authorizedRoots.length, ...(options.projectRoots === undefined ? [] : configuredRoots));
     }
     if (!hostManagedMode && options.clientWorkspaceRoots) {
