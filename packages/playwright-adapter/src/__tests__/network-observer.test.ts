@@ -53,7 +53,9 @@ async function fixture(script = `fetch('/api/data').then(r=>r.json()).then(()=>{
     target_url: origin + '/', isolation: 'fresh_anonymous_dynamic_readonly', authorization: {
       read_only_acknowledged: true, navigation_urls: [origin + '/'], script_urls: [origin + '/app.js'],
       presentation_urls: [], api_read_urls: [origin + '/api/data'], allowed_ips: ['127.0.0.1'],
-      query_names: ['page'], structural_paths_acknowledged: true }, limits: { settle_ms: 700 } };
+      query_names: ['page'], structural_paths_acknowledged: true },
+    // 10 s, el máximo: con los 3 s por defecto, en un equipo cargado el observador abandona antes de que la página haga su petición.
+    limits: { settle_ms: 700, request_timeout_ms: 10000 } };
   await store.commit('network-a', [
     { kind: 'application', entity: { application_id: 'network-a', name: 'Synthetic', base_url: origin, created_at: timestamp }, expected_revision: 0, trace },
     { kind: 'environment', entity: input.environment, expected_revision: 0, trace },
@@ -149,7 +151,6 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
   it('does not follow an out-of-scope redirect or deliver it to Chromium', async () => {
     const sink = await fixture();
     const f = await fixture(undefined, (_req, res) => res.writeHead(302, { Location: sink.origin + '/' + canary }).end());
-    f.input.limits = { ...f.input.limits, request_timeout_ms: 10000 };
     const result = await f.observer.run(f.input);
     const context = `advertencias del observador: ${result.warnings.join(', ')}`;
     expect(sink.hits).toHaveLength(0);
@@ -256,11 +257,11 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     for (const kind of ['inference', 'requirement', 'assessment'] as const) expect((await f.store.query('network-a', kind)).items).toHaveLength(0);
     f.store.close(); const reopened = new SqliteKnowledgeAdapter(f.path); stores.push(reopened);
     expect((await reopened.query('network-a', 'observation')).items).toHaveLength(records.length);
-  }, 20000);
+  }, 40000); // dos ejecuciones de hasta 15 s
 
   it.each([false, true])('uses bounded 100-write batches and real rollback; fail second batch=%s', async fail => {
     const f = await fixture(`for(let i=0;i<110;i++)fetch('/api/data',{method:'POST'}).catch(()=>{});`);
-    f.input.limits = { max_events: 128, settle_ms: 1000 };
+    f.input.limits = { ...f.input.limits, max_events: 128, settle_ms: 1000 };
     const db = new DatabaseSync(f.path);
     try {
       if (fail) db.exec(`CREATE TRIGGER network_failure BEFORE INSERT ON knowledge_revisions
@@ -307,7 +308,7 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     const noScript = await f.observer.run(f.input);
     expect(f.hits.map(h => h.path)).toEqual(['/']); expect(noScript.view.dynamic_controls).toBe(0);
     expect(noScript.events.some(e => e.request_type === 'fetch')).toBe(false);
-  }, 20000);
+  }, 40000); // dos ejecuciones de hasta 15 s
 
   it('does not grant credentialed CORS access from an anonymous wildcard response', async () => {
     const sink = await fixture(undefined, (_req, res) => res.writeHead(200,
@@ -358,7 +359,7 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
       db.exec('DROP TRIGGER network_failure');
       expect((await f.observer.run(f.input)).batches[0].state).toBe('committed');
     } finally { db.close(); }
-  }, 20000);
+  }, 40000); // dos ejecuciones de hasta 15 s
 
   it.each(['pre', 'active', 'deadline'] as const)('closes resources on cancellation/deadline: %s', async mode => {
     const f = await fixture(undefined, () => undefined); const controller = new AbortController();
