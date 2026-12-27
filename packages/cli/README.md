@@ -27,7 +27,7 @@ qap status        # estado del proyecto; exige que la carpeta esté autorizada
 qap mcp register  # registra el servidor MCP en Claude Code, Antigravity, Cursor y Claude Desktop
 ```
 
-`qap mcp register --client <cliente>` lo registra solo en uno, y `--dry-run` muestra la entrada sin escribirla.
+`qap mcp register --client <cliente>` lo registra solo en uno, y `--dry-run` muestra la entrada sin escribirla. La entrada fija la versión del CLI que la crea: **después de actualizar el CLI, vuelve a ejecutar `qap mcp register` en cada proyecto**. Actualiza la entrada en su sitio y conserva lo que le hayas añadido, como `env`.
 
 ### Autorizar una carpeta
 

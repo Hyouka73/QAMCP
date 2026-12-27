@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handleMcpRegister } from '../commands/mcp.js';
 
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 let root: string;
 let tmpHome: string;
 let project: string;
@@ -46,7 +47,7 @@ const fakeCli = (compiled: boolean): { moduleUrl: string; entrypoint: string } =
 
 const npxEntry = () => ({
   command: 'npx',
-  args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', process.cwd()],
+  args: ['-y', `@hyouka73/qap-cli@${version}`, 'mcp', '--project', process.cwd()],
 });
 
 describe('handleMcpRegister (integración aislada con @qap/mcp)', () => {

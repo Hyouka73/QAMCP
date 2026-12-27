@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createProgram } from '../program.js';
 
+const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 const fixture = vi.hoisted(() => ({ moduleUrl: undefined as string | undefined }));
 
 // El programa y el registro son los reales. Solo se fija desde dónde se localiza el CLI compilado,
@@ -80,13 +81,13 @@ describe('qap mcp register a través de commander', () => {
     } });
   });
 
-  it('sin --local registra npx', async () => {
+  it('sin --local registra npx con la versión exacta de este CLI', async () => {
     await parse();
 
     expect(process.exitCode).toBeUndefined();
     expect(servers()).toStrictEqual({ mcpServers: {
       [`qap:${basename(process.cwd())}`]: {
-        command: 'npx', args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', process.cwd()],
+        command: 'npx', args: ['-y', `@hyouka73/qap-cli@${version}`, 'mcp', '--project', process.cwd()],
       },
     } });
   });

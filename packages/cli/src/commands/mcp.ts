@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { MCP_REGISTER_CLIENTS, isMcpRegisterClient, registerMcpProject, startMcpServer } from '@qap/mcp';
 
+import { CLI_VERSION } from '../version.js';
+
 const CLI_PACKAGE_NAME = '@hyouka73/qap-cli';
 
 /**
@@ -70,7 +72,7 @@ export async function handleMcpRegister(
       client,
       dryRun: options.dryRun === true,
       local: options.local === true,
-      ...(options.local === true ? { cliEntrypoint: resolveLocalCliEntrypoint(moduleUrl) } : {}),
+      ...(options.local === true ? { cliEntrypoint: resolveLocalCliEntrypoint(moduleUrl) } : { cliVersion: CLI_VERSION }),
     });
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));

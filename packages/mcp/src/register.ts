@@ -13,9 +13,11 @@ export interface RegisterMcpOptions {
   dryRun?: boolean;
   /**
    * Registra el servidor con `node <cliEntrypoint>` (build local del monorepo)
-   * en lugar de `npx -y @hyouka73/qap-cli`.
+   * en lugar de `npx -y @hyouka73/qap-cli@<cliVersion>`.
    */
   local?: boolean;
+  /** Versión exacta del CLI que registra. Obligatoria sin `local`: sin ella, npx descargaría `latest`. */
+  cliVersion?: string;
   /** Ruta al `entrypoint.js` compilado del CLI. Obligatoria con `local: true`. */
   cliEntrypoint?: string;
   /** Directorio del proyecto a registrar. Por defecto, `process.cwd()`. */
@@ -166,7 +168,10 @@ function resolveTargets(client: McpRegisterClient, ctx: PathContext): RegisterTa
 
 function buildLaunchCommand(options: RegisterMcpOptions, rootDir: string): { command: string; args: string[] } {
   if (!options.local) {
-    return { command: 'npx', args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', rootDir] };
+    if (typeof options.cliVersion !== 'string' || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(options.cliVersion)) {
+      throw new Error('No se conoce la versión del CLI que registra el servidor. Reinstala @hyouka73/qap-cli y repite el comando. No se modificó nada.');
+    }
+    return { command: 'npx', args: ['-y', `@hyouka73/qap-cli@${options.cliVersion}`, 'mcp', '--project', rootDir] };
   }
   if (!options.cliEntrypoint) {
     throw new Error('--local requiere la ruta al entrypoint compilado del CLI (packages/cli/dist/entrypoint.js).');
@@ -209,17 +214,22 @@ export async function registerMcpProject(options: RegisterMcpOptions = {}): Prom
     const serverConfig: McpServerEntry = target.withStdioType
       ? { type: 'stdio', command: launch.command, args: [...launch.args] }
       : { command: launch.command, args: [...launch.args] };
+    // Lo que el usuario añadió a la entrada (p. ej. env) se conserva al volver a registrar.
+    const current = config.mcpServers?.[serverKey];
+    const previous = isPlainObject(current) ? current : {};
+    const kept = Object.keys(previous).filter((key) => !Object.hasOwn(serverConfig, key));
 
     if (dryRun) {
       // Solo la entrada propia: el archivo completo puede contener secretos de
       // otros servidores o claves del usuario. No se escribe nada.
       console.log(`[DRY RUN] Entrada propuesta para ${target.name} (${target.filePath}):`);
       console.log(JSON.stringify({ [serverKey]: serverConfig }, null, 2));
+      if (kept.length > 0) console.log(`Se conservan de la entrada actual, sin mostrar su valor: ${kept.join(', ')}.`);
       continue;
     }
 
     // Inyectar sin destruir otros servidores ni el resto de claves raíz
-    config.mcpServers = { ...(config.mcpServers ?? {}), [serverKey]: serverConfig };
+    config.mcpServers = { ...(config.mcpServers ?? {}), [serverKey]: { ...previous, ...serverConfig } };
 
     try {
       await mkdir(path.dirname(target.filePath), { recursive: true });
