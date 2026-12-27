@@ -6,9 +6,10 @@ Es el único paquete que se publica: su `dist` ya incluye los `@qap/*` que usa, 
 
    ```bash
    pnpm install --frozen-lockfile
-   pnpm build
    pnpm release:check
    ```
+
+   `release:check` compila antes de comprobar nada y falla si el paquete lleva algún archivo que no esté previsto (`scripts/release-package.mjs`).
 
 2. Publica con pnpm. Con `npm publish`, el manifiesto conservaría las referencias `workspace:`.
 

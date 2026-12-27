@@ -523,7 +523,7 @@ async function computeUpdate(scope: ModuleScope, module: string, includeProtecte
     const cacheFile = at(cacheLabel);
     if (!exists(cacheFile)) {
       throw new ModuleOperationError('module_not_discovered',
-        `No hay datos descubiertos para '${module}'. Ejecuta 'qap discover ${module} --phase navigate' primero.`);
+        `No hay datos descubiertos para '${module}'. Descúbrelo primero con la herramienta MCP qap_discover.`);
     }
     const cached = readJson(cacheFile) as { description?: string; tags?: string[]; path?: string; context?: unknown };
     const derived = withShapeOf(cacheFile, () => deriveSelectors(cached));

@@ -173,7 +173,7 @@ describe('qap update sin terminal interactiva', () => {
     const before = tree();
 
     expect(await qap('update', 'checkout')).toEqual({ code: ExitCode.DATA_ERROR, output: '',
-      error: "No hay datos descubiertos para 'checkout'. Ejecuta 'qap discover checkout --phase navigate' primero." });
+      error: "No hay datos descubiertos para 'checkout'. Descúbrelo primero con la herramienta MCP qap_discover." });
 
     expect(tree()).toEqual(before);
   });
