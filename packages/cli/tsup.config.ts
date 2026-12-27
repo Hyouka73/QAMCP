@@ -11,7 +11,9 @@ export default defineConfig({
   format: ['esm'],
   platform: 'node',
   target: 'node22',
-  clean: false,
+  // Los chunks llevan un hash en el nombre: sin limpiar, los de compilaciones anteriores se publican con `files: ["dist"]`.
+  // Los activos no se pierden: `onSuccess` los copia después de cada compilación.
+  clean: true,
   minify: false,
   external: ['playwright-core', 'chromium-bidi', 'keytar'],
   banner: {

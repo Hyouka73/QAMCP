@@ -1,4 +1,4 @@
-# QA Agent Platform (QAP) v2.1
+# QA Agent Platform (QAP)
 
 Monorepo modular para la plataforma de automatización de pruebas QA, construido con **pnpm workspaces**.
 
@@ -38,7 +38,7 @@ qap-monorepo/
 | `@qap/engine` | Motor principal de orquestación de tests |
 | `@qap/knowledge` | Base de conocimiento y patrones de testing |
 | `@qap/auth` | Autenticación y gestión de permisos |
-| `@qap/cli` | CLI para interactuar con la plataforma |
+| `@hyouka73/qap-cli` | CLI para interactuar con la plataforma. Es el único que se publica en npm e incluye los que usa |
 | `@qap/mcp` | Adaptador para Model Context Protocol |
 | `@qap/playwright-adapter` | Adapter para integración con Playwright |
 | `@qap/playwright-runner` | Runner especializado para tests Playwright |
@@ -54,8 +54,20 @@ qap-monorepo/
 
 ## Instalación
 
+Para usar QAP, instala el CLI desde npm:
+
+```bash
+npm install -g @hyouka73/qap-cli
+qap --version
+```
+
+El [README del CLI](packages/cli/README.md) explica los primeros pasos. Si vienes de la 2.1.2, lee antes la [guía de migración a 3.0.0](packages/cli/docs/migracion-3.0.0.md).
+
+Para trabajar en este repositorio:
+
 ```bash
 pnpm install
+pnpm build
 ```
 
 ## Comandos Disponibles
@@ -78,4 +90,4 @@ El paquete `@qap/shared` está diseñado para ser el único que **no debe import
 
 ## Licencia
 
-ISC
+[MIT](LICENSE)

@@ -1,0 +1,141 @@
+# Migración a 3.0.0
+
+Compara la 2.1.2, la última versión publicada en npm, con la 3.0.0.
+
+## Antes de actualizar
+
+1. Instala Node.js 22.16.0 o posterior.
+2. Autoriza las carpetas en las que uses `qap status`, `qap prune` o el servidor MCP ([cómo](#carpetas-autorizadas)).
+3. Busca en tus scripts `qap clean`, `qap reset`, `qap auth`, `qap discover`, `qap run`, `qap serve`, `qap report --serve` y `qap prune`, y revisa su apartado.
+4. Vuelve a guardar las contraseñas de los perfiles.
+
+## Node.js
+
+El mínimo es 22.16.0. La 2.1.2 no declaraba ninguno y se compilaba para Node 18. npm avisa si la versión no cumple, pero solo impide la instalación con `engine-strict`.
+
+## Carpetas autorizadas
+
+La 2.1.2 trabajaba en cualquier carpeta. Ahora el servidor MCP y los comandos que lo usan exigen que esté autorizada en el equipo:
+
+| Comando | Sin autorización |
+|---|---|
+| `status` | Código 69, si el proyecto ya está inicializado. `status <módulo>` no la necesita |
+| `prune` | Código 69, también con `--dry-run`. Si la carpeta no tiene `.qa/`, termina con 0 porque no hay nada que podar |
+| `plan`, `context`, `search`, `update`, `rollback` | Código 69. En la 2.1.2 no estaban implementados o no existían. `plan --preview` no la necesita |
+
+En Windows con escritorio se abre antes un diálogo para autorizarla. En los demás casos, el error muestra el comando que la autoriza. Para hacerlo por adelantado:
+
+```bash
+node "$(npm root -g)/@hyouka73/qap-cli/dist/assets/scripts/qap-authorize-workspace.mjs" "<ruta-absoluta-del-proyecto>"
+```
+
+La autorización se guarda en `~/.qap`, o en la carpeta que indique `QAP_MCP_HOST_DATA_DIR`. En integración continua define `QAP_DISABLE_INTERACTIVE_AUTH=1` para que nunca se abra ese diálogo.
+
+`qap status` además completa los archivos que falten en `.qa/` y registra el proyecto en el equipo. En la 2.1.2 solo leía.
+
+## `clean` y `reset` (solo Windows)
+
+| 2.1.2 | 3.0.0 |
+|---|---|
+| `qap clean --yes`, `qap clean --force` | Opción desconocida: código 2, sin borrar nada |
+| `qap clean` sin terminal interactiva borraba `.qa/` tras un aviso | Exige confirmar en un diálogo de Windows. Si no se puede abrir, termina con código 1 (`reset_authorization_unavailable`) sin borrar nada |
+| Borraba solo `.qa/` | Borra también los datos del proyecto que QAP guarda en el equipo. `qap clean --preview` muestra el inventario |
+
+No hay forma de confirmar el borrado desde un script. En Linux y macOS solo funciona `--preview`.
+
+## Perfiles y contraseñas
+
+**`auth add`.** Los perfiles nuevos necesitan `--username`:
+
+```bash
+qap auth add admin --username admin@example.com
+```
+
+Sin él, el comando muestra un error y no guarda el perfil, pero termina con código 0: un script no lo detecta por el código de salida.
+
+**`auth set-secret` (solo Windows).** Se usa con el perfil como único argumento, y la contraseña se escribe en un diálogo:
+
+```bash
+qap auth set-secret admin
+```
+
+- Con el secreto como argumento o con `--secret`, termina con código 1 y no guarda nada.
+- En Linux y macOS termina con código 1 (`DIALOG_DESKTOP_UNAVAILABLE`).
+- El perfil debe tener `application_id` y `login_origin`, que `qap auth add` no pide. Añádelos con la herramienta MCP `qap_auth_add` o en `.qa/project/auth/profiles.json`.
+
+**Contraseñas de la 2.1.2.** El nombre con el que se guardan en el llavero del sistema cambió de `qap.<carpeta>.<perfil>` a `qap.vnext.<huella>.<perfil>`. La 3.0.0 no lee ni borra las antiguas: guárdalas de nuevo y elimina las anteriores desde el llavero. La huella depende de la ruta del proyecto, la aplicación, el entorno, el perfil y la cuenta; si cambia alguno, también hay que volver a guardarlas.
+
+## `discover`
+
+- `--phase navigate` termina con código 1 (`operation_disabled`). Para navegar, usa la herramienta MCP `qap_discover`.
+- `--phase repo-map` y `--amend` exigen una carpeta autorizada y un módulo descubierto con `qap_discover`. Ya no les basta el archivo que creaba la fase `navigate`.
+- El nombre del módulo solo admite letras sin acento, números, guiones y guiones bajos.
+
+## `run` y `test`
+
+`run` ejecuta el plan vigente del módulo mediante el servidor MCP e imprime una línea JSON por módulo. En la 2.1.2 terminaba siempre con código 1, porque llamaba a una función que el motor no tenía (deducido del código). `test` no estaba implementado y ahora hace lo mismo que `run`.
+
+| Código | Significado |
+|---|---|
+| 0 | Todas las pruebas pasaron |
+| 10 | Hay pruebas fallidas y ningún otro problema |
+| 11 | Hay pruebas fallidas y, además, módulos con otro resultado |
+| 12 | Error técnico o ejecución parcial |
+| 14 | Bloqueado, por ejemplo por falta de autorización o de plan, o sin veredicto |
+| 15 | Unos módulos pasaron y otros solo se observaron |
+| 16 | Solo se observó la estructura; no hay veredicto funcional |
+| 17 | No había nada que ejecutar |
+| 18 | La huella de la ejecución no coincide |
+
+El 13 está reservado: ningún resultado lo produce hoy. Un fallo anterior a la ejecución termina con código 1, y `--tags`, `--shard`, `--retries`, `--fail-fast` y `--force-unlock`, que `test` rechaza por ahora, con 65. Un script que solo distinga 0 del resto sigue funcionando.
+
+## `serve` y `report --serve`
+
+- Exigen `QAP_VIEWER_ACCESS_TOKEN`, de 32 a 128 letras, números, guiones o guiones bajos. Sin él terminan con código 1.
+- El navegador pide usuario y contraseña: `qap` y el token.
+- Escuchan en `127.0.0.1`. Usa `http://127.0.0.1:9280`: con `localhost` responden 403.
+- Solo admiten lectura (`GET` y `HEAD`).
+
+Los reportes estáticos (`qap report <id> --format html`) no necesitan el token.
+
+## `prune`
+
+Sin opciones no cambia: elimina las corridas de 30 días o más, los videos de 7 y las trazas de 14, sin límite por cantidad y sin preguntar. No elimina nada de `.qa/executions/`.
+
+Con opciones sí cambia:
+
+| Opción | 2.1.2 | 3.0.0 |
+|---|---|---|
+| `--older-than-days N` | Solo corridas | También las ejecuciones de `.qa/executions/` con esa antigüedad |
+| `--older-than-days 0` | Equivalía a 30 días | Elimina **todas** las corridas sin fijar y **todas** las ejecuciones |
+| `--max-entries N` | No existía | Conserva las N corridas sin fijar y las N ejecuciones más recientes. `0` es sin límite |
+| `--max-bytes N` | Eliminaba cualquier archivo de `artifacts/`, incluidas las capturas | Solo elimina videos y trazas |
+| `--max-bytes 0` | Equivalía a no indicar cuota | Elimina todos los videos y trazas de las corridas sin fijar |
+| Un valor que no es un número | Se ignoraba | Código 1, sin eliminar nada |
+
+Al eliminar una ejecución se borran su archivo, sus reportes y su carpeta, y sus entradas de `.qa/cache/history/` quedan marcadas con `execution_exists: false`. Usa `--dry-run` para ver antes lo que se eliminaría.
+
+## `update` y `rollback` en scripts
+
+`update` no estaba implementado en la 2.1.2 y `rollback` no existía. Los dos piden confirmación. Sin terminal interactiva y sin `--yes` terminan con código 2 y no escriben nada; `update --dry-run` y un módulo sin diferencias terminan con 0.
+
+## Límites
+
+La 2.1.2 no tenía estos topes:
+
+| Qué | Tope | Al superarlo |
+|---|---|---|
+| Archivo YAML del proyecto | 256 KB | `status` avisa; `plan`, `context`, `update` y `rollback` terminan con código 65 |
+| Archivo JSON del proyecto | 8 MB | Igual |
+| Entradas en `.qa/` | 20 000 | `plan` termina con código 69 (`project_entry_limit_exceeded`) y `status` se bloquea |
+| Casos por módulo | 5 000 | `plan` termina con código 65 |
+| Preparar y escribir los casos de `plan` | 30 s | Código 65. Repetir el comando continúa donde se quedó |
+| Memoria del proceso al procesar el proyecto | 1 024 MB o la mitad del heap de Node, lo que sea menor | `plan` termina con código 65; `status` avisa |
+
+No se pueden cambiar desde el CLI. Todos los detalles están en [Unificación del CLI sobre el MCP](mcp-unification.md).
+
+## Servidor MCP
+
+- Las herramientas se bloquean en una carpeta sin autorizar.
+- `qap_clean` ya no está en el catálogo. Usa `qap_project_reset`, que también exige el diálogo de Windows.
+- `qap mcp register` crea la entrada del cliente. La que ya tengas con `npx -y @hyouka73/qap-cli mcp` sigue siendo válida.

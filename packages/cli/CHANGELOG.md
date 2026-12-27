@@ -1,0 +1,33 @@
+# Cambios de @hyouka73/qap-cli
+
+## 3.0.0 (sin publicar)
+
+La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pero no se publicó. La [guía de migración](docs/migracion-3.0.0.md) explica qué hacer en cada caso.
+
+### Cambios incompatibles
+
+- Requiere Node.js 22.16.0 o posterior.
+- El servidor MCP solo trabaja en carpetas autorizadas en el equipo. `status` y `prune` también lo exigen: si la carpeta no está autorizada, terminan con código 69.
+- `clean` y `reset` ya no admiten `--yes` ni `--force`. Exigen confirmar en un diálogo de Windows; en otros sistemas solo funciona `--preview`.
+- `auth set-secret` ya no recibe el secreto por argumento ni con `--secret`. Lo pide en un diálogo de Windows y no funciona en otros sistemas.
+- Las contraseñas guardadas con la 2.1.2 no se encuentran: hay que volver a guardarlas.
+- `auth add` exige `--username` en los perfiles nuevos. Antes ponía `user`.
+- `discover --phase navigate` está deshabilitado. `--phase repo-map` y `--amend` exigen un módulo descubierto con la herramienta MCP `qap_discover`.
+- `run` ejecuta el plan vigente mediante el servidor MCP, imprime una línea JSON por módulo y termina con los códigos 0 y 10 a 18.
+- `serve` y `report --serve` exigen `QAP_VIEWER_ACCESS_TOKEN`, escuchan en `127.0.0.1` y son de solo lectura.
+- `prune --older-than-days` también elimina ejecuciones de `.qa/executions/`. `0` ya no equivale a 30 días y un valor no válido es un error.
+- `prune --max-bytes` solo elimina videos y trazas. `0` ya no equivale a no indicar cuota.
+- Los archivos del proyecto y su procesamiento tienen topes de tamaño, tiempo y memoria.
+- La herramienta MCP `qap_clean` ya no está en el catálogo. La sustituye `qap_project_reset`.
+
+### Novedades
+
+- `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
+- `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.
+- `flow list`, `flow validate` y `flow debug`. La ejecución de flujos está deshabilitada.
+- `prune` admite `--max-entries`, `--include-screenshots` e `--include-hashes`.
+- Herramientas MCP `qap_utcp` y `qap_mobile`, que requieren configuración del host, y `qap_document_validate`.
+
+### Sin cambios
+
+- `prune` sin opciones aplica los mismos plazos que la 2.1.2 (corridas, 30 días; videos, 7; trazas, 14), no limita por cantidad, no elimina ejecuciones de `.qa/executions/` y no pide confirmación.
