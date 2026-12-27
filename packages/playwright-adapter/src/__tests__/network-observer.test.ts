@@ -149,9 +149,12 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
   it('does not follow an out-of-scope redirect or deliver it to Chromium', async () => {
     const sink = await fixture();
     const f = await fixture(undefined, (_req, res) => res.writeHead(302, { Location: sink.origin + '/' + canary }).end());
+    f.input.limits = { ...f.input.limits, request_timeout_ms: 10000 };
     const result = await f.observer.run(f.input);
+    const context = `advertencias del observador: ${result.warnings.join(', ')}`;
     expect(sink.hits).toHaveLength(0);
-    expect(result.events.find(e => e.request_type === 'fetch')).toMatchObject({ http_status: 302, outcome: 'responded', reason: 'REDIRECT_NOT_FOLLOWED', browser_outcome: 'blocked' });
+    expect(result.view.state, `la página no cargó; ${context}`).not.toBe('unavailable');
+    expect(result.events.find(e => e.request_type === 'fetch'), context).toMatchObject({ http_status: 302, outcome: 'responded', reason: 'REDIRECT_NOT_FOLLOWED', browser_outcome: 'blocked' });
     expect(JSON.stringify(result)).not.toContain(canary);
   }, 20000);
 
