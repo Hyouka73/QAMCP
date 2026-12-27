@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Page } from 'playwright-core';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Module } from '@qap/shared';
 
@@ -31,6 +32,29 @@ interface DiscoveredContext {
 
 const getCtx = (mod: Module): DiscoveredContext =>
   (mod.context as unknown as DiscoveredContext) ?? {};
+
+/**
+ * El reloj de la pagina solo avanza lo que el adaptador pide esperar, no lo que tarda la maquina: el
+ * contenido que la pagina pinta a los 800 ms aparece si, y solo si, esas esperas suman 800 ms o mas.
+ * Una espera con condicion cuenta por su plazo entero. Un temporizador dentro de la propia pagina
+ * (waitForDomSettled) no llega a vencer y agota el plazo de la prueba.
+ */
+const advancePageClockOnlyOnWaits = async (page: Page): Promise<void> => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1);
+  const timeout = page.waitForTimeout.bind(page);
+  const selector = page.waitForSelector.bind(page);
+  const loadState = page.waitForLoadState.bind(page);
+  page.waitForTimeout = async ms => { await page.clock.runFor(ms); await timeout(ms); };
+  page.waitForSelector = async (target: string, options?: { timeout?: number }) => {
+    await page.clock.runFor(options?.timeout ?? 30_000);
+    return selector(target, options);
+  };
+  page.waitForLoadState = async (state, options) => {
+    await page.clock.runFor(options?.timeout ?? 30_000);
+    await loadState(state, options);
+  };
+};
 
 describe('B1 & B5: Clasificación de páginas y detección de AuthWall con Chromium real (10 casos)', { timeout: 25000 }, () => {
   let fixture: AuthFixtureServerInstance;
@@ -258,9 +282,7 @@ describe('B1 & B5: Clasificación de páginas y detección de AuthWall con Chrom
   it('12. SPA con skeleton: con espera deshabilitada extrae solo esqueleto (0 botones y 0 campos)', async () => {
     const adapter = new PlaywrightAdapter({
       baseUrl: fixture.baseUrl, headless: true, skipDomSettling: true, urlStabilityWindowMs: 100,
-      // Reloj de la pagina en pausa: el contenido real no aparece por mucho que tarde la extraccion. Si el
-      // adaptador esperase el asentamiento, tampoco terminaria y la prueba fallaria.
-      preparePage: async page => { await page.clock.install({ time: 0 }); await page.clock.pauseAt(1); },
+      preparePage: advancePageClockOnlyOnWaits,
     });
     const module = await adapter.discover({ name: 'spa_skeleton_inmediato', path: '/spa-skeleton' });
 
