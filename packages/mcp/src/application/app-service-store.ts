@@ -559,14 +559,16 @@ export class AppServiceSqliteStore {
     this.dbPath = assertSafeHostPath(dbPath);
     ensurePrivateDir(dirname(this.dbPath));
     this.db = openSqliteDatabase(this.dbPath);
-    this.db.exec('PRAGMA journal_mode = WAL;');
-    this.db.exec('PRAGMA synchronous = NORMAL;');
-    this.db.exec('PRAGMA foreign_keys = ON;');
-    this.db.exec('PRAGMA busy_timeout = 5000;');
     try {
+      // Antes que nada: `journal_mode = WAL` ya necesita bloquear el archivo, y sin plazo de espera falla en
+      // el acto (SQLITE_BUSY) si otro proceso QAP lo está abriendo o cerrando en ese instante.
+      this.db.exec('PRAGMA busy_timeout = 5000;');
+      this.db.exec('PRAGMA journal_mode = WAL;');
+      this.db.exec('PRAGMA synchronous = NORMAL;');
+      this.db.exec('PRAGMA foreign_keys = ON;');
       this.migrate();
     } catch (error) {
-      // Un fallo de migración no debe dejar el archivo bloqueado ni el store a medio abrir.
+      // Un fallo de apertura o migración no debe dejar el archivo bloqueado ni el store a medio abrir.
       this.closed = true;
       try {
         this.db.close();

@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { stderr } from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const role = process.argv[2];
@@ -11,6 +12,16 @@ const client = new Client({ name: 'synthetic-' + role, version: '1' });
 const args = [resolve('dist/server.js')];
 if (role === 'interrupt') args.unshift('--import', pathToFileURL(resolve('test/interrupt-commit.mjs')).href);
 const transport = new StdioClientTransport({ command: process.execPath, args, env: process.env, stderr: 'pipe' });
+// Diagnosis only: the SDK reports a dead server as "Connection closed" and drops why it died.
+let serverLog = '';
+let serverExit = 'still running';
+transport.stderr.on('data', chunk => { serverLog = (serverLog + chunk).slice(-4000); });
+const start = transport.start.bind(transport);
+transport.start = async () => {
+  await start();
+  transport._process?.once('exit', (code, signal) => { serverExit = `code=${code} signal=${signal}`; });
+};
+const redact = text => text.replace(/CREDENTIAL_CANARY|[0-9a-f]{32,}/gi, '[redacted]');
 let questions = 0;
 let queries = 0;
 const calls = [];
@@ -83,4 +94,7 @@ try {
     after = await read();
   }
   console.log(JSON.stringify({ role, client:process.pid, server:pid, queries, questions, calls, before, after, evidence }));
+} catch (error) {
+  stderr.write(`[server ${serverExit}] ${redact(serverLog)}\n`);
+  throw error;
 } finally { await client.close(); }
