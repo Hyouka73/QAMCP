@@ -14,6 +14,50 @@ function openSqliteDatabase(dbPath: string): DatabaseSync {
   return new sqlite.DatabaseSync(dbPath);
 }
 
+const BUSY_TIMEOUT_MS = 5000;
+const REOPEN_DELAY_MS = 20;
+/**
+ * Errores transitorios al abrir que `busy_timeout` no cubre, y durante cuánto se reintenta cada uno:
+ * - SQLITE_BUSY (5): al convertir una base recién creada a WAL, SQLite responde en el acto, sin esperar, si
+ *   otro proceso hace lo mismo a la vez. El plazo es el de `busy_timeout`, compartido por todos los intentos.
+ * - SQLITE_IOERR_TRUNCATE (1546): la primera conexión en WAL trunca el índice `-shm`, y Windows lo impide
+ *   mientras siga proyectado en memoria, como queda un instante si otro proceso QAP muere sin cerrar.
+ * Cualquier otro error, incluida la corrupción, se propaga al primer intento.
+ */
+const REOPEN_WINDOW_MS: ReadonlyMap<unknown, number> = new Map([[5, BUSY_TIMEOUT_MS], [1546, 1000]]);
+
+function configureConnection(dbPath: string, busyTimeoutMs: number): DatabaseSync {
+  const db = openSqliteDatabase(dbPath);
+  try {
+    // Antes que nada: `journal_mode = WAL` ya necesita bloquear el archivo, y sin plazo de espera falla en
+    // el acto (SQLITE_BUSY) si otro proceso QAP lo está abriendo o cerrando en ese instante.
+    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
+    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA synchronous = NORMAL;');
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+    return db;
+  } catch (error) {
+    // Un fallo de apertura no debe dejar el archivo bloqueado.
+    try { db.close(); } catch { /* Preserve original failure */ }
+    throw error;
+  }
+}
+
+function openConfiguredDatabase(dbPath: string): DatabaseSync {
+  const started = performance.now();
+  for (;;) {
+    const remainingMs = BUSY_TIMEOUT_MS - (performance.now() - started);
+    try {
+      return configureConnection(dbPath, Math.max(1, Math.ceil(remainingMs)));
+    } catch (error) {
+      const windowMs = REOPEN_WINDOW_MS.get((error as { errcode?: unknown }).errcode) ?? 0;
+      if (performance.now() - started + REOPEN_DELAY_MS >= windowMs) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, REOPEN_DELAY_MS);
+    }
+  }
+}
+
 export const APP_SERVICE_SCHEMA_VERSION = 8;
 
 const SCHEMA_SQL = `
@@ -558,17 +602,11 @@ export class AppServiceSqliteStore {
     }
     this.dbPath = assertSafeHostPath(dbPath);
     ensurePrivateDir(dirname(this.dbPath));
-    this.db = openSqliteDatabase(this.dbPath);
+    this.db = openConfiguredDatabase(this.dbPath);
     try {
-      // Antes que nada: `journal_mode = WAL` ya necesita bloquear el archivo, y sin plazo de espera falla en
-      // el acto (SQLITE_BUSY) si otro proceso QAP lo está abriendo o cerrando en ese instante.
-      this.db.exec('PRAGMA busy_timeout = 5000;');
-      this.db.exec('PRAGMA journal_mode = WAL;');
-      this.db.exec('PRAGMA synchronous = NORMAL;');
-      this.db.exec('PRAGMA foreign_keys = ON;');
       this.migrate();
     } catch (error) {
-      // Un fallo de apertura o migración no debe dejar el archivo bloqueado ni el store a medio abrir.
+      // Un fallo de migración no debe dejar el archivo bloqueado ni el store a medio abrir.
       this.closed = true;
       try {
         this.db.close();

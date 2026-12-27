@@ -102,7 +102,12 @@ export function ensurePrivateDir(dirPath: string): string {
   for (const segment of safe.slice(parsedRoot.length).split(/[\\/]/).filter(Boolean)) {
     current = join(current, segment);
     if (!existsSync(current)) {
-      mkdirSync(current, { mode: 0o700 });
+      try {
+        mkdirSync(current, { mode: 0o700 });
+      } catch (error) {
+        // Otro proceso QAP pudo crearlo en ese instante; se valida abajo igual que uno ya existente.
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
     }
     const stat = lstatSync(current);
     if (stat.isSymbolicLink() || !stat.isDirectory()) {
