@@ -271,7 +271,7 @@ Total encontrados: 2
 
     it.each([
       ['módulo inexistente', ['update', 'otro'], undefined, 65, "El módulo 'otro' no existe en el almacenamiento."],
-      ['sin descubrir', ['update', 'checkout'], null, 65, "No hay datos descubiertos para 'checkout'. Ejecuta 'qap discover checkout --phase navigate' primero."],
+      ['sin descubrir', ['update', 'checkout'], null, 65, "No hay datos descubiertos para 'checkout'. Descúbrelo primero con la herramienta MCP qap_discover."],
       ['descubrimiento roto', ['update', 'checkout'], '{', 1, 'El archivo .qa/cache/discover/checkout.module.json no se puede interpretar.'],
     ])('update: %s', async (_case, args, cache, code, error) => {
       if (cache === null) rmSync(join(root, '.qa/cache/discover'), { recursive: true });

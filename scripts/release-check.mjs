@@ -1,13 +1,15 @@
 /**
  * Release Readiness Verification Script (pnpm release:check)
  *
- * Verificaciones requeridas para publicar @hyouka73/qap-cli, el único paquete que se publica. Requiere `pnpm build` antes.
+ * Verificaciones requeridas para publicar @hyouka73/qap-cli, el único paquete que se publica. Compila antes de validar nada, para
+ * no dar por bueno un dist que no corresponde al código actual.
  * 1. Ausencia de rutas absolutas quemadas en el código fuente.
- * 2. Pruebas de @qap/shared, @qap/reporter, @hyouka73/qap-cli y @qap/mcp. Un paquete que no se encuentra o en el que no
+ * 2. Compilación de todos los paquetes.
+ * 3. Pruebas de @qap/shared, @qap/reporter, @hyouka73/qap-cli y @qap/mcp. Un paquete que no se encuentra o en el que no
  *    se ejecuta ninguna prueba cuenta como fallo.
- * 3. @qap/mcp es privado: el CLI ya lo incluye en su dist.
- * 4. El paquete del CLI, creado con `pnpm pack` y sin publicar nada: manifiesto y archivos.
- * 5. Ciclo de vida E2E en un sandbox limpio con datos cero.
+ * 4. @qap/mcp es privado: el CLI ya lo incluye en su dist.
+ * 5. El paquete del CLI, creado con `pnpm pack` y sin publicar nada: manifiesto y archivos, ni uno menos ni uno más.
+ * 6. Ciclo de vida E2E en un sandbox limpio con datos cero.
  */
 
 import { execSync } from 'node:child_process';
@@ -15,21 +17,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { checkCliPackageFiles } from './release-package.mjs';
+
 const ROOT_DIR = process.cwd();
 const CLI_PACKAGE = '@hyouka73/qap-cli';
-/** Lo que el CLI busca en su propio paquete al ejecutarse, y lo que npm muestra. */
-const CLI_REQUIRED_FILES = [
-  'README.md',
-  'LICENSE',
-  'dist/entrypoint.js',
-  'dist/document-evaluation-child.js',
-  'dist/template/index.html',
-  'dist/assets/dialogs/qap-interactive-dialog.ps1',
-  'dist/assets/dialogs/qap-interactive-discovery-dialog.ps1',
-  'dist/assets/dialogs/qap-interactive-auth-dialog.ps1',
-  'dist/assets/dialogs/qap-interactive-test-dialog.ps1',
-  'dist/assets/scripts/qap-authorize-workspace.mjs',
-];
 
 console.log('====================================================');
 console.log('         QAP - Release Check & Audit                ');
@@ -118,10 +109,13 @@ runStep('Escaneo de rutas absolutas en código fuente', () => {
   }
 });
 
-// 2. Pruebas
+// 2. Compilación
+runStep('Compilación de todos los paquetes', () => run('pnpm build'));
+
+// 3. Pruebas
 for (const packageName of ['@qap/shared', '@qap/reporter', CLI_PACKAGE, '@qap/mcp']) runTests(packageName);
 
-// 3. Paquetes que no se publican
+// 4. Paquetes que no se publican
 runStep('@qap/mcp es privado', () => {
   const manifest = readJson(join(ROOT_DIR, 'packages', 'mcp', 'package.json'));
   if (manifest.name !== '@qap/mcp' || manifest.private !== true || manifest.publishConfig !== undefined) {
@@ -129,7 +123,7 @@ runStep('@qap/mcp es privado', () => {
   }
 });
 
-// 4. Paquete del CLI. Con pnpm: npm deja `workspace:` en el manifiesto.
+// 5. Paquete del CLI. Con pnpm: npm deja `workspace:` en el manifiesto.
 runStep(`Validación del paquete ${CLI_PACKAGE} (pnpm pack, sin publicar)`, () => withTempDir((directory) => {
   run(`pnpm --fail-if-no-match --filter ${CLI_PACKAGE} pack --pack-destination "${directory}"`);
   const tarballs = readdirSync(directory).filter((name) => name.endsWith('.tgz'));
@@ -146,11 +140,14 @@ runStep(`Validación del paquete ${CLI_PACKAGE} (pnpm pack, sin publicar)`, () =
   const internal = Object.keys({ ...packed.dependencies, ...packed.optionalDependencies, ...packed.peerDependencies })
     .filter((name) => name.startsWith('@qap/'));
   if (internal.length > 0) throw new Error(`El paquete depende de paquetes que no se publican: ${internal.join(', ')}.`);
-  const missing = CLI_REQUIRED_FILES.filter((file) => !existsSync(join(directory, 'package', file)));
+  const { missing, unexpected } = checkCliPackageFiles(join(directory, 'package'));
   if (missing.length > 0) throw new Error(`Faltan archivos en el paquete: ${missing.join(', ')}.`);
+  if (unexpected.length > 0) {
+    throw new Error(`El paquete lleva archivos que no deben publicarse: ${unexpected.join(', ')}. Bórralos de packages/cli/dist.`);
+  }
 }));
 
-// 5. Verificación E2E Live en Sandbox aislado
+// 6. Verificación E2E Live en Sandbox aislado
 runStep('Prueba E2E Live completa en Sandbox aislado (Zero Prefab)', () => {
   run('node scripts/test-e2e-live.mjs');
 });

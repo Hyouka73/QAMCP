@@ -299,7 +299,7 @@ describe('qap_project: actualizar y restaurar módulos', { timeout: 30_000 }, ()
       expect(await preview({ module_key: 'no-existe' })).toEqual({ isError: true, status: 'error', code: 'module_not_found', mensaje: "El módulo 'no-existe' no existe en el almacenamiento." });
       rmSync(project.path(CACHE));
       expect(await preview()).toEqual({ isError: true, status: 'error', code: 'module_not_discovered', protected_files: [],
-        mensaje: "No hay datos descubiertos para 'checkout'. Ejecuta 'qap discover checkout --phase navigate' primero." });
+        mensaje: "No hay datos descubiertos para 'checkout'. Descúbrelo primero con la herramienta MCP qap_discover." });
     });
 
     it('rechaza lo que después no se podría volver a leer', async () => {
