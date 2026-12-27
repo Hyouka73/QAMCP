@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import type { IStorage } from '@qap/engine';
 
@@ -21,6 +21,16 @@ const accessToken = 'OP01-synthetic-viewer-credential-only';
 const authorization = 'Basic ' + Buffer.from('qap:' + accessToken).toString('base64');
 const authorizedFetch = (url: string, options: RequestInit = {}) =>
   fetch(url, { ...options, headers: { ...options.headers, authorization } });
+
+/** Abre el visor y espera a que /api/definitions responda bien y la vista inicial este pintada; si no, falla. */
+const openViewer = async (page: Page, url: string) => {
+  const [definitions] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/definitions', { timeout: 10_000 }),
+    page.goto(url),
+  ]);
+  expect(definitions.status()).toBe(200);
+  await page.locator('#swimlanes-container [data-action="capability"]').first().waitFor({ timeout: 10_000 });
+};
 
 describe('ViewerServer (S5-006)', () => {
   let serverInstance: ViewerServerInstance | null = null;
@@ -330,7 +340,7 @@ describe('ViewerServer (S5-006)', () => {
         expect(await page.evaluate('window.__xss')).toBeUndefined();
       };
 
-      await page.goto(url);
+      await openViewer(page, url);
       // 1. Arquitectura: modulo, squad, categoria y tarjetas de capacidad.
       await expectInert('#swimlanes-container', ['Modulo ' + IMG, '(mod-' + SVG + ')', 'Squad: ' + IMG, SVG,
         'Cap ' + SVG, 'Desc ' + IMG, 'cap-' + IMG, 'Raiz ' + IMG]);
@@ -366,6 +376,8 @@ describe('ViewerServer (S5-006)', () => {
 
       // 6. Historial de corridas.
       await page.locator('#tab-telemetry').click();
+      // Las corridas llegan en otra peticion, posterior a la de definiciones.
+      await page.locator('#runs-table-body [data-action="inspect"]').first().waitFor({ timeout: 10_000 });
       await expectInert('#runs-table-body', ['run ' + IMG, 'flow ' + IMG, SVG, IMG.slice(0, 7), SVG.slice(0, 7), 'xss-run']);
       const inspectButtons = await page.locator('#runs-table-body button[data-action="inspect"]').all();
       expect(await Promise.all(inspectButtons.map(button => button.getAttribute('data-value')))).toEqual(['xss-run', 'run ' + IMG]);
@@ -410,7 +422,7 @@ describe('ViewerServer (S5-006)', () => {
       const page = await browser.newPage({ httpCredentials: { username: 'qap', password: accessToken } });
       const pageErrors: string[] = [];
       page.on('pageerror', error => pageErrors.push(error.message));
-      await page.goto(serverInstance.url);
+      await openViewer(page, serverInstance.url);
       await page.locator('#tab-flow').click();
       const select = page.locator('#flow-select');
       const pipeline = page.locator('#flow-pipeline-container');
