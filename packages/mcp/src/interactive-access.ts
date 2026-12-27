@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { join } from 'node:path';
 
@@ -35,6 +35,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import { binding, isObject, projectRoot, result, validateBase, type StateDependencies } from './handlers/state-services.js';
+import { withProjectOperation } from './project-reset.js';
 import { captureVerifiedAuto, captureVerifiedHandoff, verifyStoredSession, type HandoffRequest } from './verified-handoff.js';
 
 export interface InteractiveScope {
@@ -154,6 +155,7 @@ function persistentId(scope: InteractiveScope, profile: AuthProfile): string {
 }
 
 const MAX_SESSIONS = 32;
+const GRANTS_GATE_WAIT_MS = 2000;
 const SESSION_TTL = 60 * 60_000;
 const DEFAULT_QA_AUTH_TTL_MS = 4 * 60 * 60_000;
 const MAX_QA_AUTH_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -224,6 +226,7 @@ const RECOVERY: Record<string, string> = {
   profile_not_found: 'No se encontró un perfil que coincida con los criterios; créalo con action: "create" o verifica qap_auth_list.',
   profile_selection_ambiguous: 'Existen múltiples perfiles para este criterio; especifica profile, alias, username, role o scenario.',
   privileged_profile_authorization_required: 'El perfil o entorno es privilegiado y requiere autorización explícita de la política del host.',
+  authorization_revocation_not_saved: 'La revocación no se pudo guardar y otros servidores podrían seguir aceptándola; repítela.',
   invalid_username_identifier: 'Proporciona un identificador de usuario válido (no vacío y sin caracteres de control).',
 };
 
@@ -271,7 +274,8 @@ export class InteractiveAccess {
   private readonly key = randomBytes(32);
   private readonly sessions = new Map<string, SealedSession>();
   private readonly authorizations = new Map<string, QaSessionAuthorizationGrant>();
-  private authorizationsLoaded = false;
+  /** Revocadas aquí sin poder guardarlo: este proceso no vuelve a aceptarlas aunque sigan en el archivo. */
+  private readonly unsavedRevocations = new Set<string>();
   private readonly logins = new Set<string>();
   private provisioning = false;
   private readonly ephemeral = new EphemeralCredentialProvider();
@@ -297,13 +301,6 @@ export class InteractiveAccess {
     }
     for (const [id, grant] of this.authorizations) {
       if (grant.projectRoot === root) this.authorizations.delete(id);
-    }
-  }
-
-  refreshPersistedAuthorizations(): void {
-    if (this.authorizationPath() && this.getSessionPersistenceKey()) {
-      this.authorizations.clear();
-      this.authorizationsLoaded = false;
     }
   }
 
@@ -333,24 +330,44 @@ export class InteractiveAccess {
     return this.policyRestrictions?.authorizationPersistencePath;
   }
 
-  private loadAuthorizations(): void {
+  private persistsAuthorizations(): boolean {
+    return !!this.authorizationPath() && /^[0-9a-fA-F]{64}$/.test(this.getSessionPersistenceKey() ?? '');
+  }
+
+  /**
+   * El archivo del host manda sobre la memoria y se relee en cada decisión: otro proceso puede haber revocado.
+   * Una autorización que desaparece de él arrastra su sesión en memoria. Devuelve false si existe y no se puede
+   * leer, caso en el que no se acepta ninguna.
+   */
+  private loadAuthorizations(): boolean {
     const path = this.authorizationPath();
     const key = this.authorizationKey();
-    if (this.authorizationsLoaded) { key?.fill(0); return; }
-    this.authorizationsLoaded = true;
-    if (!path || !key || !existsSync(path)) { key?.fill(0); return; }
+    if (!path || !key) { key?.fill(0); return true; }
+    const current = new Map<string, QaSessionAuthorizationGrant>();
+    const readable = this.readAuthorizations(path, key, current);
+    for (const id of this.unsavedRevocations) current.delete(id);
+    for (const [id, grant] of this.authorizations) {
+      if (!current.has(id) && grant.expiresAt > Date.now()) this.sessions.delete(id);
+    }
+    this.authorizations.clear();
+    for (const [id, grant] of current) this.authorizations.set(id, grant);
+    return readable;
+  }
+
+  private readAuthorizations(path: string, key: Buffer, target: Map<string, QaSessionAuthorizationGrant>): boolean {
     try {
+      if (!existsSync(path)) return true;
       const encoded = readFileSync(path, 'utf8');
-      if (encoded.length > 1_000_000) return;
+      if (encoded.length > 1_000_000) return false;
       const envelope = JSON.parse(encoded) as { iv?: string; tag?: string; data?: string };
-      if (![envelope.iv, envelope.tag, envelope.data].every(value => typeof value === 'string' && /^[0-9a-f]+$/i.test(value))) return;
+      if (![envelope.iv, envelope.tag, envelope.data].every(value => typeof value === 'string' && /^[0-9a-f]+$/i.test(value))) return false;
       const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv!, 'hex'));
       decipher.setAAD(Buffer.from('qap-qa-authorizations-v1'));
       decipher.setAuthTag(Buffer.from(envelope.tag!, 'hex'));
       const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data!, 'hex')), decipher.final()]);
       try {
         const grants: unknown = JSON.parse(clear.toString('utf8'));
-        if (!Array.isArray(grants)) return;
+        if (!Array.isArray(grants)) return false;
         for (const value of grants) {
           if (!value || typeof value !== 'object') continue;
           const grant = value as QaSessionAuthorizationGrant;
@@ -360,11 +377,54 @@ export class InteractiveAccess {
               typeof grant.profile !== 'string' || typeof grant.profileFingerprint !== 'string' ||
               !Array.isArray(grant.operations) || grant.operations.some(op => op !== 'login' && op !== 'discovery_profile') ||
               !Number.isFinite(grant.expiresAt) || grant.expiresAt <= Date.now()) continue;
-          this.authorizations.set(sessionKey({ ...grant, isProduction: false }, grant.profile), grant);
+          target.set(sessionKey({ ...grant, isProduction: false }, grant.profile), grant);
         }
+        return true;
       } finally { clear.fill(0); }
-    } catch { /* Corrupt or unauthenticated grants fail closed. */ }
+    } catch { return false; /* Corrupt or unauthenticated grants fail closed. */ }
     finally { key.fill(0); }
+  }
+
+  /**
+   * Aplica un cambio sobre el contenido actual del archivo, con la puerta del host tomada para que ninguna
+   * escritura parta de una copia antigua. `change` devuelve si modificó algo y debe poder repetirse.
+   * Devuelve false si el resultado no quedó guardado.
+   */
+  private updateAuthorizations(change: () => boolean): boolean {
+    const path = this.authorizationPath();
+    if (!path || !this.persistsAuthorizations()) { change(); return false; }
+    try {
+      return withProjectOperation(dirname(path), () => {
+        const readable = this.loadAuthorizations();
+        if (!change() && readable && !this.unsavedRevocations.size) return true;
+        if (!this.persistAuthorizations()) return false;
+        this.unsavedRevocations.clear();
+        return true;
+      }, undefined, GRANTS_GATE_WAIT_MS);
+    } catch {
+      this.loadAuthorizations();
+      change();
+      authorizationDiagnostic('qa_session_authorization_persist_failed');
+      return false;
+    }
+  }
+
+  /** `saved` es false solo cuando hay archivo del host y la revocación no llegó a él. */
+  private revokeGrants(matches: (key: string, grant: QaSessionAuthorizationGrant) => boolean): { revoked: number; saved: boolean } {
+    const revoked = new Set<string>();
+    const saved = this.updateAuthorizations(() => {
+      let changed = false;
+      for (const [key, grant] of this.authorizations) {
+        if (!matches(key, grant)) continue;
+        this.authorizations.delete(key);
+        this.sessions.delete(key);
+        revoked.add(key);
+        changed = true;
+      }
+      return changed;
+    }) || !this.persistsAuthorizations();
+    if (!saved) for (const key of revoked) this.unsavedRevocations.add(key);
+    return { revoked: revoked.size, saved };
   }
 
   private persistAuthorizations(): boolean {
@@ -375,16 +435,19 @@ export class InteractiveAccess {
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from('qap-qa-authorizations-v1'));
     const clear = Buffer.from(JSON.stringify([...this.authorizations.values()]));
+    const staging = `${path}.${randomBytes(8).toString('hex')}.tmp`;
     try {
       const data = Buffer.concat([cipher.update(clear), cipher.final()]);
       const dir = dirname(path);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const staging = `${path}.${randomBytes(8).toString('hex')}.tmp`;
       writeFileSync(staging, JSON.stringify({ iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), data: data.toString('hex') }), { flag: 'wx', mode: 0o600 });
       renameSync(staging, path);
       data.fill(0);
       return true;
-    } catch { /* Persistence failure is fail closed on next process start. */ }
+    } catch {
+      // Sin guardar no se acepta después; un temporal abandonado bloquearía además el reinicio del proyecto.
+      try { rmSync(staging, { force: true }); } catch { /* Best-effort cleanup */ }
+    }
     finally { clear.fill(0); key.fill(0); }
     authorizationDiagnostic('qa_session_authorization_persist_failed');
     return false;
@@ -402,7 +465,6 @@ export class InteractiveAccess {
     if (!grant) return false;
     if (grant.expiresAt <= Date.now()) {
       this.authorizations.delete(key);
-      this.persistAuthorizations();
       return false;
     }
     if (
@@ -415,7 +477,6 @@ export class InteractiveAccess {
       grant.profile !== profile
     ) {
       this.authorizations.delete(key);
-      this.persistAuthorizations();
       return false;
     }
     return grant.operations.includes(operation);
@@ -432,35 +493,23 @@ export class InteractiveAccess {
     if (!grant) return undefined;
     if (grant.expiresAt <= Date.now()) {
       this.authorizations.delete(key);
-      this.persistAuthorizations();
       return undefined;
     }
     return grant;
   }
 
   revokeAuthorization(scope: InteractiveScope, profile?: string): number {
-    this.loadAuthorizations();
-    let revoked = 0;
+    return this.revokeScope(scope, profile).revoked;
+  }
+
+  private revokeScope(scope: InteractiveScope, profile?: string): { revoked: number; saved: boolean } {
     if (profile) {
-      const key = sessionKey(scope, profile);
-      if (this.authorizations.delete(key)) revoked++;
-      this.sessions.delete(key);
-      if (revoked) this.persistAuthorizations();
-      return revoked;
+      const target = sessionKey(scope, profile);
+      this.sessions.delete(target);
+      return this.revokeGrants(key => key === target);
     }
-    for (const [key, grant] of this.authorizations.entries()) {
-      if (
-        grant.projectRoot === scope.projectRoot &&
-        grant.applicationId === scope.applicationId &&
-        grant.environmentId === scope.environmentId
-      ) {
-        this.authorizations.delete(key);
-        this.sessions.delete(key);
-        revoked++;
-      }
-    }
-    if (revoked) this.persistAuthorizations();
-    return revoked;
+    return this.revokeGrants((_key, grant) => grant.projectRoot === scope.projectRoot &&
+      grant.applicationId === scope.applicationId && grant.environmentId === scope.environmentId);
   }
 
   private isHostAuthorizedForPrivileged(_scope: InteractiveScope, profileId: string): boolean {
@@ -469,11 +518,9 @@ export class InteractiveAccess {
     return false;
   }
 
-  private invalidateProfileSessions(scope: InteractiveScope, profile: AuthProfile): void {
-    this.loadAuthorizations();
-    this.authorizations.delete(sessionKey(scope, profile.id));
-    this.persistAuthorizations();
-    this.sessions.delete(sessionKey(scope, profile.id));
+  /** Devuelve si la revocación quedó guardada para los demás procesos. */
+  private invalidateProfileSessions(scope: InteractiveScope, profile: AuthProfile): boolean {
+    const { saved } = this.revokeScope(scope, profile.id);
     try {
       const store = persistentStore(scope, this.getSessionPersistenceKey());
       if (store) {
@@ -496,6 +543,7 @@ export class InteractiveAccess {
     } catch {
       /* Ignore legacy cache cleanup errors. */
     }
+    return saved;
   }
 
   async provision(args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult> {
@@ -566,7 +614,6 @@ export class InteractiveAccess {
     targetUrl: string, details: string, signal: AbortSignal,
     options?: { requireIndependentApproval?: boolean }): Promise<string | undefined> {
     const prefix = operation === 'login' ? 'authentication' : operation;
-    this.loadAuthorizations();
     if (signal.aborted) return prefix + '_authorization_cancelled';
     if (!this.authorizer) return prefix + '_authorization_required';
 
@@ -580,8 +627,11 @@ export class InteractiveAccess {
     if (!options?.requireIndependentApproval && profile && targetOriginMatches) {
       const grant = this.getSessionAuthorization(scope, profile);
       if (grant && grant.profileFingerprint !== currentFingerprint) {
-        this.authorizations.delete(sessionKey(scope, profile));
-        this.persistAuthorizations();
+        const grantKey = sessionKey(scope, profile);
+        this.updateAuthorizations(() => {
+          const current = this.authorizations.get(grantKey);
+          return !!current && current.profileFingerprint !== currentFingerprint && this.authorizations.delete(grantKey);
+        });
       }
       if (grant?.profileFingerprint === currentFingerprint && this.hasValidSessionAuthorization(scope, profile, operation)) {
         authorizationDiagnostic('qa_session_authorization_reused', {
@@ -611,26 +661,28 @@ export class InteractiveAccess {
       const ttlMs = this.getAuthorizationTtlMs();
       const now = Date.now();
       const grantKey = sessionKey(scope, profile);
-      const existingGrant = this.authorizations.get(grantKey);
-      const retainedOperations = existingGrant && existingGrant.expiresAt > now &&
-        existingGrant.profileFingerprint === currentFingerprint
-        ? existingGrant.operations.filter((item): item is 'login' | 'discovery_profile' =>
-          item === 'login' || item === 'discovery_profile') : [];
-      const grant: QaSessionAuthorizationGrant = {
-        projectRoot: scope.projectRoot,
-        applicationId: scope.applicationId,
-        environmentId: scope.environmentId,
-        environmentRevision: scope.environmentRevision,
-        baseUrl: scope.baseUrl,
-        origin: scope.origin,
-        profile,
-        profileFingerprint: currentFingerprint,
-        operations: Array.from(new Set([...retainedOperations, operation])),
-        grantedAt: now,
-        expiresAt: now + ttlMs,
-      };
-      this.authorizations.set(grantKey, grant);
-      const persisted = this.persistAuthorizations();
+      const persisted = this.updateAuthorizations(() => {
+        // Tras el diálogo se conservan solo las operaciones que siguen vigentes en el archivo.
+        const existingGrant = this.authorizations.get(grantKey);
+        const retainedOperations = existingGrant && existingGrant.expiresAt > now &&
+          existingGrant.profileFingerprint === currentFingerprint
+          ? existingGrant.operations.filter((item): item is 'login' | 'discovery_profile' =>
+            item === 'login' || item === 'discovery_profile') : [];
+        this.authorizations.set(grantKey, {
+          projectRoot: scope.projectRoot,
+          applicationId: scope.applicationId,
+          environmentId: scope.environmentId,
+          environmentRevision: scope.environmentRevision,
+          baseUrl: scope.baseUrl,
+          origin: scope.origin,
+          profile,
+          profileFingerprint: currentFingerprint,
+          operations: Array.from(new Set([...retainedOperations, operation])),
+          grantedAt: now,
+          expiresAt: now + ttlMs,
+        });
+        return true;
+      });
       authorizationDiagnostic('qa_session_authorization_granted', {
         operation,
         profile,
@@ -669,6 +721,7 @@ export class InteractiveAccess {
   private async session(scope: InteractiveScope, id: string, profile?: AuthProfile): Promise<{
     session: VerifiedSession; expires: number; persistence: 'host_process' | 'encrypted_disk';
   } | undefined> {
+    this.loadAuthorizations(); // Descarta antes las sesiones cuya autorización revocó otro proceso.
     const sealed = this.sessions.get(sessionKey(scope, id));
     if (sealed && !sealed.configuration && !profile) {
       const session = this.readSession(scope, id);
@@ -1426,16 +1479,9 @@ export class InteractiveAccess {
     }
     if (action === 'revoke') {
       const targetProfile = profileArg === '*' ? undefined : String(profileArg).trim();
-      if (targetProfile) {
-        const existing = await configuredProfile(scope, targetProfile);
-        if (existing) {
-          this.invalidateProfileSessions(scope, existing);
-        } else {
-          this.revokeAuthorization(scope, targetProfile);
-        }
-      } else {
-        this.revokeAuthorization(scope);
-      }
+      const existing = targetProfile ? await configuredProfile(scope, targetProfile) : undefined;
+      const saved = existing ? this.invalidateProfileSessions(scope, existing) : this.revokeScope(scope, targetProfile).saved;
+      if (!saved) return interactiveBlocked('authorization_revocation_not_saved', { profile: targetProfile ?? '*', retryable: true });
       return result({
         status: 'success',
         code: 'authorization_revoked',
@@ -1524,9 +1570,11 @@ export class InteractiveAccess {
         ? configured.token_exchange_route : args.login_route ?? configured?.login_route ?? '/login', scope);
       if (!loginUrl || !verificationUrl) return interactiveBlocked('invalid_auth_routes');
 
+      let granted = false;
       const stillAuthorized = async () => sameInteractiveScope(scope, await interactiveScope(
         projectRoot(args, this.dependencies, true), this.dependencies, scope.environmentId)) &&
-        (!configured || JSON.stringify(await configuredProfile(scope, resolvedProfileId)) === JSON.stringify(configured));
+        (!configured || JSON.stringify(await configuredProfile(scope, resolvedProfileId)) === JSON.stringify(configured)) &&
+        (!granted || this.getSessionAuthorization(scope, resolvedProfileId) !== undefined);
       const recheck = async (): Promise<string | undefined> => {
         if (signal.aborted) return 'authentication_authorization_cancelled';
         if (!await stillAuthorized()) return 'authorization_context_mismatch';
@@ -1535,7 +1583,10 @@ export class InteractiveAccess {
       const details = ['Método: ' + method, 'Ruta de verificación: ' + verificationUrl, 'Marcador visible: ' + selector,
         ...(configured ? ['Cuenta: ' + configured.username, 'Proveedor: ' + configured.credential_source,
           'Se intentará reutilizar la sesión antes de enviar la credencial.'] : []), ...(role ? ['Rol: ' + role] : [])];
-      const blocked = await this.consent('login', scope, resolvedProfileId, loginUrl, details.join('\n'), signal) ?? await recheck();
+      const refused = await this.consent('login', scope, resolvedProfileId, loginUrl, details.join('\n'), signal);
+      // Una revocación hecha mientras el inicio de sesión sigue en curso, aquí o en otro proceso, lo detiene.
+      granted = !refused && this.getSessionAuthorization(scope, resolvedProfileId) !== undefined;
+      const blocked = refused ?? await recheck();
       if (blocked) return interactiveBlocked(blocked);
       const request = { origin: scope.origin, loginUrl, verificationUrl, selector, timeoutMs };
       if (cached && (method === 'reuse' || cached.session.verificationUrl === verificationUrl && cached.session.selector === selector)) {

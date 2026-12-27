@@ -16,6 +16,7 @@ import { createMcpServer } from '../server.js';
 import { AuthorizedTestHost } from './fixtures/authorized-host.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { QapApplicationService } from '../application/application-service.js';
+import { acquireProjectOperation } from '../project-reset.js';
 
 // The temporary root is published by the real administrative helper process.
 vi.setConfig({ testTimeout: 30000 });
@@ -530,6 +531,49 @@ it('recovers encrypted operation-specific authorizations after restart and revok
   const afterRevoke = new InteractiveAccess(deps, authorizer, capture(), undefined, policy);
   expect(afterRevoke.hasValidSessionAuthorization(scope, 'qa-viewer', 'login')).toBe(false);
   afterRevoke.close();
+});
+
+it('reports a revocation it could not save, and never accepts that grant again itself', async () => {
+  const { root, bound, deps } = await fixture();
+  createProfile({ id: 'qa-viewer', application_id: bound.applicationId, env: bound.environmentId,
+    username: 'qa-viewer', credential_source: 'ephemeral', login_mode: 'auto', login_origin: origin,
+    login_route: '/login', verification_route: '/private', post_login_condition: { type: 'selector_present', value: '#signed-in' } }, { basePath: root });
+  const host = join(root, '..', 'host');
+  const policy = { sessionPersistenceKey: 'd'.repeat(64), authorizationPersistencePath: join(host, 'qa-session-authorizations.enc') };
+  const authorizer = { requestAuthorization: (request: DiscoveryAuthorizationRequest) => Promise.resolve(approved(request)) };
+  const scope = (await interactiveScope(root, deps))!;
+  const access = new InteractiveAccess(deps, authorizer, capture(), undefined, policy);
+  const other = new InteractiveAccess(deps, authorizer, capture(), undefined, policy);
+  const revoke = () => access.login({ targetPath: root, profile: 'qa-viewer', action: 'revoke', env: bound.environmentId }, signal());
+  await access.consent('login', scope, 'qa-viewer', origin + '/login', 'Login', signal());
+  const release = acquireProjectOperation(host);
+  try { expect(JSON.stringify(await revoke())).toContain('authorization_revocation_not_saved'); } finally { release(); }
+  expect(access.hasValidSessionAuthorization(scope, 'qa-viewer', 'login')).toBe(false);
+  expect(other.hasValidSessionAuthorization(scope, 'qa-viewer', 'login')).toBe(true); // Why the failure must be reported.
+  expect(JSON.stringify(await revoke())).toContain('authorization_revoked');
+  expect(other.hasValidSessionAuthorization(scope, 'qa-viewer', 'login')).toBe(false);
+  access.close(); other.close();
+});
+
+it('stops a login in progress when another process revokes its authorization', async () => {
+  const { root, bound, deps } = await fixture();
+  createProfile({ id: 'qa-viewer', application_id: bound.applicationId, env: bound.environmentId,
+    username: 'qa-viewer', credential_source: 'ephemeral', login_mode: 'handoff', login_origin: origin,
+    login_route: '/login', verification_route: '/private', post_login_condition: { type: 'selector_present', value: '#signed-in' } }, { basePath: root });
+  const policy = { sessionPersistenceKey: 'e'.repeat(64), authorizationPersistencePath: join(root, '..', 'host', 'qa-session-authorizations.enc') };
+  const authorizer = { requestAuthorization: (request: DiscoveryAuthorizationRequest) => Promise.resolve(approved(request)) };
+  const scope = (await interactiveScope(root, deps))!;
+  const other = new InteractiveAccess(deps, authorizer, capture(), undefined, policy);
+  const browser = capture();
+  const access = new InteractiveAccess(deps, authorizer, () => {
+    expect(other.revokeAuthorization(scope, 'qa-viewer')).toBe(1);
+    return browser();
+  }, undefined, policy);
+  const response = JSON.stringify(await access.login({ targetPath: root, profile: 'qa-viewer', env: bound.environmentId, method: 'handoff' }, signal()));
+  expect(browser).toHaveBeenCalledTimes(1);
+  expect(response).toContain('authorization_context_mismatch');
+  expect(await access.profiles(root)).toEqual([]);
+  access.close(); other.close();
 });
 
 it('expires persisted QA authorization before reuse', async () => {
