@@ -138,4 +138,5 @@ No se pueden cambiar desde el CLI. Todos los detalles están en [Unificación de
 
 - Las herramientas se bloquean en una carpeta sin autorizar.
 - `qap_clean` ya no está en el catálogo. Usa `qap_project_reset`, que también exige el diálogo de Windows.
-- `qap mcp register` crea la entrada del cliente. La que ya tengas con `npx -y @hyouka73/qap-cli mcp` sigue siendo válida.
+- `qap mcp register`, nuevo en la 3.0.0, crea la entrada del cliente con el nombre `qap:<proyecto>` y la versión exacta del CLI que lo ejecuta (`npx -y @hyouka73/qap-cli@3.0.0 mcp --project <carpeta>`). Al actualizar el CLI, vuelve a ejecutarlo en cada proyecto: hasta entonces, el cliente sigue abriendo la versión anterior.
+- Una entrada escrita a mano con `npx -y @hyouka73/qap-cli mcp` sigue funcionando, pero sin fijar la versión. Si usas `qap mcp register`, elimínala si tiene otro nombre, para no tener el servidor dos veces.

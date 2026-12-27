@@ -29,4 +29,4 @@ Es el único paquete que se publica: su `dist` ya incluye los `@qap/*` que usa, 
    npm dist-tag add @hyouka73/qap-cli@<versión> latest
    ```
 
-**Mientras la 3.0.0 esté solo en `next`,** `qap mcp register` no sirve tal cual: escribe `npx -y @hyouka73/qap-cli mcp --project <carpeta>`, que descarga `latest`, y la 2.1.2 no conoce `--project`. Para probarla, cambia en la configuración del cliente `@hyouka73/qap-cli` por `@hyouka73/qap-cli@next`, y deshazlo cuando pase a `latest`.
+`qap mcp register` escribe la versión exacta del CLI que lo ejecuta, así que también sirve con una versión que solo esté en `next`. Con una versión sin publicar, el cliente no podría descargarla: desde este repositorio usa `qap mcp register --local`.

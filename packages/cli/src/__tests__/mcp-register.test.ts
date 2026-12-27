@@ -7,6 +7,7 @@ import { registerMcpProject } from '@qap/mcp';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handleMcpRegister, resolveLocalCliEntrypoint } from '../commands/mcp.js';
+import { CLI_VERSION } from '../version.js';
 
 vi.mock('@qap/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@qap/mcp')>()),
@@ -92,7 +93,7 @@ describe('handleMcpRegister (delegación en @qap/mcp)', () => {
     await handleMcpRegister({});
 
     expect(register).toHaveBeenCalledTimes(1);
-    expect(register.mock.calls[0][0]).toStrictEqual({ client: 'all', dryRun: false, local: false });
+    expect(register.mock.calls[0][0]).toStrictEqual({ client: 'all', dryRun: false, local: false, cliVersion: CLI_VERSION });
     expect(process.exitCode).toBeUndefined();
   });
 

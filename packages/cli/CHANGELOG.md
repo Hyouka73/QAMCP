@@ -28,6 +28,12 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - `prune` admite `--max-entries`, `--include-screenshots` e `--include-hashes`.
 - Herramientas MCP `qap_utcp` y `qap_mobile`, que requieren configuración del host, y `qap_document_validate`.
 
+### Correcciones
+
+- El servidor MCP ya no se cae al arrancar si otro proceso de QAP termina de golpe en ese instante, ni cuando dos se abren a la vez por primera vez.
+- La base de conocimiento ya se abre en esas mismas situaciones. Antes la operación fallaba con `UNAVAILABLE`.
+- Dos primeros arranques simultáneos ya no crean claves de sesión distintas, lo que podía dejar ilegibles las autorizaciones guardadas. Ahora comparten la misma clave, y las que ya existían se conservan.
+
 ### Sin cambios
 
 - `prune` sin opciones aplica los mismos plazos que la 2.1.2 (corridas, 30 días; videos, 7; trazas, 14), no limita por cantidad, no elimina ejecuciones de `.qa/executions/` y no pide confirmación.

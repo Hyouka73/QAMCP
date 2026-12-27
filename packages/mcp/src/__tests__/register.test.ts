@@ -19,6 +19,8 @@ import { registerMcpProject, type RegisterMcpOptions } from '../register.js';
 const SECRET = 'SENTINEL-SECRET-7f3a9c1e-no-debe-filtrarse';
 const PROJECT_NAME = 'demo-proj';
 const SERVER_KEY = `qap:${PROJECT_NAME}`;
+const VERSION = '9.8.7';
+const PACKAGE = `@hyouka73/qap-cli@${VERSION}`;
 
 describe('registerMcpProject (qap mcp register)', () => {
   let sandbox: string;
@@ -41,7 +43,7 @@ describe('registerMcpProject (qap mcp register)', () => {
     writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
   };
   const run = (options: Partial<RegisterMcpOptions>): Promise<void> =>
-    registerMcpProject({ homeDir, env: {}, platform: 'linux', projectDir, ...options });
+    registerMcpProject({ homeDir, env: {}, platform: 'linux', projectDir, cliVersion: VERSION, ...options });
 
   beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), 'qap-register-test-'));
@@ -84,7 +86,7 @@ describe('registerMcpProject (qap mcp register)', () => {
     expect(afterServers[SERVER_KEY]).toEqual({
       type: 'stdio',
       command: 'npx',
-      args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', projectDir],
+      args: ['-y', PACKAGE, 'mcp', '--project', projectDir],
     });
     // Solo se escribió en el destino pedido.
     for (const other of [antigravityPath(), cursorPath(), claudeDesktopPath()]) expect(existsSync(other)).toBe(false);
@@ -97,7 +99,7 @@ describe('registerMcpProject (qap mcp register)', () => {
 
     const after = readJson(antigravityPath());
     expect(after).toEqual({
-      mcpServers: { [SERVER_KEY]: { command: 'npx', args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', projectDir] } },
+      mcpServers: { [SERVER_KEY]: { command: 'npx', args: ['-y', PACKAGE, 'mcp', '--project', projectDir] } },
     });
     expect(after.mcpServers[SERVER_KEY]).not.toHaveProperty('type');
   });
@@ -127,12 +129,53 @@ describe('registerMcpProject (qap mcp register)', () => {
     expect(cursor.mcpServers.keep).toEqual({ command: 'k', args: [] });
     expect(cursor.mcpServers[SERVER_KEY]).toEqual({
       command: 'npx',
-      args: ['-y', '@hyouka73/qap-cli', 'mcp', '--project', projectDir],
+      args: ['-y', PACKAGE, 'mcp', '--project', projectDir],
     });
     const claude = readJson(claudeDesktopPath());
     expect(claude.mcpServers[SERVER_KEY]).not.toHaveProperty('type');
     expect(existsSync(claudeCodePath())).toBe(false);
     expect(existsSync(antigravityPath())).toBe(false);
+  });
+
+  it.each([
+    ['sin versión', '@hyouka73/qap-cli'],
+    ['con otra versión', '@hyouka73/qap-cli@3.0.0'],
+  ])('all: un registro anterior %s se actualiza en su sitio y conserva el resto', async (_case, registered) => {
+    const env = { QAP_MCP_WORKSPACE_ROOT: projectDir, TOKEN: SECRET };
+    const args = (name: string): string[] => ['-y', name, 'mcp', '--project', projectDir];
+    const config = (type: object, name: string): Record<string, any> => ({
+      otraClave: { a: 1 },
+      mcpServers: {
+        antes: { command: 'a', args: [], env: { TOKEN: SECRET } },
+        [SERVER_KEY]: { ...type, command: 'npx', args: args(name), env, disabled: true },
+        despues: { command: 'd', args: [] },
+      },
+    });
+    const typeOf = (file: string): object => (file === claudeCodePath() ? { type: 'stdio' } : {});
+    for (const file of allPaths()) writeJson(file, config(typeOf(file), registered));
+
+    await run({ client: 'all' });
+
+    for (const file of allPaths()) {
+      expect(readJson(file)).toEqual(config(typeOf(file), PACKAGE));
+      expect(Object.keys(readJson(file).mcpServers)).toEqual(['antes', SERVER_KEY, 'despues']);
+    }
+    expect(logged()).not.toContain(SECRET);
+  });
+
+  it('--dry-run sobre un registro anterior nombra lo que conserva sin mostrar su valor', async () => {
+    writeJson(cursorPath(), { mcpServers: { [SERVER_KEY]: { command: 'npx', args: [], env: { TOKEN: SECRET } } } });
+
+    await run({ client: 'cursor', dryRun: true });
+
+    expect(logged()).toContain(PACKAGE);
+    expect(logged()).toContain('Se conservan de la entrada actual, sin mostrar su valor: env.');
+    expect(logged()).not.toContain(SECRET);
+  });
+
+  it.each([undefined, '', 'latest', '3.0', '3.0.0 && otra'])('sin una versión exacta del CLI (%s) falla y no escribe nada', async (cliVersion) => {
+    await expect(run({ client: 'all', cliVersion })).rejects.toThrow(/No se conoce la versión del CLI/);
+    for (const file of allPaths()) expect(existsSync(file)).toBe(false);
   });
 
   it('claude (win32): respeta APPDATA inyectado', async () => {
@@ -152,7 +195,7 @@ describe('registerMcpProject (qap mcp register)', () => {
   });
 
   it('cliente por defecto es all', async () => {
-    await registerMcpProject({ homeDir, env: {}, platform: 'linux', projectDir });
+    await registerMcpProject({ homeDir, env: {}, platform: 'linux', projectDir, cliVersion: VERSION });
     for (const file of allPaths()) expect(existsSync(file)).toBe(true);
   });
 
@@ -161,7 +204,7 @@ describe('registerMcpProject (qap mcp register)', () => {
     mkdirSync(join(entrypoint, '..'), { recursive: true });
     writeFileSync(entrypoint, '// fake', 'utf8');
 
-    await run({ client: 'all', local: true, cliEntrypoint: entrypoint });
+    await run({ client: 'all', local: true, cliEntrypoint: entrypoint, cliVersion: undefined });
 
     expect(readJson(claudeCodePath()).mcpServers[SERVER_KEY]).toEqual({
       type: 'stdio',
@@ -244,7 +287,7 @@ describe('registerMcpProject (qap mcp register)', () => {
   });
 
   it('blindaje: sin homeDir inyectado se resolvería os.homedir() (bloqueado en pruebas)', async () => {
-    await expect(registerMcpProject({ client: 'cursor', dryRun: true, projectDir })).rejects.toThrow(
+    await expect(registerMcpProject({ client: 'cursor', dryRun: true, projectDir, cliVersion: VERSION })).rejects.toThrow(
       /os\.homedir\(\) real prohibido/,
     );
   });
