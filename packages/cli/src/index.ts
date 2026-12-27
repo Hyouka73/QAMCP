@@ -1,4 +1,4 @@
-// @qap/cli - Entry point de librería (uso programático / testing).
+// @hyouka73/qap-cli - Entry point de librería (uso programático / testing).
 //
 // El binario ejecutable vive en `entrypoint.ts` (registrado como `bin` en
 // package.json); este módulo expone las piezas reutilizables del CLI para

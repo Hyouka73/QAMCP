@@ -40,7 +40,7 @@ function numericOption(value: string | number | undefined, name: string): number
  */
 export async function handlePrune(options: PruneCommandOptions = {}): Promise<PruneAuditResult> {
   const olderThanDays = numericOption(options.olderThanDays, '--older-than-days');
-  const maxEntries = numericOption(options.maxEntries, '--max-entries') ?? 50;
+  const maxEntries = numericOption(options.maxEntries, '--max-entries') ?? 0; // 0: sin límite por cantidad
   const maxBytes = numericOption(options.maxBytes, '--max-bytes');
   const isDryRun = Boolean(options.dryRun);
 

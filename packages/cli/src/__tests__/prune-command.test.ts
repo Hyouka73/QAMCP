@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { QapDatabase } from '@qap/reporter';
 
 import { handlePrune } from '../commands/prune.js';
+import { createProgram } from '../program.js';
 
 import { authorizeProject, makeProject } from './helpers/authorized-project.js';
 
@@ -196,7 +197,7 @@ describe('Comando qap prune (S75-017)', () => {
     expect(fs.readFileSync(historyFile('checkout'), 'utf-8')).toBe(historyBefore);
   });
 
-  it('con pocas ejecuciones y sin flags no elimina ninguna (default max-entries 50)', async () => {
+  it('sin opciones no elimina una ejecución por su antigüedad', async () => {
     seedExecution('exec-viejo', 400);
     seedHistory('checkout', ['exec-viejo']);
 
@@ -206,6 +207,32 @@ describe('Comando qap prune (S75-017)', () => {
     expect(fs.existsSync(path.join(rootDir, '.qa', 'executions', 'exec-viejo.json'))).toBe(true);
     expect(readHistory('checkout')[0].execution_exists).toBeUndefined();
   });
+
+  it('qap prune sin opciones conserva más de 50 ejecuciones y más de 50 corridas recientes', async () => {
+    const ids = Array.from({ length: 55 }, (_, index) => `n${String(index).padStart(2, '0')}`);
+    const db = new QapDatabase(tempDir);
+    ids.forEach((id, index) => {
+      seedExecution(`exec-${id}`, index * 7);
+      seedRun(db, `run-${id}`, index / 4);
+    });
+    db.close();
+    seedHistory('checkout', ids.map((id) => `exec-${id}`));
+    const executionsDir = path.join(rootDir, '.qa', 'executions');
+    const before = fs.readdirSync(executionsDir).sort();
+
+    await createProgram().parseAsync(['prune'], { from: 'user' });
+
+    expect(before).toHaveLength(110);
+    expect(fs.readdirSync(executionsDir).sort()).toEqual(before);
+    expect(fs.readdirSync(path.join(tempDir, 'runs')).sort()).toEqual(ids.map((id) => `run-${id}`));
+    const after = new QapDatabase(tempDir);
+    try {
+      expect(after.listRuns()).toHaveLength(55);
+    } finally {
+      after.close();
+    }
+    expect(readHistory('checkout').some((entry) => 'execution_exists' in entry)).toBe(false);
+  }, 60_000);
 
   it('--max-entries también limita las corridas del runtime (comportamiento previo)', async () => {
     const db = new QapDatabase(tempDir);

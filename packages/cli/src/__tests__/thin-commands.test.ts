@@ -489,7 +489,7 @@ Aviso: views/default/[31mselectors.json tiene prioridad sobre el archivo que se 
       candidateExecutionsCount: 1, markedHistoryEntriesCount: 2 };
     const nothing = { status: 'success', candidateRunsCount: 0, candidateArtifactsCount: 0, candidateBytes: 0, candidateHashesCount: 0,
       candidateExecutionsCount: 0, markedHistoryEntriesCount: 0 };
-    const DEFAULTS = { dryRun: false, maxEntries: 50, includeScreenshots: false, includeHashes: false, includeExecutions: true };
+    const DEFAULTS = { dryRun: false, maxEntries: 0, includeScreenshots: false, includeHashes: false, includeExecutions: true };
 
     it('sin opciones no envía antigüedad ni cuota, e imprime solo el resumen', async () => {
       reply(nothing);

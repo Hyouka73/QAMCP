@@ -1,32 +1,37 @@
 /**
- * E2E Live Test Script - QA Agent Platform (QAP) v2.1
+ * E2E Live Test Script - QA Agent Platform (QAP)
  * Valida de punta a punta el ciclo de vida desde cero en una carpeta aislada:
  * 1. Inicialización limpia (qap init --config)
- * 2. Validación de árbol .qa/ y esquemas generados
+ * 2. Validación de árbol .qa/ y esquemas generados, y autorización de la carpeta en un host temporal
  * 3. Registro de perfil de autenticación (qap auth add)
  * 4. Generación de reporte inicial (qap report)
  * 5. Inventario no destructivo (qap clean --preview)
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
 const MONOREPO_ROOT = process.cwd();
 const CLI_BIN = resolve(MONOREPO_ROOT, 'packages', 'cli', 'dist', 'entrypoint.js');
-const FIXTURE_DIR = mkdtempSync(join(tmpdir(), 'qap-live-fixture-'));
+const AUTHORIZE_SCRIPT = resolve(MONOREPO_ROOT, 'packages', 'cli', 'dist', 'assets', 'scripts', 'qap-authorize-workspace.mjs');
+// En su forma canónica: solo se autorizan rutas sin enlaces ni nombres cortos.
+const FIXTURE_DIR = realpathSync(mkdtempSync(join(tmpdir(), 'qap-live-fixture-')));
 const SANDBOX_DIR = join(FIXTURE_DIR, 'project');
-process.env.QAP_MCP_WORKSPACE_HOST_DIR = join(FIXTURE_DIR, 'host');
+// Todo el estado del host queda en el fixture, y nada puede abrir un diálogo.
+for (const key of Object.keys(process.env)) if (key.startsWith('QAP_')) delete process.env[key];
+process.env.QAP_MCP_HOST_DATA_DIR = join(FIXTURE_DIR, 'host');
+process.env.QAP_DISABLE_INTERACTIVE_AUTH = '1';
 
 console.log('====================================================');
-console.log('  QAP v2.1 - Test E2E Live Sandbox (Zero Prefab)    ');
+console.log('  QAP - Test E2E Live Sandbox (Zero Prefab)         ');
 console.log('====================================================\n');
 
 try {
   // Asegurar binario compilado
   if (!existsSync(CLI_BIN)) {
-    throw new Error(`El binario standalone no existe en: ${CLI_BIN}. Ejecuta 'pnpm --filter @qap/cli build' primero.`);
+    throw new Error(`El binario standalone no existe en: ${CLI_BIN}. Ejecuta 'pnpm --filter @hyouka73/qap-cli build' primero.`);
   }
 
   // 0. Preparar sandbox limpio
@@ -74,9 +79,12 @@ try {
   }
   console.log('✔ Verificación de estructura .qa/ superada (todos los subdirectorios y configs presentes).');
 
+  // `qap status` exige que el host autorice la carpeta.
+  execSync(`node "${AUTHORIZE_SCRIPT}" "${SANDBOX_DIR}"`, { cwd: SANDBOX_DIR, encoding: 'utf-8' });
+
   // 3. Configurar perfil auth de prueba
-  console.log('\n[Paso 3] Ejecutando: qap auth add evaluator-profile');
-  const authAddOutput = execSync(`node "${CLI_BIN}" auth add evaluator-profile`, {
+  console.log('\n[Paso 3] Ejecutando: qap auth add evaluator-profile --username evaluator');
+  const authAddOutput = execSync(`node "${CLI_BIN}" auth add evaluator-profile --username evaluator`, {
     cwd: SANDBOX_DIR,
     encoding: 'utf-8',
   });

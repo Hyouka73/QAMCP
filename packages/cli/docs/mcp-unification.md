@@ -87,7 +87,7 @@ El comando pasa entero por `qap_prune` y siempre envía `includeExecutions: true
 |---|---|---|
 | `--dry-run` | migrado | `dryRun`: audita una copia de la base y devuelve los candidatos |
 | `--older-than-days` | migrado | `olderThanDays`. Sin la opción no se envía: vale 30 días para las corridas y ningún límite de edad para las ejecuciones |
-| `--max-entries` (50 por defecto) | migrado | `maxEntries`; `0` es sin límite por cantidad |
+| `--max-entries` (sin límite por defecto) | migrado | `maxEntries`; sin la opción se envía `0`, que es sin límite por cantidad |
 | `--max-bytes` | migrado | `maxBytes`; salida `quotaSatisfied` y `remainingRuntimeBytes` |
 | `--include-screenshots` | migrado | `includeScreenshots` |
 | `--include-hashes` | migrado | `includeHashes` |
@@ -151,6 +151,7 @@ Sin la opción, `withLocalQapClient` se comporta como antes.
 | `rollback` | Un archivo del manifiesto fuera del respaldo se leía para comparar su hash | Se da por ausente, con el mismo código 65 |
 | `rollback` | Listaba las carpetas de respaldo que empiezan por punto. `--to` sin módulo fallaba con `ENOTDIR` si había un archivo suelto en `.qa/cache/backups/` | Las omite: son respaldos que no llegaron a publicarse. El archivo suelto se ignora |
 | `rollback` | Sin `--yes` y sin terminal interactiva restauraba sin preguntar | Lista los respaldos, no restaura nada y termina con código 2 y un texto que pide `--yes`. Afecta a los scripts y a la integración continua que lo llamen sin `--yes` |
+| `prune` | Sin `--max-entries` conservaba como mucho 50 corridas sin fijar y 50 ejecuciones | No limita por cantidad. Sin opciones solo caducan las corridas de 30 días, los videos de 7 y las trazas de 14; no elimina ejecuciones |
 | `prune` | Con un `.jsonl` corrupto terminaba con código 1 después de borrar | El mismo código, sin borrar nada |
 | `prune` | Si no podía borrar un hash o reescribir un `.json` del historial, terminaba con código 0 sin avisar | Código 1 y `prune_incomplete` |
 | `prune --include-hashes` | Contaba las carpetas de `.qa/cache/hashes/`, que no borraba | No las cuenta |
