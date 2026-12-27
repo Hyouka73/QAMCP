@@ -1,6 +1,8 @@
-# CI del monorepo QAP: instala, compila, comprueba tipos en los 14 paquetes y ejecuta sus pruebas.
+# CI del monorepo QAP: instala, compila, comprueba tipos en los 14 paquetes, ejecuta sus pruebas y
+# vigila que el lint no empeore.
 #
-# El lint no es un paso: quedan errores históricos fuera del alcance de este workflow.
+# El lint no exige cero: quedan errores y avisos históricos. Falla si superan la línea base de
+# scripts/lint-baseline.json (véase scripts/lint-baseline.mjs).
 # No usa secretos ni hardware: las pruebas de mobile usan un adb falso; las de navegador, el Chromium
 # que se instala aquí y el Google Chrome que trae la imagen del runner.
 name: CI
@@ -98,3 +100,48 @@ jobs:
       - name: Ejecutar las pruebas
         run: pnpm test:ci
         timeout-minutes: 120
+
+  # Job aparte: un lint que falle no impide que corran las pruebas, y no analiza lo que ellas dejen
+  # en el árbol.
+  lint:
+    name: Lint (línea base)
+    # Windows: el mismo sistema que las pruebas y que las mediciones de la línea base.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+
+      # Mismas versiones que en el job de pruebas.
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 5
+        with:
+          version: 12.3.4
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 10
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 15
+
+      # El lint usa tipos y los paquetes se importan entre sí por sus dist/.
+      - name: Compilar
+        run: pnpm build
+        timeout-minutes: 20
+
+      - name: Comprobar que el lint no supera la línea base
+        run: pnpm lint:baseline
+        timeout-minutes: 15

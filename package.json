@@ -7,6 +7,7 @@
     "build": "pnpm run -r build",
     "clean": "pnpm run -r --if-present clean",
     "lint": "eslint .",
+    "lint:baseline": "node scripts/lint-baseline.mjs",
     "test": "pnpm run -r --if-present test",
     "test:ci": "node scripts/test-all.mjs",
     "typecheck": "node scripts/typecheck.mjs",
