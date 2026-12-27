@@ -8,6 +8,7 @@ Compara la 2.1.2, la última versión publicada en npm, con la 3.0.0.
 2. Autoriza las carpetas en las que uses `qap status`, `qap prune` o el servidor MCP ([cómo](#carpetas-autorizadas)).
 3. Busca en tus scripts `qap clean`, `qap reset`, `qap auth`, `qap discover`, `qap run`, `qap serve`, `qap report --serve` y `qap prune`, y revisa su apartado.
 4. Vuelve a guardar las contraseñas de los perfiles.
+5. Al actualizar, cierra todos los servidores QAP abiertos antes de usar la nueva versión. Un servidor de una versión anterior que siga abierto puede volver a activar una autorización de sesión ya revocada.
 
 ## Node.js
 
@@ -64,6 +65,12 @@ qap auth set-secret admin
 - El perfil debe tener `application_id` y `login_origin`, que `qap auth add` no pide. Añádelos con la herramienta MCP `qap_auth_add` o en `.qa/project/auth/profiles.json`.
 
 **Contraseñas de la 2.1.2.** El nombre con el que se guardan en el llavero del sistema cambió de `qap.<carpeta>.<perfil>` a `qap.vnext.<huella>.<perfil>`. La 3.0.0 no lee ni borra las antiguas: guárdalas de nuevo y elimina las anteriores desde el llavero. La huella depende de la ruta del proyecto, la aplicación, el entorno, el perfil y la cuenta; si cambia alguno, también hay que volver a guardarlas.
+
+## Autorizaciones de sesión
+
+Una autorización revocada en un servidor podía seguir valiendo en otro. La 3.0.0 lo corrige, pero solo entre servidores de esta versión: por eso hay que cerrar los anteriores al actualizar.
+
+Si QAP avisa de que `qa-session-authorizations.enc` no se puede leer, cierra todos los servidores QAP y cambia el nombre de ese archivo, que está en la carpeta `workspaces` de los datos de QAP (`~/.qap` por defecto). QAP creará otro y tendrás que volver a autorizar los perfiles. `qap reset` no lo resuelve.
 
 ## `discover`
 
