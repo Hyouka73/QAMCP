@@ -372,6 +372,9 @@ describe('ViewerServer (S5-006)', () => {
 
       // 7. Drawer de corrida: estado, pasos y video con src codificado.
       await page.locator('#runs-table-body tr').filter({ hasText: 'xss-run' }).locator('[data-action="inspect"]').click();
+      // La corrida se pide al servidor: hasta que responde, el panel conserva el guardrail del paso 3, que
+      // ya contiene SVG. El titulo solo cambia con la corrida cargada.
+      await page.locator('#drawer-title', { hasText: 'Corrida: xss-run' }).waitFor();
       await expectInert('#drawer-content', [SVG, 'step ' + IMG, IMG, SVG + 'ms']);
       expect(await page.locator('#drawer-title').textContent()).toBe('Corrida: xss-run');
       expect(await page.locator('#synced-video-player').getAttribute('src'))
