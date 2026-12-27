@@ -70,6 +70,36 @@ type Row = Record<string, unknown>;
 function fail(code: KnowledgeStoreError['code']): never {
   throw new KnowledgeStoreError(code, `Knowledge store: ${code}`);
 }
+
+/** SQLITE_IOERR_TRUNCATE, y durante cuánto y cada cuánto se reintenta la apertura. */
+const SQLITE_IOERR_TRUNCATE = 1546;
+const REOPEN_WINDOW_MS = 1000;
+const REOPEN_DELAY_MS = 20;
+
+/**
+ * Abre la base y hace la primera lectura, que en WAL trunca el índice `-shm`. Windows lo impide mientras el
+ * archivo siga proyectado en memoria, como queda un instante si otro proceso muere sin cerrar: solo ese error
+ * se reintenta, reabriendo. Cualquier otro se propaga al primer intento.
+ */
+function openConnection(path: string, busyTimeoutMs: number): DatabaseSync {
+  const started = performance.now();
+  for (;;) {
+    let db: DatabaseSync | undefined;
+    try {
+      // Lazy builtin load preserves legacy consumers on older Node runtimes. node:sqlite
+      // must retain its prefix (bare 'sqlite' is not a builtin in downstream bundles).
+      const sqlite = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+      db = new sqlite.DatabaseSync(path);
+      db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}; PRAGMA foreign_keys = ON; PRAGMA user_version`);
+      return db;
+    } catch (error) {
+      try { db?.close(); } catch { /* Preserve original failure */ }
+      if ((error as { errcode?: unknown }).errcode !== SQLITE_IOERR_TRUNCATE ||
+          performance.now() - started + REOPEN_DELAY_MS >= REOPEN_WINDOW_MS) fail('UNAVAILABLE');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, REOPEN_DELAY_MS);
+    }
+  }
+}
 const identity = (value: unknown): void => {
   if (typeof value !== 'string' || !value.trim() || Buffer.from(value).toString() !== value) fail('INVALID_DATA');
 };
@@ -141,15 +171,8 @@ export class SqliteKnowledgeAdapter implements IKnowledgeStore, IActionTargetSea
       }
     }
 
+    this.#db = openConnection(this.databasePath, timeout);
     try {
-      // Lazy builtin load preserves legacy consumers on older Node runtimes. node:sqlite
-      // must retain its prefix (bare 'sqlite' is not a builtin in downstream bundles).
-      const loadBuiltin = createRequire(import.meta.url);
-      const sqlite = loadBuiltin('node:sqlite') as typeof import('node:sqlite');
-      this.#db = new sqlite.DatabaseSync(this.databasePath);
-    } catch { fail('UNAVAILABLE'); }
-    try {
-      this.#db.exec(`PRAGMA busy_timeout = ${timeout}; PRAGMA foreign_keys = ON`);
       this.cursorKey = this.#transaction('IMMEDIATE', () => initializeKnowledgeSchema(this.#db));
       // Reject foreign/unknown schemas before any persistent journal mode change.
       if (this.databasePath !== ':memory:' && this.#db.prepare('PRAGMA journal_mode = WAL').get()!.journal_mode !== 'wal') fail('UNAVAILABLE');

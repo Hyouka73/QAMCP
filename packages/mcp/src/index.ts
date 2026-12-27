@@ -30,6 +30,7 @@ export {
   REDACTED_MODULE_VARIABLE,
   redactModuleVariableValue,
 } from './handlers/module-operations.js';
+export { resolveOrProvisionHostSessionKey } from './host-session-key.js';
 export { acknowledgeProjectInitialization, acquireProjectOperation, assertProjectOperation, withProjectOperation, ProjectOperationError, localProjectResetOptions, ProjectReset, readProjectResetState, resetHostDirectory } from './project-reset.js';
 export { windowsProjectResetAuthorizer } from './project-reset-dialog.js';
 

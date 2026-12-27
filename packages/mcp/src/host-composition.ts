@@ -1,5 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { URL } from 'node:url';
@@ -13,6 +12,7 @@ import { atomicWritePrivateFile, normalizePathKey } from './application/safe-sto
 import { INVALID_CAPABILITIES, parseHostCapabilities } from './capability-config.js';
 import type { HostCapabilities } from './capability-runtime.js';
 import { HostReviewQueue } from './host-review.js';
+import { resolveOrProvisionHostSessionKey } from './host-session-key.js';
 import { SqliteInterviewDraftStore } from './handlers/interview-draft-store.js';
 import type { SyntheticFixture, TestNavigationAuthorization } from './handlers/test.handler.js';
 import type { DiscoveryAuthorization } from './handlers/discovery.handler.js';
@@ -276,28 +276,6 @@ function testPolicy(input: unknown, projectRoot: string): TestNavigationAuthoriz
   }
   return { projectRoot, allowedOrigins, allowRedirectsToAllowedOnly: true,
     ...(Array.isArray(input.authorizedProfiles) ? { authorizedProfiles: input.authorizedProfiles.map(value => requiredText(value, 'authorizedProfiles')) } : {}) };
-}
-
-function resolveOrProvisionHostSessionKey(directory: string, env: NodeJS.ProcessEnv): string | undefined {
-  if (/^[0-9a-fA-F]{64}$/.test(env.QAP_SESSION_KEY ?? '')) {
-    return env.QAP_SESSION_KEY;
-  }
-  if (env.QAP_DISABLE_SESSION_PERSISTENCE === '1' || env.NODE_ENV === 'test') {
-    return undefined;
-  }
-  try {
-    mkdirSync(directory, { recursive: true });
-    const keyFile = resolve(directory, 'host-session.key');
-    if (existsSync(keyFile)) {
-      const existing = readFileSync(keyFile, 'utf8').trim();
-      if (/^[0-9a-fA-F]{64}$/.test(existing)) return existing;
-    }
-    const generated = randomBytes(32).toString('hex');
-    writeFileSync(keyFile, generated + '\n', { encoding: 'utf8', mode: 0o600 });
-    return generated;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
