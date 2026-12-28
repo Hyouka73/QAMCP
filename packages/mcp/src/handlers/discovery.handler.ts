@@ -1226,7 +1226,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
         ...(discoveryRevisionId ? { discovery_revision_id: discoveryRevisionId, discovery_reused: discoveryReused, discovery_dossier: discoveryDossierSummary } : {}),
         ...(appServiceMod ? { service_module: { module_id: appServiceMod.module_id, key: appServiceMod.key, status: appServiceMod.status } } : {}),
         ...(selection ? { seleccion: selection } : {}),
-        ...(queryResult && (queryResult.propuestas || queryResult.sin_ofrecer || queryResult.retiradas.length) ? { consultas_que_viajan_como_envio: { ...queryResult,
+        ...(queryResult && (queryResult.propuestas || queryResult.sin_ofrecer || queryResult.retiradas.length || queryResult.aviso) ? { consultas_que_viajan_como_envio: { ...queryResult,
           ...(queryResult.propuestas ? { siguiente: 'Devuélvelo al orquestador: con qap_permisos, accion "permitir_consultas", la persona dice cuáles pueden salir.' } : {}) } } : {}),
         ...(onboardingInventory ? { onboarding_inventory: onboardingInventory, siguiente_accion: inventoryAction } : {}),
         association_next_safe_action: inventoryAction?.descripcion ?? (isPlannedModule

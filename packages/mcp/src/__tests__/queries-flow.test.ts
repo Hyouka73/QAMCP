@@ -203,7 +203,7 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
 
   it.each<[string, string, (response: ServerResponse, request: IncomingMessage) => void]>([
     ['responde «creado»', 'creo_algo', response => { response.writeHead(201).end('{}'); }], ['dice dónde quedó lo creado', 'creo_algo', response => { response.writeHead(200, { location: '/contratos/9' }).end('{}'); }],
-    ['lo deja para después', 'creo_algo', response => { response.writeHead(202).end('{}'); }], ['redirige', 'redirigio', response => { response.writeHead(302, { location: '/contratos/lista' }).end(); }],
+    ['dice «hecho», sin contenido', 'creo_algo', response => { response.writeHead(204).end(); }], ['lo deja para después', 'creo_algo', response => { response.writeHead(202).end('{}'); }], ['redirige', 'redirigio', response => { response.writeHead(302, { location: '/contratos/lista' }).end(); }],
     ['redirige repitiendo el envío', 'redirigio', response => { response.writeHead(307, { location: '/contratos/lista' }).end(); }],
     ['no contesta', 'sin_respuesta', (_response, request) => { request.socket.destroy(); }], ['falla', 'sin_respuesta', response => { response.writeHead(500).end('{}'); }],
   ])('si el sistema %s, retira el permiso, no repite y lo avisa', async (_name, why, act) => {
@@ -282,6 +282,33 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     const { end } = await explore();
     expect(end).toMatchObject({ propuestas: 0, sin_ofrecer: 5, motivos: { nombre_no_reconocido: 5 } });
     expect(JSON.stringify(end) + JSON.stringify(await permissions({ accion: 'consultar' })) + onDisk()).not.toContain('PersonaInventada');
+  });
+
+  it('una orden escrita en un campo o en una cabecera no llega ni al formulario', async () => {
+    script = post('/contratos/lista', { query: 'DELETE FROM creditos WHERE id=5' }) + post('/contratos/lista', { page: 1 }, { 'x-operacion': '7' }) + post('/contratos/lista', { page: 1 }, { soapaction: 'x' }) +
+      post('/graphql', { query: '{ clientes { borrar(id: 5) } }' }) + post('/filtro', { nombre: 'mio', compartido: true });
+    expect((await explore()).end).toMatchObject({ propuestas: 0, sin_ofrecer: 5 });
+    expect(await allow()).toMatchObject({ code: 'no_queries_to_ask' });
+    expect([hits, forms]).toEqual([[], []]);
+  });
+
+  it('explorar otra sección no borra lo que la anterior dejó por preguntar', async () => {
+    await explore();
+    script = post('/pagos/lista', { page: 1 });
+    await explore();
+    await explore();
+    expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 2 });
+    script = list() + post('/pagos/lista', { page: 1 });
+    await explore();
+    expect(hits.map(hit => hit.path)).toEqual(['POST /contratos/lista', 'POST /pagos/lista']);
+  });
+
+  it('cuenta lo retirado aunque no pueda guardar las propuestas', async () => {
+    await accept();
+    script = list() + post('/pagos/lista', { page: 1 });
+    answer = (_request, response) => { response.writeHead(201).end('{}'); };
+    const fail = vi.spyOn(PermissionStore.prototype, 'proposeQueries').mockRejectedValue(new Error('ocupado'));
+    try { expect((await explore()).end).toMatchObject({ propuestas: 0, retiradas: [{ address: '/contratos/lista', why: 'creo_algo' }], aviso: expect.stringContaining('explorar otra vez') as string }); } finally { fail.mockRestore(); }
   });
 
   it('no ofrece lo que lleva una contraseña conocida', async () => {

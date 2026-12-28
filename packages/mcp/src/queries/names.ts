@@ -21,18 +21,31 @@ const READ_HINTS = set('consulta consultas catalogo catalogos catalog catalogs l
 const NOT_A_READ = set('upsert insert put patch post set unset create delete next siguiente proximo rpc call calls batch bulk lote exec eval sql action actions job jobs queue cola ' +
   'claim take tomar pop consume ack acknowledge seen visto leido leida touch track tracking log logs bitacora counter contador consecutivo secuencia sequence folio folios numerador lock turno ' +
   'otp login auth oauth token tokens session sesion password webhook hook callback export exportar download descarga upload mail correo email sms whatsapp mensaje mensajes message messages push ' +
+  'merge drop truncate alter grant revoke execute rename vacuum shutdown kill ' +
   'buro bureau circulo renapo curp rfc sat ine kyc pld negras score scoring verificacion validacion proxy forward redirect mutation mutations');
 
-export type ReadSignal = 'clara' | 'dudosa';
 
 /** ¿Hay algo que lo descarte? Vale para una dirección, el nombre de una operación o un dato de GraphQL. */
 export const looksHarmful = (text: string): boolean => textRisk(text) !== undefined || some(text, NOT_A_READ);
 
-/** ¿Dice esta dirección que solo lee? No basta con que no diga lo contrario. */
-export function addressSignal(pathname: string): ReadSignal | undefined {
-  const last = pathname.split('/').filter(Boolean).at(-1) ?? '';
-  if (some(pathname, READ_VERBS) || some(last, READ_NOUNS)) return 'clara';
-  return some(pathname, READ_NOUNS) || some(pathname, READ_HINTS) ? 'dudosa' : undefined;
+const FILTERS = set('filtro filtros filter filters');
+/** Solo se mandan para recorrer una lista. */
+const BROWSES = set('page pagina offset desplazamiento draw search q buscar busqueda sort sort_by order_by orden_por ordenar_por');
+/** También los tiene algo que se crea: un filtro que se guarda, una lista con sus fechas. */
+const MAY_BROWSE = set('filtro filtros filter filters query per_page limit por_pagina limite');
+const LABEL = set('nombre name titulo title etiqueta label');
+
+/**
+ * ¿Dice algo que solo lee? No basta con que nada diga lo contrario. Un verbo como «buscar» basta. «Lista», «filtro» o
+ * «consulta» también son cosas que se crean: hacen falta campos de búsqueda, y más claros si lo enviado lleva nombre.
+ */
+export function readsOnly(pathname: string, paths: readonly (readonly string[])[]): boolean {
+  if (some(pathname, READ_VERBS)) return true;
+  if (!some(pathname, READ_NOUNS) && !some(pathname, READ_HINTS)) return false;
+  const has = (list: ReadonlySet<string>) => paths.some(path => path.some(name => list.has(key(name))));
+  if (has(BROWSES)) return true;
+  if (some(pathname, FILTERS) || paths.some(path => path.length === 1 && LABEL.has(key(path[0])))) return false;
+  return has(MAY_BROWSE) || paths.some(path => path.length > 0 && isDatePath(path));
 }
 
 /** Valor conocido de lectura para un campo que elige la operación: «listar», «getClientes», «consulta_pagos». */
@@ -45,6 +58,12 @@ const MAY_CHOOSE = set('opcion option funcion function func fn do tarea task eve
   'controller controlador ctrl tipo type kind verbo verb route ruta endpoint');
 export const isOperationName = (name: string): boolean => some(name, OPERATION);
 export const choosesOperation = (name: string): boolean => isOperationName(name) || some(name, MAY_CHOOSE);
+
+/** Llevan una orden escrita, no un dato. */
+const EXECUTES = set('where having pipeline aggregate aggregation mapreduce raw expression expresion expr script statement sentencia formula select join');
+/** Describen algo que se guarda, no algo que se busca. */
+const DESCRIBES = set('descripcion description compartido compartida compartir shared publico publica public comentario comentarios comment comments nota notas notes observaciones');
+export const describesRecord = (path: readonly string[]): boolean => !FILTERS.has(key(path[0])) && path.some(name => some(name, DESCRIBES));
 
 /** Agrupan varias operaciones en una sola petición. */
 const GROUPS = set('calls batch operations operaciones requests commands comandos actions acciones jobs tasks queries mutations');
@@ -97,4 +116,36 @@ export function dateForm(text: string): string | undefined {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (year < 1900 || year > 2100 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   return text.replace(/\d/g, '0').replace(/[+-]00:00$/, '+00:00');
+}
+
+export type FieldProblem = 'nombre_raro' | 'cambia_el_metodo' | 'varias_operaciones' | 'dato_secreto' | 'operacion_no_clara' | 'parece_accion';
+/** Lo que dice el nombre de un campo por sí solo. */
+export function fieldProblem(name: string): FieldProblem | undefined {
+  // «$out» o «$where» son órdenes de la base de datos.
+  if (name.includes('$')) return 'nombre_raro';
+  if (changesMethod(name)) return 'cambia_el_metodo';
+  if (groupsOperations(name)) return 'varias_operaciones';
+  if (isSecretName(name)) return 'dato_secreto';
+  if (some(name, EXECUTES)) return 'operacion_no_clara';
+  if (writesMessage(name)) return 'parece_accion';
+  return isReadingField(name) || isPagePath([name]) || isSizePath([name]) || isDatePath([name]) || choosesOperation(name) || !looksHarmful(name) ? undefined : 'parece_accion';
+}
+
+/** Aquí la persona escribe lo que busca, con espacios. «query» no está: también lleva órdenes. */
+const SEARCH_TEXT = set('q search buscar busqueda termino term keyword palabra');
+const ORDER_WORDS = set('select union where into from having');
+const LETTERS = 'A-Za-z\\dÁÉÍÓÚÜÑáéíóúüñ';
+const PLAIN = new RegExp(`^[_${LETTERS}]+(?:[.-][_${LETTERS}]+)*$`);
+const PHRASE = new RegExp(`^[${LETTERS}]+(?:[ .,'-]{1,2}[${LETTERS}]+)*\\.?$`);
+/** Una palabra larga o con mayúsculas, minúsculas y números mezclados puede ser algo escrito en clave. */
+const isPlain = (text: string): boolean => text.length <= 60 && PLAIN.test(text) &&
+  text.split(/[_.-]/).every(part => part.length <= 24 && !(part.length >= 12 && /\d/.test(part) && /[a-z]/.test(part) && /[A-Z]/.test(part)));
+
+export type TextProblem = 'parece_accion' | 'texto_no_entendido';
+/** Solo pasa un texto que QAP entiende entero: palabras sueltas, un número, una fecha o lo que se busca. */
+export function textProblem(text: string, path: readonly string[]): TextProblem | undefined {
+  if (text === '') return undefined;
+  if (looksHarmful(text) || some(text, ORDER_WORDS)) return 'parece_accion';
+  if (/^-?\d{1,20}(?:\.\d{1,10})?$/.test(text) || dateForm(text) || text.split(/, ?/).every(isPlain)) return undefined;
+  return path.some(name => SEARCH_TEXT.has(key(name))) && text.length <= 80 && PHRASE.test(text) ? undefined : 'texto_no_entendido';
 }

@@ -31,6 +31,7 @@ export async function queriesProblem(scope: PermissionScope, production: boolean
 export class ProposedQueries {
   private readonly held = new Map<string, readonly string[]>();
   keep(queryId: string, fingerprints: readonly string[]): void { this.held.set(queryId, fingerprints); }
+  of(queryId: string): readonly string[] { return this.held.get(queryId) ?? []; }
   /** Lo que la persona aceptó desde la última vez ya puede guardar sus huellas. */
   async settle(store: PermissionStore, scope: PermissionScope): Promise<void> {
     if (!this.held.size) return;
@@ -42,6 +43,14 @@ export class ProposedQueries {
 
 export interface WriteAnswer { readonly status: number; readonly location?: boolean }
 export interface QueryNotice { readonly address: string; readonly why: 'creo_algo' | 'redirigio' | 'sin_respuesta' }
+
+export interface QueryResult {
+  readonly propuestas: number;
+  readonly sin_ofrecer: number;
+  readonly motivos: Readonly<Record<string, number>>;
+  readonly retiradas: readonly QueryNotice[];
+  readonly aviso?: string;
+}
 
 interface GateOptions {
   readonly store: PermissionStore;
@@ -105,7 +114,7 @@ export class QueryGate {
     let answer: T | undefined;
     try { answer = await send(); } catch { /* Sin respuesta: no se sabe qué hizo. */ }
     const why = !answer || answer.status >= 500 || answer.status < 200 ? 'sin_respuesta' : answer.status >= 300 && answer.status < 400 ? 'redirigio'
-      : answer.status === 201 || answer.status === 202 || answer.location ? 'creo_algo' : undefined;
+      : (answer.status > 200 && answer.status < 300) || answer.location ? 'creo_algo' : undefined;
     // Si no se puede anotar que contestó, el envío queda abierto y el siguiente lo retira.
     if (why) { this.notices.push({ address: offer.address, why }); await store.revokeQueries(scope, [queryId]); }
     else await store.endQuery(scope, queryId).catch(() => undefined);
@@ -114,23 +123,32 @@ export class QueryGate {
   }
 
   /** Al acabar, deja las propuestas para que el orquestador pregunte. Nada de esto autoriza nada. */
-  async finish(): Promise<{ propuestas: number; sin_ofrecer: number; motivos: Record<string, number>; retiradas: readonly QueryNotice[] }> {
+  async finish(): Promise<QueryResult> {
     await this.queue;
+    // Lo que se retiró se cuenta siempre, también si no se pueden guardar las propuestas.
+    try { return await this.propose(); } catch {
+      return { propuestas: 0, sin_ofrecer: 0, motivos: {}, retiradas: this.notices, aviso: 'No se pudieron guardar las consultas propuestas. Hay que explorar otra vez para preguntarlas.' };
+    }
+  }
+
+  private async propose(): Promise<QueryResult> {
     const { store, scope, proposed } = this.options;
     const groups = new Map<string, { face: QueryFace; fingerprints: string[] }>();
     let left = [...this.refused.values()].reduce((sum, count) => sum + count, 0);
     const motives: Record<string, number> = Object.fromEntries(this.refused);
     const skip = (motive: string) => { left += 1; motives[motive] = (motives[motive] ?? 0) + 1; };
+    const waiting = this.seen.size ? (await store.queries(scope)).filter(item => !item.accepted) : [];
     for (const { fingerprint, ...shown } of this.seen.values()) {
       // La persona no puede aceptar lo que no ve.
       // Ni un dato que la página usó como nombre: ni se enseña ni se guarda. Al acabar ya se conoce todo el código cargado.
-      const names = [shown.address.split('/'), shown.fields.flatMap(field => field.split('.')), shown.graphql, shown.operations.map(item => item.value)].flat();
+      const names = [shown.address.split('/'), shown.fields.flatMap(field => field.split('.')), shown.graphql.flatMap(name => name.split(/[.(), ]+/)), shown.operations.flatMap(item => [item.field, item.value])].flat();
       if (!names.every(name => name === '' || this.known(name))) { skip('nombre_no_reconocido'); continue; }
-      const visible = [shown.address, ...shown.fields, ...shown.graphql, ...shown.operations.map(item => item.value)].every(text => safeText(text, 400) === text && maskNumbers(text) === text);
+      const visible = [shown.address, ...shown.fields, ...shown.graphql, ...shown.operations.flatMap(item => [item.field, item.value])].every(text => safeText(text, 400) === text && maskNumbers(text) === text);
       if (!visible) { skip('texto_tapado'); continue; }
-      if (shown.fields.length > MAX_SHOWN) { skip('demasiados_campos'); continue; }
+      if (shown.fields.length + shown.graphql.length > MAX_SHOWN) { skip('demasiados_campos'); continue; }
       const id = faceOf({ ...shown, fingerprint });
-      const group = groups.get(id) ?? { face: { ...shown, variants: 0 }, fingerprints: [] };
+      const group = groups.get(id) ?? { face: { ...shown, variants: 0 }, fingerprints: waiting.filter(item => faceOf(item) === id).flatMap(item => proposed.of(item.queryId)).slice(0, MAX_VARIANTS) };
+      if (group.fingerprints.includes(fingerprint)) { groups.set(id, group); continue; }
       if (group.fingerprints.length >= MAX_VARIANTS || (!groups.has(id) && groups.size >= MAX_PROPOSALS)) { skip('demasiadas'); continue; }
       group.fingerprints.push(fingerprint);
       groups.set(id, group);

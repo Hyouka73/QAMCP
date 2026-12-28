@@ -88,13 +88,17 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 **Los ocho cambios.**
 
 1. Una sola huella de toda la petición: proyecto, sistema, cuenta, método, dirección, formato, cabeceras `x-…` y contenido. La clave está en el almacén de credenciales de Windows.
-2. Un campo que elige la operación (`accion`, `method`, `tipo`, `op`…) solo se admite con un valor de lectura conocido, y ese valor se enseña. Vacío o numérico, no se ofrece.
+2. Un campo o una cabecera `x-…` que elige la operación (`accion`, `method`, `tipo`, `op`…) solo se admite con un valor de lectura conocido, y ese valor se enseña. Vacío o numérico, no se ofrece.
 3. Las fechas varían solo en los campos de una lista fija, con la misma forma que la aceptada y si existen de verdad. El formulario lo avisa.
 4. La página es un entero de hasta seis cifras. El tamaño no supera el aceptado. Solo cuentan en la raíz o en un grupo de paginación: el `limite` de un crédito es un dato. El testigo debe tener forma de testigo.
-5. GraphQL se lee con `graphql`, el analizador de referencia. Se mira el nombre de cada dato principal, sus argumentos y sus variables. JSON se lee con un lector propio que rechaza nombres repetidos, también con códigos o con otras mayúsculas.
-6. Hace falta una señal de lectura en la dirección o en la operación. «Consulta» y «catálogo» también son cosas que se crean, así que además piden campos de búsqueda.
-7. Las cabeceras `x-…` entran en la huella, salvo el testigo.
-8. Con «creado», «lo haré después» (202), una dirección de lo creado, una redirección, un fallo del sistema o sin respuesta, el permiso se retira, no se repite y se avisa. Si QAP se cierra a medias, ocurre lo mismo la próxima vez. Cada envío queda anotado con su dirección y su respuesta.
+5. GraphQL se lee con `graphql`, el analizador de referencia. Se miran todos los niveles: datos, argumentos, listas, fragmentos, tipos y valores por defecto. El formulario enseña todo lo que pide. JSON se lee con un lector propio que rechaza nombres repetidos, también con códigos o con otras mayúsculas.
+6. Hace falta una señal de lectura en la dirección o en la operación. Un verbo como «buscar» basta. «Lista», «filtro», «consulta» y «catálogo» también son cosas que se crean, así que además piden campos de búsqueda; si el envío lleva nombre o la dirección habla de filtros, tienen que ser de recorrer una lista, como la página.
+7. Las cabeceras `x-…` entran en la huella y se enseñan, salvo el testigo. Si el envío lleva una cabecera que QAP no reenvía, como `soapaction`, no se ofrece.
+8. Con cualquier respuesta correcta que no sea 200 («creado», «lo haré después», «hecho, sin contenido»), una dirección de lo creado, una redirección, un fallo del sistema o sin respuesta, el permiso se retira, no se repite y se avisa. Si QAP se cierra a medias, ocurre lo mismo la próxima vez. Cada envío queda anotado con su dirección y su respuesta.
+
+**Lo que QAP no entiende no se ofrece.** No depende de reconocer órdenes malas. Un valor de texto solo pasa si son palabras sueltas, un número, una fecha o una lista de ellos. Los espacios solo se admiten donde la persona escribe lo que busca (`buscar`, `search`, `q`…), sin signos de programación y sin palabras de orden. `query` no está entre esos campos. Tampoco pasan nombres como `$out`, `where` o `pipeline`, textos largos o que parezcan ir en clave, ni descripciones o marcas de compartido.
+
+**Propuestas pendientes.** Explorar otra sección no borra lo que la anterior dejó por preguntar. Hay un tope de 20.
 
 **Retirar.** `retirar_consultas` quita una o todas; `revocar` sin efectos, el resto también. Se mira en la misma escritura que anota el envío, justo antes de que salga. Un envío que ya salió no se puede detener.
 

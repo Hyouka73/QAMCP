@@ -4,9 +4,9 @@ import { addressRisk, isActionAddress } from '@qap/shared';
 
 import { movesMoney } from '../effects/read-guard.js';
 
-import { readGraphql, type GraphqlProblem } from './graphql.js';
-import { addressSignal, changesMethod, choosesOperation, dateForm, groupsOperations, isDatePath, isOperationName, isPagePath, isReadingField, isReadOperation, isSecretName,
-  isSizePath, isSmallInteger, isTokenHeader, isTokenPath, isTokenValue, looksHarmful, writesMessage } from './names.js';
+import { readGraphql, type GraphqlProblem, type GraphqlRead } from './graphql.js';
+import { changesMethod, choosesOperation, dateForm, describesRecord, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isSizePath, isSmallInteger, isTokenHeader,
+  isTokenPath, isTokenValue, looksHarmful, readsOnly, textProblem } from './names.js';
 import { readForm, readJson, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
 
 /** Un envío que la propia página intentó hacer mientras QAP exploraba. */
@@ -22,7 +22,7 @@ export interface PageWrite {
 export interface QueryScope { readonly project: string; readonly origin: string; readonly account: string }
 
 export type QueryProblem = UnreadableBody['code'] | GraphqlProblem | 'metodo' | 'no_es_de_la_pagina' | 'otro_dominio' | 'cambia_el_metodo' | 'direccion_no_clara' | 'parece_accion' |
-  'sin_senal_de_lectura' | 'operacion_no_clara' | 'dato_secreto' | 'mueve_dinero' | 'valor_no_valido';
+  'sin_senal_de_lectura' | 'operacion_no_clara' | 'dato_secreto' | 'texto_no_entendido' | 'cabecera_no_clara' | 'mueve_dinero' | 'valor_no_valido';
 
 /** Lo que se enseña a la persona y lo que hace falta para reconocer el mismo envío. */
 export interface QueryOffer {
@@ -44,6 +44,8 @@ const MAX_BYTES = 65_536;
 const SEGMENT = /^(?:[a-z][a-z_-]{0,40}(?:\.(?:php|json|aspx|jsp|do))?|v\d{1,2})$/i;
 /** Un texto largo y seguido puede llevar cualquier cosa dentro. */
 const OPAQUE = /^[\w+/=.:-]{80,}$/;
+/** Las que pone el navegador, y las que QAP reenvía tal cual. */
+const USUAL_HEADER = /^(?:accept|accept-(?:language|encoding)|authorization|cache-control|pragma|connection|content-(?:type|length|encoding)|cookie|dnt|host|origin|priority|referer|user-agent|upgrade-insecure-requests|sec-[a-z-]+)$/;
 const no = (problem: QueryProblem): never => { throw new Refused(problem); };
 class Refused extends Error { constructor(readonly problem: QueryProblem) { super(problem); } }
 
@@ -64,9 +66,24 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
 
   const headers = Object.entries(write.headers).map(([name, value]) => [name.toLowerCase(), value] as const);
   if (new Set(headers.map(([name]) => name)).size !== headers.length) no('campos_repetidos');
-  if (headers.some(([name]) => changesMethod(name) || /^x-.*(?:method|action|forward|original|rewrite|host)/.test(name))) no('cambia_el_metodo');
+  if (headers.some(([name]) => changesMethod(name) || /^x-.*(?:method|action|forward|original|rewrite|host|real-ip)/.test(name))) no('cambia_el_metodo');
   if (headers.some(([name]) => name === 'content-encoding')) no('contenido_ilegible');
-  if (headers.some(([name, value]) => isTokenHeader(name) ? !isTokenValue(value) : name.startsWith('x-') && /^[\w.-]+$/.test(value) && value.length < 80 && looksHarmful(value))) no('valor_no_valido');
+  const operations: { field: string; value: string }[] = [];
+  const own: string[] = [];
+  for (const [name, value] of headers) {
+    if (USUAL_HEADER.test(name)) { if (name === 'accept' && (looksHarmful(value) || !/^[\w*/+.,;= -]*$/.test(value))) no('cabecera_no_clara'); continue; }
+    // QAP no la reenviaría, y la petición dejaría de ser la que la persona aceptó.
+    if (!/^x-[a-z\d-]{1,60}$/.test(name) || own.length > 20) no('cabecera_no_clara');
+    if (isTokenHeader(name)) { if (!isTokenValue(value)) no('valor_no_valido'); continue; }
+    if (name === 'x-requested-with' && value === 'XMLHttpRequest') continue;
+    const problem = fieldProblem(name);
+    if (problem) no(problem);
+    if (isSecret(value)) no('dato_secreto');
+    // La misma regla que para un campo: si elige la operación, su valor se conoce y se enseña.
+    if (choosesOperation(name)) { if (!isReadOperation(value)) no('operacion_no_clara'); operations.push({ field: name, value }); }
+    else { const unclear = textProblem(value, []); if (unclear) no(unclear); }
+    own.push(name);
+  }
 
   const segments = url.pathname.split('/').filter(Boolean);
   // Con códigos, una parte que no sea una palabra o barras de más, la dirección podría ser otra para el sistema.
@@ -85,7 +102,8 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   // El mismo campo en la dirección y en el contenido: no se sabe cuál lee el sistema.
   rejectRepeated(leaves);
 
-  let graphql: string[] = [];
+  let graphql: readonly string[] = [];
+  let inGraphql: GraphqlRead['values'] = [];
   const source = sent.find(({ path }) => path.length === 1 && path[0].toLowerCase() === 'query');
   const isGraphql = /^(?:graphql|gql)$/i.test(segments.at(-1)!) || (source !== undefined && /[{}]/.test(source.text)) || sent.some(({ path }) => /^(?:operationname|variables|extensions)$/i.test(path[0]));
   let checked = unfold(leaves.filter(leaf => !(isGraphql && leaf === source)));
@@ -96,15 +114,15 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
     if (name && (name.path.length > 1 || !['texto', 'nulo'].includes(name.kind))) no('graphql_ilegible');
     const read = readGraphql(source.text, name?.kind === 'texto' ? name.text : undefined);
     if ('problem' in read) return no(read.problem);
-    graphql = read.fields;
+    if (isSecret(source.text)) no('dato_secreto');
+    ({ fields: graphql, values: inGraphql } = read);
+    operations.push(...read.operations);
     checked = checked.filter(leaf => leaf !== name);
   }
 
-  const operations: { field: string; value: string }[] = [];
   const sizes: Record<string, number> = {};
   const dates: string[] = [];
   const free = new Map<Leaf, string>();
-  let searching = false;
   let chosen = false;
   for (const leaf of checked) {
     const { path, kind, text } = leaf;
@@ -115,10 +133,10 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       free.set(leaf, '(testigo)');
       continue;
     }
-    if (names.some(changesMethod)) no('cambia_el_metodo');
-    if (names.some(groupsOperations)) no('varias_operaciones');
-    if (names.some(isSecretName) || isSecret(text)) no('dato_secreto');
-    if (names.some(writesMessage) || names.some(part => !isReadingField(part) && !isPagePath([part]) && !isSizePath([part]) && !isDatePath([part]) && !choosesOperation(part) && looksHarmful(part))) no('parece_accion');
+    if (isSecret(text)) no('dato_secreto');
+    const wrong = names.map(fieldProblem).find(problem => problem !== undefined);
+    if (wrong) no(wrong);
+    if (describesRecord(names)) no('parece_accion');
     // «tipo» también elige cuando es un grupo: «accion[nombre]=borrar».
     const selector = names.find(choosesOperation);
     if (selector) {
@@ -131,25 +149,22 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       if (!['número', 'texto'].includes(kind) || !isSmallInteger(text)) no('valor_no_valido');
       if (isSizePath(path)) sizes[path.join('.')] = Number(text);
       free.set(leaf, isSizePath(path) ? '(tamaño)' : '(página)');
-      searching = true;
       continue;
     }
     if (isDatePath(path)) {
-      searching = true;
       const form = kind === 'texto' ? dateForm(text) : undefined;
       if (form) { dates.push(field); free.set(leaf, `(fecha ${form})`); continue; }
       if (text !== '' && kind !== 'nulo') no('valor_no_valido');
     }
-    if (names.some(isReadingField)) searching = true;
     if (kind === 'texto' && !/^\s*[[{]/.test(text)) {
       if (OPAQUE.test(text)) no('contenido_ilegible');
-      if (/^[\w.-]+$/.test(text) && looksHarmful(text)) no('parece_accion');
+      const unclear = textProblem(text, names);
+      if (unclear) no(unclear);
     }
   }
-  if (movesMoney(checked.filter(leaf => leaf.text !== '' && leaf.kind !== 'nulo' && !free.has(leaf)).map(({ path, text }) => [path.join(' '), text] as const))) no('mueve_dinero');
+  if (movesMoney([...inGraphql, ...checked.filter(leaf => leaf.text !== '' && leaf.kind !== 'nulo' && !free.has(leaf)).map(({ path, text }) => [path.join(' '), text] as const)])) no('mueve_dinero');
 
-  const signal = addressSignal(url.pathname);
-  if (!isGraphql && !chosen && signal !== 'clara' && !(signal === 'dudosa' && searching)) no('sin_senal_de_lectura');
+  if (!isGraphql && !chosen && !readsOnly(url.pathname, checked.map(({ path }) => path.filter(part => !/^\d+$/.test(part) && part !== '(texto)')))) no('sin_senal_de_lectura');
 
   // Una sola huella de todo. Lo que puede variar entra por su forma, nunca por su valor.
   const text = (leaf: Leaf) => [leaf.path, leaf.kind, free.get(leaf) ?? `=${leaf.text}`] as const;
@@ -159,7 +174,7 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
     headers.filter(([name]) => name.startsWith('x-')).map(([name, value]) => [name, isTokenHeader(name) ? '(testigo)' : `=${value}`]).sort(order),
     leaves.slice(0, inAddress).map(text).sort(order), leaves.slice(inAddress).map(text).sort(order)]);
   // También los nombres que van dentro de un texto: la persona tiene que ver todo lo que hay.
-  const shown = [...new Set([...(isGraphql ? ['query'] : []), ...checked.filter(leaf => !isTokenPath(leaf.path)).map(({ path }) => path.filter(part => !/^\d+$/.test(part) && part !== '(texto)').join('.'))])];
+  const shown = [...new Set([...own, ...(isGraphql ? ['query'] : []), ...checked.filter(leaf => !isTokenPath(leaf.path)).map(({ path }) => path.filter(part => !/^\d+$/.test(part) && part !== '(texto)').join('.'))])];
   return { address: url.pathname, fields: shown, operations, graphql, dates: [...new Set(dates)], sizes, fingerprint: createHmac('sha256', key).update(whole).digest('hex') };
 }
 

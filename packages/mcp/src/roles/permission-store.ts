@@ -7,7 +7,7 @@ import type { ICredentialProvider } from '@qap/auth';
 
 import { atomicWritePrivateFile } from '../application/safe-storage.js';
 import { acquireProjectOperation } from '../project-reset.js';
-import { isQueryGrant, LOST_MS, PROPOSAL_MS, QUERY_MS, type QueryFace, type QueryGrant } from '../queries/query-grant.js';
+import { faceOf, isQueryGrant, LOST_MS, MAX_PROPOSALS, PROPOSAL_MS, QUERY_MS, type QueryFace, type QueryGrant } from '../queries/query-grant.js';
 
 import { credentialAnchorVault, type Anchor, type AnchorVault } from './permission-anchor.js';
 import { EFFECTS, roleEffects, type Effect, type QapRole } from './policy.js';
@@ -375,13 +375,17 @@ export class PermissionStore {
   async queries(scope: PermissionScope): Promise<readonly QueryGrant[]> { return (await this.read()).queries.filter(item => sameScope(item, scope)); }
   async unoffered(scope: PermissionScope): Promise<number> { return (await this.read()).unoffered.find(item => sameScope(item, scope))?.count ?? 0; }
 
-  /** Sustituye a las propuestas anteriores de esa cuenta. No autoriza nada. */
+  /** Las propuestas de otras secciones siguen esperando respuesta; la misma se sustituye. No autoriza nada. */
   async proposeQueries(scope: PermissionScope, faces: readonly QueryFace[], unoffered: number): Promise<string[]> {
     const own = { projectId: scope.projectId, origin: scope.origin, account: scope.account };
     const ids = faces.map(() => randomUUID());
+    const again = new Set(faces.map(faceOf));
+    const room = Math.max(0, MAX_PROPOSALS - faces.length);
+    const waiting = (item: QueryGrant) => sameScope(item, scope) && !item.accepted;
     await this.update((state, _withdrawn, now) => ({ state: { ...state,
       unoffered: [...state.unoffered.filter(item => !sameScope(item, scope)), ...(unoffered ? [{ ...own, count: unoffered }] : [])],
-      queries: [...state.queries.filter(item => !sameScope(item, scope) || item.accepted), ...faces.map((face, at): QueryGrant => ({ ...own, ...face, queryId: ids[at], accepted: false,
+      queries: [...state.queries.filter(item => !waiting(item)),
+        ...(room ? state.queries.filter(item => waiting(item) && !again.has(faceOf(item))).slice(-room) : []), ...faces.map((face, at): QueryGrant => ({ ...own, ...face, queryId: ids[at], accepted: false,
         fingerprints: [], since: now, expiresAt: now + PROPOSAL_MS, sent: 0, openSince: null }))] } }));
     return ids;
   }

@@ -65,7 +65,7 @@ describe('lo que nunca se ofrece', () => {
     for (const value of ['borrar', 'x', '3', 'guardar', 'nomina', 'listarYBorrar', 'getNextFolio', 'upsert', '']) expect(problem(json('/contratos/lista', { [name]: value }))).toBe('operacion_no_clara');
     for (const value of [3, true, null, [], {}]) expect(problem(json('/contratos/lista', { [name]: value }))).toBe('operacion_no_clara');
     expect(problem(json('/contratos/lista', { [name]: { nombre: 'borrar' } }))).toBe('operacion_no_clara');
-    expect(offer(json('/contratos/lista', { [name]: 'listar' })).operations).toEqual([{ field: name, value: 'listar' }]);
+    expect(offer(json('/contratos/lista', { page: 1, [name]: 'listar' })).operations).toEqual([{ field: name, value: 'listar' }]);
   });
 
   it.each([
@@ -83,6 +83,61 @@ describe('lo que nunca se ofrece', () => {
     expect(problem({ ...json('/contratos/lista', {}), headers: { 'content-type': 'text/plain' } })).toBe('contenido_ilegible');
     for (const body of [null, '']) expect(problem({ ...json('/contratos/lista', {}), body })).toBe('contenido_ilegible');
     expect(problem(json('/contratos/lista', {}, { 'content-encoding': 'gzip' }))).toBe('contenido_ilegible');
+  });
+});
+
+describe('lo que QAP no entiende entero', () => {
+  it.each([
+    'DELETE FROM creditos WHERE id=5', 'select nombre from clientes', 'DROP TABLE creditos', 'delete', 'x; borrar', 'DELETE/**/FROM creditos', '$out', 'db.creditos.remove({})', '<b>x</b>', 'https://otro.test/x',
+    'estado = 1', 'RGVsZXRlIGNyZWRpdG8x', '%44ELETE', 'ＤＥＬＥＴＥ', 'dеlete', 'a'.repeat(61), 'una frase cualquiera', 'función()', 'id:5', '=1+1',
+  ])('un campo con «%s»', text => {
+    for (const field of ['query', 'filtro', 'x', 'value', 'columns']) expect(problem(json('/contratos/lista', { page: 1, [field]: text }))).not.toBe('se ofrece');
+    expect(problem(json('/contratos/lista', { page: 1, filtros: { x: [text] } }))).not.toBe('se ofrece');
+    expect(problem(json('/contratos/lista', { page: 1, filtros: JSON.stringify({ x: text }) }))).not.toBe('se ofrece');
+    expect(problem(json('/contratos/lista', { page: 1 }, { 'x-sucursal': text }))).not.toBe('se ofrece');
+    expect(problem(form('/contratos/lista', 'page=1&query=' + encodeURIComponent(text)))).not.toBe('se ofrece');
+    expect(problem(json('/graphql', { query: `{ contratos(filtro: { x: [${JSON.stringify(text)}] }) { id } }` }))).not.toBe('se ofrece');
+    expect(problem(json('/graphql', { query: `query($a: String = ${JSON.stringify(text)}) { contratos(x: $a) { id } }` }))).not.toBe('se ofrece');
+    expect(problem(json('/graphql', { query: '{ contratos { id } }', variables: { x: text } }))).not.toBe('se ofrece');
+  });
+  it('una orden no se esconde en lo que la persona busca', () => {
+    for (const text of ['DELETE FROM creditos', 'DROP TABLE x', 'borrar 5', "x' OR 1=1", 'a; b']) expect(problem(json('/contratos/lista', { page: 1, buscar: text }))).not.toBe('se ofrece');
+    for (const text of ['Ana López', "O'Brien, S.A.", '7', '']) expect(problem(json('/contratos/lista', { page: 1, buscar: text }))).toBe('se ofrece');
+  });
+  it.each(['$out', '$where', 'where', 'pipeline', 'expresion', 'sql', 'script'])('un campo «%s»', name => {
+    for (const body of [{ page: 1, [name]: 'x' }, { page: 1, filtros: { [name]: { x: 1 } } }]) expect(problem(json('/contratos/lista', body))).not.toBe('se ofrece');
+  });
+  it('valores corrientes sí', () => {
+    for (const text of ['vigente', 'en-curso', 'fecha_pago', 'MX', '12.50', '-1', '2026-01-01', '1,2,3', 'Jalisco', 'México']) expect([text, problem(json('/contratos/lista', { page: 1, estado: text }))]).toEqual([text, 'se ofrece']);
+  });
+});
+
+describe('cabeceras', () => {
+  it.each(['x-operacion', 'x-op', 'x-comando', 'x-tipo', 'x-operation-name'])('%s elige la operación: valor de lectura y a la vista', name => {
+    for (const value of ['7', 'borrar', '', 'x', 'listar, borrar']) expect(problem(json('/contratos/lista', { page: 1 }, { [name]: value }))).toBe('operacion_no_clara');
+    const found = offer(json('/contratos/lista', { page: 1 }, { [name]: 'listar' }));
+    expect([found.operations, found.fields]).toEqual([[{ field: name, value: 'listar' }], [name, 'page']]);
+  });
+  it('la que QAP no reenvía, o no entiende, impide ofrecerla', () => {
+    for (const name of ['soapaction', 'action', 'if-match', 'range', 'operacion', 'x_op']) expect(problem(json('/contratos/lista', { page: 1 }, { [name]: 'listar' }))).toBe('cabecera_no_clara');
+    expect(problem(json('/contratos/lista', { page: 1 }, { accept: 'application/json;op=delete' }))).toBe('cabecera_no_clara');
+    expect(problem(json('/contratos/lista', { page: 1 }, { 'x-api-key': 'abc' }))).toBe('dato_secreto');
+    expect(problem(json('/contratos/lista', { page: 1 }, { 'x-real-ip': '1' }))).toBe('cambia_el_metodo');
+  });
+  it('las del navegador no estorban y las demás se enseñan', () => {
+    const usual = { accept: 'application/json, text/plain, */*', 'accept-language': 'es-MX', 'user-agent': 'x', referer: scope.origin + '/', 'sec-ch-ua': '"x"', 'sec-fetch-mode': 'cors', 'x-requested-with': 'XMLHttpRequest' };
+    expect(offer(json('/contratos/lista', { page: 1 }, { ...usual, 'x-sucursal': '3' })).fields).toEqual(['x-sucursal', 'page']);
+  });
+});
+
+describe('crear algo no es leer', () => {
+  it.each<[string, object]>([
+    ['/filtro', { nombre: 'mio', compartido: true }], ['/filtros', { nombre: 'mio', filtros: { estado: 1 } }], ['/filtro', { filtros: { estado: 1 } }], ['/listas/lista', { nombre: 'mia', descripcion: 'x' }],
+    ['/listas/lista', { nombre: 'mia', fecha_inicio: '2026-01-01' }], ['/listas/lista', { nombre: 'mia', limite: 5 }], ['/listas/lista', { nombre: 'mia', orden: 3 }], ['/lista', { cliente: 4 }], ['/contratos/lista', {}],
+    ['/contratos/buscar', { nombre: 'x', compartido: true }], ['/listas/lista', { page: 1, descripcion: 'x' }], ['/queries', { name: 'x', query: 'y' }],
+  ])('%s %j', (path, body) => { expect(problem(json(path, body))).not.toBe('se ofrece'); });
+  it('buscar por nombre sí', () => {
+    for (const [path, body] of [['/clientes/lista', { nombre: 'Ana', page: 1 }], ['/clientes/buscar', { nombre: 'Ana' }], ['/clientes/lista', { filtros: { nombre: 'Ana' } }], ['/filtros/lista', { page: 1 }]] as const) expect([path, problem(json(path, body))]).toEqual([path, 'se ofrece']);
   });
 });
 
@@ -132,28 +187,28 @@ describe('una sola huella de toda la petición', () => {
     expect(passes(base, { ...base, url: scope.origin + '/contratos/lista?x=1' })).toBe(false);
     expect(passes(base, base, { ...scope, account: 'otra' })).toBe(false);
     expect(passes(base, base, { ...scope, project: 'p2' })).toBe(false);
-    expect(passes(json('/contratos/lista', { a: 'b' }), form('/contratos/lista', 'a=b'))).toBe(false);
+    expect(passes(json('/contratos/buscar', { a: 'b' }), form('/contratos/buscar', 'a=b'))).toBe(false);
     expect(sameQuery(offer(base), reviewQuery(base, scope, new Uint8Array(32).fill(8)))).toBe(false);
   });
 
   it('un límite dentro de otro grupo no es el tamaño de la página', () => {
-    const credit = (limite: number) => json('/creditos/lista', { credito: { limite } });
+    const credit = (limite: number) => json('/creditos/lista', { page: 1, credito: { limite } });
     expect(offer(credit(50)).sizes).toEqual({});
     expect(passes(credit(50), credit(40))).toBe(false);
   });
 
   it('un campo no se hace pasar por otro', () => {
-    expect(passes(json('/contratos/lista', { a: 'x', b: 'y' }), json('/contratos/lista', { a: 'y', b: 'x' }))).toBe(false);
-    expect(passes(json('/contratos/lista', { a: ['x', 'y'] }), json('/contratos/lista', { a: ['y', 'x'] }))).toBe(false);
+    expect(passes(json('/contratos/buscar', { a: 'x', b: 'y' }), json('/contratos/buscar', { a: 'y', b: 'x' }))).toBe(false);
+    expect(passes(json('/contratos/buscar', { a: ['x', 'y'] }), json('/contratos/buscar', { a: ['y', 'x'] }))).toBe(false);
     expect(passes(json('/contratos/lista', { desde: '2026-01-01' }), json('/contratos/lista', { hasta: '2026-01-01' }))).toBe(false);
-    expect(passes(json('/contratos/lista?a=1', { b: 1 }), json('/contratos/lista?b=1', { a: 1 }))).toBe(false);
+    expect(passes(json('/contratos/buscar?a=1', { b: 1 }), json('/contratos/buscar?b=1', { a: 1 }))).toBe(false);
   });
 });
 
 describe('GraphQL', () => {
   const query = (source: string, extra: object = {}) => json('/graphql', { query: source, ...extra });
   it('ofrece una única consulta y enseña qué pide', () => {
-    expect(offer(query('query Contratos($page: Int) { contratos(page: $page) { id pagos { total } } }', { operationName: 'Contratos', variables: { page: 1 } }))).toMatchObject({ graphql: ['contratos'] });
+    expect(offer(query('query Contratos($page: Int) { contratos(page: $page) { id pagos { total } } }', { operationName: 'Contratos', variables: { page: 1 } }))).toMatchObject({ graphql: ['contratos(page).id', 'contratos(page).pagos.total'] });
     expect(passes(query('{ contratos { id } }', { variables: { page: 1 } }), query('{ contratos { id } }', { variables: { page: 2 } }))).toBe(true);
     expect(passes(query('{ contratos { id } }'), query('{ contratos { id saldo } }'))).toBe(false);
   });
@@ -161,10 +216,20 @@ describe('GraphQL', () => {
     ['mutation { borrar(id: 1) { id } }', 'graphql_no_es_consulta'], ['subscription { pagos { id } }', 'graphql_no_es_consulta'],
     ['# query\nmutation { x }', 'graphql_no_es_consulta'], ['query A { a } mutation B { b }', 'varias_operaciones'], ['query A { a } query B { b }', 'varias_operaciones'],
     ['{ eliminarCliente(id: 1) { id } }', 'parece_accion'], ['{ lista: enviarCorreo { id } }', 'parece_accion'], ['{ siguienteFolio }', 'parece_accion'], ['{ contratos { id } nextTicket }', 'parece_accion'],
-    ['{ contratos(accion: "borrar") { id } }', 'parece_accion'], ['{ contratos(accion: BORRAR) { id } }', 'parece_accion'], ['{ contratos(filtro: { eliminar: 1 }) { id } }', 'parece_accion'],
+    ['{ contratos(accion: "borrar") { id } }', 'operacion_no_clara'], ['{ contratos(accion: BORRAR) { id } }', 'operacion_no_clara'], ['{ contratos(filtro: { eliminar: 1 }) { id } }', 'parece_accion'],
     ['{ batch { a } }', 'varias_operaciones'], ['{ ...F } fragment F on Query { borrar }', 'graphql_ilegible'], ['{ ... on Query { borrar } }', 'graphql_ilegible'],
     ['{ contratos @ejecuta { id } }', 'graphql_ilegible'], ['{ contratos { id }', 'graphql_ilegible'], ['{ __schema { types { name } } }', 'graphql_ilegible'], ['type A { a: Int }', 'graphql_ilegible'],
   ])('no ofrece %s', (source, expected) => { expect(problem(query(source))).toBe(expected); });
+  it.each([
+    '{ clientes { borrar(id: 5) } }', '{ admin { deleteUser } }', '{ admin { a { b { eliminar } } } }', '{ admin { x: deleteUser { id } } }', '{ admin { ... on Admin { deleteUser } } }', '{ admin { ...F } } fragment F on Admin { a { deleteUser } }',
+    '{ admin { ...F } } fragment F on Admin { a { ...G } } fragment G on A { deleteUser }', '{ admin { ...F } } fragment F on Admin { ...F }', '{ admin { ...F } }', '{ admin { id } } fragment F on Admin { id }',
+    '{ clientes(acciones: ["borrar"]) { id } }', '{ clientes(x: ["borrar"]) { id } }', '{ clientes(x: [[BORRAR]]) { id } }', '{ clientes(accion: ["listar"]) { id } }', '{ clientes(x: { accion: 7 }) { id } }', '{ clientes { pagos(accion: "borrar") { id } } }',
+    'query($a: String) { clientes(accion: $a) { id } }', 'query($a: String = "borrar") { clientes(x: $a) { id } }', 'query($a: DeleteInput) { clientes(x: $a) { id } }', '{ clientes { batch { id } } }', '{ clientes { __schema { x } } }', '{ clientes(password: "x") { id } }',
+  ])('mira todos los niveles: %s', source => { expect(problem(query(source))).not.toBe('se ofrece'); });
+  it('enseña todo lo que pide y el valor que elige la operación', () => {
+    expect(offer(query('{ clientes(accion: "listar", estado: 1) { id ...F ... on Cliente { saldo } } } fragment F on Cliente { pagos { total __typename } }'))).toMatchObject({
+      graphql: ['clientes(accion, estado).id', 'clientes(accion, estado).pagos.total', 'clientes(accion, estado).saldo'], operations: [{ field: 'accion', value: 'listar' }] });
+  });
   it('ni consultas guardadas, ni por lotes, ni con otro nombre, ni fuera de JSON', () => {
     for (const body of [{ id: 'abc' }, { extensions: { persistedQuery: { sha256Hash: 'ab' } } }, { query: '{ a }', extensions: {} }, { query: null }, { operationName: 'A', variables: {} }]) expect(problem(json('/graphql', body))).toBe('graphql_ilegible');
     expect(problem(json('/graphql', [{ query: '{ a }' }]))).toBe('varias_operaciones');
