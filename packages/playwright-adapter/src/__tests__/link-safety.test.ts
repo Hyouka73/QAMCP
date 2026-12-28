@@ -242,7 +242,7 @@ describe('initial inventory over an application whose links act on GET', () => {
   const slug = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll(' ', '-');
 
   it.each(('Liquidación|Liquidaciones|Reestructuración|Reestructuras|Transferencias|SPEI|Domiciliación|Retiros|Devoluciones|Reembolsos|Capitalización|Autorizaciones|Timbrado|Ajustes|' +
-    'Quitas|Prórrogas|Renovaciones|Disposiciones|Traspaso|Condonación|Dispersión|Reversa|Desembolsos|Castigos|Corte de caja|Withdrawals|Settlements').split('|'))(
+    'Cobros|Abonos|Cargos|Conciliación|Conciliaciones|Venta de cartera|Cesión de cartera|Reactivación|Bloqueos|Asignación|Quitas|Prórrogas|Renovaciones|Disposiciones|Traspaso|Condonación|Dispersión|Reversa|Desembolsos|Castigos|Corte de caja|Withdrawals|Settlements').split('|'))(
     'does not let anyone choose "%s"', name => {
       expect(linkRisk('/a', named(name))).toBe('ACTION_LINK_NOT_VISITED');
       expect(linkRisk('/' + slug(name), named('Ver'))).toBe('ACTION_LINK_NOT_VISITED');
@@ -255,7 +255,7 @@ describe('initial inventory over an application whose links act on GET', () => {
     }
   });
 
-  it('opens 36 of the 40 sections of a financial menu', async () => {
+  it('opens 35 of the 40 sections of a financial menu', async () => {
     const menu = ('Inicio|Cuentas por cobrar|Cuentas por pagar|Pagos|Cobranza|Dispersiones|Estados de cuenta|Solicitudes|Cancelaciones|Clientes|Créditos|Préstamos|Cartera|' +
       'Cartera vencida|Amortizaciones|Tablas de amortización|Intereses|Comisiones|Tasas|Productos|Garantías|Avales|Buró de crédito|Expedientes|Contratos|Firmas|Facturas|' +
       'Pólizas|Bancos|Conciliaciones|Movimientos|Depósitos|Retiros|Transferencias|Fondeo|Inversionistas|Reportes|Auditoría|Usuarios|Configuración').split('|');
@@ -263,7 +263,7 @@ describe('initial inventory over an application whose links act on GET', () => {
     for (const half of [menu.slice(0, 20), menu.slice(20)]) {
       (await explore(() => `<nav>${half.map(name => `<a href="/${slug(name)}">${name}</a>`).join('')}</nav>`)).hits.forEach(hit => opened.add(hit.slice(5)));
     }
-    expect(menu.filter(name => !opened.has(slug(name)))).toEqual(['Dispersiones', 'Cancelaciones', 'Retiros', 'Transferencias']);
+    expect(menu.filter(name => !opened.has(slug(name)))).toEqual(['Dispersiones', 'Cancelaciones', 'Conciliaciones', 'Retiros', 'Transferencias']);
   }, 120000);
 
   it.each([['plain', ''], ['data-action', ' data-action="click->menu#select"'], ['icons', '']])(

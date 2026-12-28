@@ -155,9 +155,12 @@ export class BlackBoxCrawler {
     const enqueued = new Set(queue.map(item => item.url));
     const attempted = new Set((inventory?.inspectedPathnames ?? []).map(path => new URL(path, target.origin).href));
     const redact = this.dependencies.redact ?? ((text: string) => text);
-    // An address that contains a known secret is counted but never written down.
+    const refused = new BlockedPageRequests(target.origin, redact);
+    refused.names.learnSection(target.pathname);
+    for (const item of queue) refused.names.learnSection(new URL(item.url).pathname);
+    // An address that contains a known secret, or that leads to one record, is counted but never written down.
     const printable = (url: URL) => {
-      try { const path = decodeURIComponent(url.pathname); return redact(path) === path; } catch { return false; }
+      try { const path = decodeURIComponent(url.pathname); return redact(path) === path && !(inventory && refused.names.leadsToRecord(path)); } catch { return false; }
     };
     const recordNavigation = (url: URL, depth: number) => {
       const route = record(url.href, depth);
@@ -171,7 +174,6 @@ export class BlackBoxCrawler {
     const transportLimits: ReconLimits = { max_requests: limits.max_requests, max_received_bytes: limits.max_bytes,
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
-    const refused = new BlockedPageRequests(target.origin, redact);
     const pageData = new PageData();
     const assetBudget = emptyBudget();
     const dataBudget = emptyBudget();
@@ -372,7 +374,7 @@ export class BlackBoxCrawler {
             if (allowEntryRedirect) {
               // Servlet containers may include a session ID before the client has cookies.
               next.pathname = next.pathname.replace(/;jsessionid=[a-z\d._-]+(?=\/|$)/gi, '');
-              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !addressRisk(path))) entryRedirects.add(next.href);
+              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !addressRisk(path))) { entryRedirects.add(next.href); refused.names.learnSection(next.pathname); }
             }
             const destination = recordNavigation(next, item.depth);
             if (entryRedirects.has(next.href) && destination.authorized_index === undefined) {
@@ -465,6 +467,11 @@ export class BlackBoxCrawler {
             evidence_id: evidenceId, controls: dom.controls, links: [], menus: dom.menus,
             headings: dom.headings, forms: dom.forms, truncated: dom.truncated };
           route.state = 'visited'; route.view_id = view.id; result.views.push(view);
+          // The menu names the sections of the system. Any other link is compared with them.
+          if (inventory) for (const link of dom.links) {
+            if (link.place !== 'menu' && link.place !== 'menu_plegado' && !link.menu) continue;
+            try { const url = new URL(link.href); if (url.origin === target.origin && publicPath(url)) refused.names.learnSection(url.pathname); } catch { /* Not an address. */ }
+          }
           const candidates = new Map<string, number>();
           // One risky name is enough, even if another link to the same address looks harmless.
           const risks = new Map<string, NonNullable<ReturnType<typeof linkRisk>>>();
@@ -513,7 +520,7 @@ export class BlackBoxCrawler {
               if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
             }
             if (inventory?.followObservedNavigation && !inventory.noteLinksOnly && link.navigation && !link.download &&
-              linked.origin === target.origin && inventoryPath(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
+              linked.origin === target.origin && inventoryPath(linked) && printable(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
             const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
             if (risk && candidate.state === 'candidate') {
               candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;

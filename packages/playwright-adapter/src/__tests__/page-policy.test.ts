@@ -206,6 +206,18 @@ describe('shape of a blocked request', () => {
     expect(requestShape('{"oficina":1,"page":2}', 'application/json')).toBe('{ {…}: número, page: número }');
   });
 
+  it('writes no address or link that carries the name of a person', async () => {
+    const system = await listen(path => path === '/app.js' ? { type: 'text/javascript', body: `for (const u of ['/clientes/ana' + 'bel', '/api/persona/Rosal' + 'ba', '/reportes/ventas/lista']) fetch(u, { method: 'POST' }); const persona = 'lista';` }
+      : { body: path === '/clientes' ? '<nav><a href="/reportes/ventas">Ventas</a></nav><main><h1>Clientes</h1><a href="/clientes/rosalba">Rosalba Inventada</a><a href="/ficha/anabel/persona">Anabel Inventada</a><a href="/novedades">Novedades</a></main><script src="/app.js"></script>'
+        : '<nav><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>' });
+    const result = await explore(system.origin);
+    expect(JSON.stringify(result)).not.toMatch(/anabel|rosalba/i);
+    expect(system.hits.join()).not.toMatch(/anabel|rosalba/i);
+    expect(result.blocked_requests!.items.map(item => item.address).sort()).toEqual(['/api/persona/{…}', '/clientes/{…}', '/reportes/ventas/lista']);
+    expect(result.routes.flatMap(route => route.observed_public_pathname ?? []).sort()).toEqual(['/', '/clientes', '/novedades', '/reportes/ventas']);
+    expect(result.routes.filter(route => !route.observed_public_pathname)).toHaveLength(2);
+  }, 60_000);
+
   it('does not take the code inside the page as code of the system', async () => {
     const system = await listen(() => ({ body: `<h1>Inicio</h1><script>const Rosalbina = 1; fetch('/lista', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'Rosalbina=1' })</script>` }));
     const result = await explore(system.origin);
