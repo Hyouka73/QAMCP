@@ -1,32 +1,42 @@
 import { expect, it } from 'vitest';
 
-import { isEmptyRequest, planFromInventory } from '../application/plan-from-inventory.js';
+import { isEmptyRequest, planFromInventory, takePlanRequest } from '../application/plan-from-inventory.js';
 
 type Input = Parameters<typeof planFromInventory>[0];
+const plan = (request: string, only?: string[]) => planFromInventory({ request, only, context: { _version: '1.0', project_name: 'demo' } as Input['context'],
+  coverage: { candidate_modules: [{ key: 'cartera', path: '/cartera' }, { key: 'pagos', path: '/pagos' }] } as unknown as Input['coverage'] });
 const objective = (request: string, only?: string[]): string => {
-  const plan = planFromInventory({ request, only, context: { _version: '1.0', project_name: 'demo' },
-    coverage: { candidate_modules: [{ key: 'pedidos', path: '/pedidos' }, { key: 'pagos', path: '/pagos' }] } as unknown as Input['coverage'] });
-  if ('missing' in plan) throw new Error('faltan secciones');
-  return plan.context.objective ?? '';
+  const made = plan(request, only);
+  if ('missing' in made) throw new Error('faltan secciones');
+  return made.context.objective ?? '';
 };
-const SECTIONS = 'Probar estas secciones, en el orden pedido: ';
+const SECTIONS = 'Probar estas secciones, en este orden: cartera, pagos';
+const REST = '. Hay una parte de la petición que no entendí';
 
 it.each([
-  'Prueba pedidos, entra con ana y la contraseña girasol', 'Prueba pedidos. clave: Hola', 'Prueba los pedidos con el usuario ana, girasol',
-  'Prueba los pedidos con ana/girasol7', 'entra como ana girasol y prueba los pedidos', 'Prueba los pedidos con ana y Girasol!2', 'Test the orders, user ana password sunflower',
-  'Prueba pedidos, NIP 4821', 'Prueba los pedidos con ana 482190', 'Prueba los pedidos, correo ana@example.test girasol', 'Accede con ana y girasol y prueba pedidos',
-  'Prueba pedidos, la contrasen\u0303a es girasol', 'Prueba pedidos, iniciando sesión con ana girasol', 'dos cuentas: ana girasol y luis margarita, prueba pedidos',
-])('no guarda las palabras de una petición que habla de un acceso: %s', request => {
-  expect(objective(request)).toBe(SECTIONS + 'pedidos, pagos');
+  'Prueba cartera, métete con ana girasol', 'Prueba cartera con ana/girasol', 'Prueba cartera; mi contra es girasol', 'autentícate con ana girasol',
+  'psw girasol', '$girasol', 'Prueba cartera, entra con ana y la contraseña girasol', 'GIRASOL', 'prueba cartera ana girasol', 'girasol girasol cartera',
+  'Prueba cartera con ana:girasol@sitio', 'cartera (girasol)', 'Test cartera, user ana password girasol', 'gira\u0301sol cartera',
+])('no conserva ninguna palabra de la petición que QAP no conoce: %s', request => {
+  expect(objective(request)).toBe(SECTIONS + REST);
+  expect(JSON.stringify(plan(request))).not.toMatch(/gira|ana\b/i);
 });
 
-it.each(['Quiero probar los pedidos y sus pagos', 'Prueba el flujo completo de un pedido, desde el alta hasta el pago',
-  'Revisa que los 3 pagos del pedido se puedan consultar'])('conserva una petición corriente: %s', request => {
-  expect(objective(request)).toBe(request);
+it('nombra las acciones con sus propias palabras y dice si dejó algo fuera', () => {
+  expect(objective('Prueba el flujo completo: alta, dispersión, cobro y cancelación')).toBe(SECTIONS + '. Acciones: alta, desembolso, pago, reversa');
+  expect(objective('Quiero probar la cartera')).toBe(SECTIONS);
+  expect(objective('Prueba el pago con girasol')).toBe(SECTIONS + '. Acciones: pago' + REST);
 });
 
-it('respeta el orden en que la persona pidió las secciones', () => {
-  expect(objective('Prueba con la cuenta de ana', ['/pagos', 'pedidos', 'pagos'])).toBe(SECTIONS + 'pagos, pedidos');
+it('respeta el orden en que la persona pidió las secciones y no repite un nombre que no conoce', () => {
+  expect(objective('cartera', ['/pagos', 'cartera', 'pagos'])).toBe('Probar estas secciones, en este orden: pagos, cartera');
+  expect(plan('cartera', ['cartera', 'girasol'])).toEqual({ missing: 1 });
+});
+
+it('la petición sale de los argumentos antes de que nadie más los lea', () => {
+  const params = { arguments: { targetPath: 'x', desde_inventario: { peticion: 'ana girasol', modulos: ['pagos'], nota: 'girasol' } } as Record<string, unknown> };
+  expect(takePlanRequest(params)).toBe('ana girasol');
+  expect(params.arguments).toEqual({ targetPath: 'x', desde_inventario: { modulos: ['pagos'] } });
 });
 
 it.each(['', '  \n', '...', '12', '<cualquier cosa>', ' <lo que pidió la persona, sin cuentas ni contraseñas> '])('no acepta como petición: %j', request => {

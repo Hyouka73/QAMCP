@@ -130,13 +130,12 @@ import { MODULE_ACTIONS } from './handlers/module-operations.js';
 import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
-import { CHAT_HISTORY_NOTICE, chatAccessMessage, projectRedaction, requestChatConsent, requestInstalledBrowser, requestLoginRetry, requestVisibleBrowser, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestInstalledBrowser, requestLoginRetry, requestVisibleBrowser, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
 import { captureVerifiedHandoff } from './verified-handoff.js';
 import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
-import { sanitizeDossierText } from './application/discovery-dossier.js';
-import { pendingConfirmations, isEmptyRequest, planFromInventory, withoutConfirmationGaps } from './application/plan-from-inventory.js';
+import { pendingConfirmations, isEmptyRequest, planFromInventory, takePlanRequest, withoutConfirmationGaps } from './application/plan-from-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
 import { purgeRootAuthorizations } from './application/root-authorization-cleanup.js';
 import { PlanHandler } from './handlers/plan.handler.js';
@@ -897,6 +896,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     // The access given in the chat leaves the arguments here, so no log, check or handler below ever sees it.
     const chatCredential = request.params.name === 'qap_start' ? takeChatCredential(request.params) : undefined;
     if (chatCredential === 'invalid') return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
+    // A request may carry a password in any words. It leaves the arguments here too, and only what QAP recognizes of it goes on.
+    const planRequest = request.params.name === 'qap_session_plan' ? takePlanRequest(request.params) : undefined;
     if (containsAgentAuthMaterial(request.params.arguments, request.params.name === 'qap_auth_add') ||
         (request.params.name === 'qap_auth_add' && Object.keys(request.params.arguments ?? {}).some(key =>
           key !== 'conversation_id' && !Object.hasOwn(authInputProperties, key)))) {
@@ -2987,7 +2988,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           const storage = new FileSystemStorage({ rootDir });
           let lifecycleState = await storage.getLifecycleState();
           eventPhase = lifecycleState.phase;
-          const fromInventory = args.desde_inventario as { peticion: string; modulos?: string[] } | undefined;
+          const fromInventory = args.desde_inventario as { modulos?: string[] } | undefined;
           let inventoryRead: { coverage: ReturnType<typeof initialInventoryCoverage>; entry?: string; profile?: AuthProfileRecord } | undefined;
           const activeProject = applicationService?.findActiveProjectByRoot(rootDir);
           const requestedTenant = typeof args.tenant_id === 'string' && args.tenant_id.trim()
@@ -3041,11 +3042,10 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                 fase: lifecycleState.phase, desbloquear_con: { tool: 'qap_status', descripcion: lifecycleState.session?.plan?.length
                   ? 'Ya hay un plan. Sigue siguiente_accion, o añade secciones con modules.' : 'Explora primero la entrada y las secciones que pide la persona.' } }, true);
             }
-            if (isEmptyRequest(fromInventory.peticion)) {
+            if (isEmptyRequest(planRequest ?? '')) {
               return canonicalResult({ status: 'blocked', code: 'request_required', fase: lifecycleState.phase, campo: 'desde_inventario.peticion',
                 desbloquear_con: { tool: 'qap_session_plan', descripcion: 'Escribe en peticion lo que pidió la persona, con sus palabras y sin cuentas ni contraseñas.' } }, true);
             }
-            const hidden = await projectRedaction(applicationService!, activeProject!.project_id, rootDir);
             const contextFile = join(qaDir, 'project', 'context.yaml');
             const damaged = (archivo: string) => canonicalResult({ status: 'blocked', code: 'project_file_corrupt', fase: lifecycleState.phase, archivo,
               razon: `El archivo '${archivo}' está dañado y QAP no puede leerlo. No se cambió nada.`,
@@ -3059,7 +3059,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             };
             const saved = readYaml(contextFile);
             if (saved === undefined) return damaged('.qa/project/context.yaml');
-            const inferred = planFromInventory({ request: sanitizeDossierText(hidden(fromInventory.peticion), 500) ?? '', only: fromInventory.modulos, entry: inventoryRead.entry,
+            const inferred = planFromInventory({ request: planRequest!, only: fromInventory.modulos, entry: inventoryRead.entry,
               coverage: inventoryRead.coverage, profile: inventoryRead.profile,
               context: { _version: '1.0', project_name: activeProject!.name, ...saved } });
             if ('missing' in inferred) {

@@ -225,7 +225,7 @@ describe('exploración en dos pasos', () => {
     expect(await plan()).toMatchObject({ status: 'blocked', code: 'initial_inventory_required' });
     await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]);
     expect((await next()).siguiente_accion).toMatchObject({ tipo: 'trabajo', tool: 'qap_session_plan', parametros: { desde_inventario: {} } });
-    expect(await plan({ modulos: ['informes'] })).toMatchObject({ status: 'blocked', code: 'sections_not_explored', sin_explorar: ['informes'] });
+    expect(await plan({ modulos: ['informes'] })).toMatchObject({ status: 'blocked', code: 'sections_not_explored', sin_explorar: 1 });
     // A blank request, or the example of the suggested step, is not something the person asked.
     for (const peticion of ['   ', '...', '<lo que pidió la persona, sin cuentas ni contraseñas>']) {
       expect(await plan({ peticion })).toMatchObject({ status: 'blocked', code: 'request_required' });
@@ -246,7 +246,8 @@ describe('exploración en dos pasos', () => {
     const themes = (done.por_confirmar as Answer[]).map(item => item.tema);
     expect(themes).toEqual(['objetivo', 'roles', 'flujos importantes', 'reglas del negocio', 'acceso']);
     const context = readFileSync(join(rig.workspace, '.qa/project/context.yaml'), 'utf8');
-    expect(context).toContain('Prueba los pedidos');
+    expect(context).toContain('Probar estas secciones, en este orden: pedidos');
+    expect(context).not.toContain('Prueba los pedidos');
     expect(context).not.toMatch(/source: (?:user|prd)|declared: true/);
     const after = await next();
     expect(after).toMatchObject({ fase: 'WORKING', siguiente_accion: { tipo: 'trabajo' } });
@@ -259,14 +260,27 @@ describe('exploración en dos pasos', () => {
     expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
   }, 240_000);
 
-  it('una contraseña escrita en la petición y no guardada no llega al disco ni a la respuesta', async () => {
+  it('la petición no llega al disco, a los registros ni a la respuesta, tampoco cuando falla', async () => {
     const rig = await setup({ '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>', '/pedidos': '<h1>Pedidos</h1>', '/clientes': '<h1>Clientes</h1>' });
+    const answers: Answer[] = [];
+    const plan = async (extra: Answer = {}) => {
+      answers.push(await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, métete con anabel girasolina', ...extra } }));
+      return answers.at(-1)!;
+    };
     await rig.call('qap_start', { base_url: rig.url });
+    expect(await plan()).toMatchObject({ code: 'initial_inventory_required' });
     await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Lo pidió' }]);
-    const done = await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, entra con anabel y la contraseña Trq7291x', modulos: ['clientes', 'pedidos'] } });
-    expect(done, JSON.stringify(done)).toMatchObject({ fase: 'WORKING' });
-    expect((done.por_confirmar as Answer[])[0]).toEqual({ tema: 'objetivo', supuse: 'Probar estas secciones, en el orden pedido: clientes, pedidos' });
+    expect(await plan({ modulos: ['girasolina'] })).toMatchObject({ code: 'sections_not_explored', sin_explorar: 1 });
+    await plan({ peticion: ['girasolina'] });
+    await plan({ peticion: 'girasolina '.repeat(200), modulos: 'girasolina' , nota: 'girasolina' });
+    const contextFile = join(rig.workspace, '.qa/project/context.yaml');
+    const made = answers.find(answer => answer.fase === 'WORKING') ?? await plan({ modulos: ['clientes', 'pedidos'] });
+    expect(made, JSON.stringify(made)).toMatchObject({ fase: 'WORKING' });
+    expect((made.por_confirmar as Answer[])[0].supuse).toContain('Hay una parte de la petición que no entendí');
+    expect(await plan()).toMatchObject({ code: 'plan_already_defined' });
+    answers.push(await rig.call('qap_status'));
+    expect(readFileSync(contextFile, 'utf8')).toContain('Probar estas secciones');
     const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
-    expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(done)).not.toMatch(/Trq7291x|anabel/);
+    expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(answers)).not.toMatch(/girasolina|anabel/i);
   }, 240_000);
 });
