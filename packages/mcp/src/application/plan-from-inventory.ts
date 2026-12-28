@@ -1,5 +1,5 @@
 import type { CanExitOnboardingContext } from '@qap/engine';
-import { isValidRoleName, type AuthProfileRecord, type SessionAuthConfig } from '@qap/shared';
+import { describedSecrets, isValidRoleName, type AuthProfileRecord, type SessionAuthConfig } from '@qap/shared';
 
 import type { initialInventoryCoverage } from './initial-inventory.js';
 
@@ -7,6 +7,18 @@ type Context = CanExitOnboardingContext;
 type Coverage = ReturnType<typeof initialInventoryCoverage>;
 
 const confirmed = (source: unknown): boolean => source === 'user' || source === 'prd';
+
+/** The person talks about how to get in, so a password may be anywhere in the sentence, also without a word that names it. */
+const NAMES_ACCESS = /(?<!\p{L})(?:usuari[oa]s?|users?|usernames?|cuentas?|accounts?|contrase(?:ñ|n)as?|claves?|pass(?:word|code|phrase)?s?|pwd|pins?|nips?|tokens?|credencial(?:es)?|credentials?|c[oó]digos?|acces[oa]s?|acced\p{L}*|log[ -]?ins?|loguea\p{L}*|sesi[oó]n(?:es)?|session|correos?|e-?mails?|(?:entr|ingres|inici)\p{L}*\s+(?:sesi[oó]n|con|como|usando)|sign[ -]?in|log[ -]?in)(?!\p{L})/iu;
+/** Written like a value and not like a word: with figures or signs inside. */
+const LOOKS_LIKE_VALUE = /\p{L}[^\s\p{L}]*\d|\d[^\s\p{L}]*\p{L}|\p{L}[@#$%^&+=~|\\!*]+[\p{L}\d]|\p{Ll}\p{Lu}|\d{4}/u;
+
+/** Its words are kept only when nothing in them can be an access. Without them, the sections say what was asked. */
+const safeToKeep = (request: string): boolean =>
+  ![...describedSecrets(request)].length && !NAMES_ACCESS.test(request) && !LOOKS_LIKE_VALUE.test(request);
+
+/** Nothing was asked: it is blank, or it is the example of the suggested step. */
+export const isEmptyRequest = (request: string): boolean => !/\p{L}{2}/u.test(request) || /^\s*<[^>]*>\s*$/.test(request) || request.includes('lo que pidió la persona');
 
 export interface InventoryPlan {
   readonly context: Context;
@@ -27,18 +39,20 @@ export function planFromInventory(input: {
   /** Where the exploration started. */
   readonly entry?: string;
 }): InventoryPlan | { readonly missing: readonly string[] } {
-  const { request, coverage, profile, only } = input;
+  const { coverage, profile, only } = input;
+  const request = input.request.normalize('NFC').trim();
   const available = coverage.candidate_modules.map(module => ({ module: module.key, path: module.path }));
   const missing = only?.filter(name => !available.some(item => item.module === name || item.path === name)) ?? [];
   if (missing.length) return { missing };
   // The entry was read to find the sections. It is a module of its own only when there is nothing else.
   const sections = available.filter(item => item.path !== '/' && item.path !== input.entry);
-  const chosen = only?.length ? available.filter(item => only.includes(item.module) || only.includes(item.path)) : sections.length ? sections : available;
+  const chosen = only?.length ? [...new Set(only.map(name => available.find(item => item.module === name || item.path === name)!))] : sections.length ? sections : available;
   const modules = chosen.map((item, index) => ({ ...item, priority: index < 3 ? 'high' as const : 'medium' as const }));
 
   const context: Context = { ...input.context };
   if (!confirmed(context.objective_source)) {
-    context.objective = request.length < 20 ? `Probar lo que pidió la persona: ${request}` : request;
+    context.objective = !safeToKeep(request) ? `Probar estas secciones, en el orden pedido: ${modules.map(item => item.module).join(', ')}`.slice(0, 500)
+      : request.length < 20 ? `Probar lo que pidió la persona: ${request}` : request;
     context.objective_source = 'inferred';
   }
   if (!context.roles?.some(role => confirmed(role.source))) {

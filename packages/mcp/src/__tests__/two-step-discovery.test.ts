@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -226,6 +226,18 @@ describe('exploración en dos pasos', () => {
     await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]);
     expect((await next()).siguiente_accion).toMatchObject({ tipo: 'trabajo', tool: 'qap_session_plan', parametros: { desde_inventario: {} } });
     expect(await plan({ modulos: ['informes'] })).toMatchObject({ status: 'blocked', code: 'sections_not_explored', sin_explorar: ['informes'] });
+    // A blank request, or the example of the suggested step, is not something the person asked.
+    for (const peticion of ['   ', '...', '<lo que pidió la persona, sin cuentas ni contraseñas>']) {
+      expect(await plan({ peticion })).toMatchObject({ status: 'blocked', code: 'request_required' });
+    }
+    const contextFile = join(rig.workspace, '.qa/project/context.yaml');
+    const intact = readFileSync(contextFile);
+    for (const broken of ['objective: [sin cerrar', '- una lista']) {
+      writeFileSync(contextFile, broken);
+      expect(await plan()).toMatchObject({ status: 'blocked', code: 'project_file_corrupt', archivo: '.qa/project/context.yaml' });
+      expect(readFileSync(contextFile, 'utf8')).toBe(broken);
+    }
+    writeFileSync(contextFile, intact);
     expect((await next()).fase).toBe('ONBOARDING');
     const done = await plan({ modulos: ['pedidos'] });
     expect(done, JSON.stringify(done)).toMatchObject({ status: 'success', fase: 'WORKING', auth: { required: false, source: 'inferred' }, siguiente_accion: { tipo: 'trabajo' } });
@@ -240,5 +252,21 @@ describe('exploración en dos pasos', () => {
     expect(after).toMatchObject({ fase: 'WORKING', siguiente_accion: { tipo: 'trabajo' } });
     expect(after.por_confirmar).toHaveLength(5);
     expect(await plan()).toMatchObject({ status: 'blocked', code: 'plan_already_defined' });
+    // Every suggested step can be followed as it comes.
+    const action = (await next()).siguiente_accion as { tool: string; parametros?: Answer };
+    const proposed = await rig.call(action.tool, action.parametros ?? {});
+    const follow = proposed.siguiente_accion as { tool: string; parametros?: Answer };
+    expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
+  }, 240_000);
+
+  it('una contraseña escrita en la petición y no guardada no llega al disco ni a la respuesta', async () => {
+    const rig = await setup({ '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>', '/pedidos': '<h1>Pedidos</h1>', '/clientes': '<h1>Clientes</h1>' });
+    await rig.call('qap_start', { base_url: rig.url });
+    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Lo pidió' }]);
+    const done = await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, entra con anabel y la contraseña Trq7291x', modulos: ['clientes', 'pedidos'] } });
+    expect(done, JSON.stringify(done)).toMatchObject({ fase: 'WORKING' });
+    expect((done.por_confirmar as Answer[])[0]).toEqual({ tema: 'objetivo', supuse: 'Probar estas secciones, en el orden pedido: clientes, pedidos' });
+    const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
+    expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(done)).not.toMatch(/Trq7291x|anabel/);
   }, 240_000);
 });

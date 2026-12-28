@@ -136,7 +136,7 @@ import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { sanitizeDossierText } from './application/discovery-dossier.js';
-import { pendingConfirmations, planFromInventory, withoutConfirmationGaps } from './application/plan-from-inventory.js';
+import { pendingConfirmations, isEmptyRequest, planFromInventory, withoutConfirmationGaps } from './application/plan-from-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
 import { purgeRootAuthorizations } from './application/root-authorization-cleanup.js';
 import { PlanHandler } from './handlers/plan.handler.js';
@@ -3041,9 +3041,24 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                 fase: lifecycleState.phase, desbloquear_con: { tool: 'qap_status', descripcion: lifecycleState.session?.plan?.length
                   ? 'Ya hay un plan. Sigue siguiente_accion, o añade secciones con modules.' : 'Explora primero la entrada y las secciones que pide la persona.' } }, true);
             }
+            if (isEmptyRequest(fromInventory.peticion)) {
+              return canonicalResult({ status: 'blocked', code: 'request_required', fase: lifecycleState.phase, campo: 'desde_inventario.peticion',
+                desbloquear_con: { tool: 'qap_session_plan', descripcion: 'Escribe en peticion lo que pidió la persona, con sus palabras y sin cuentas ni contraseñas.' } }, true);
+            }
             const hidden = await projectRedaction(applicationService!, activeProject!.project_id, rootDir);
             const contextFile = join(qaDir, 'project', 'context.yaml');
-            const saved = existsSync(contextFile) ? YAML.parse(readFileSync(contextFile, 'utf-8')) : null;
+            const damaged = (archivo: string) => canonicalResult({ status: 'blocked', code: 'project_file_corrupt', fase: lifecycleState.phase, archivo,
+              razon: `El archivo '${archivo}' está dañado y QAP no puede leerlo. No se cambió nada.`,
+              desbloquear_con: { tool: 'qap_status', descripcion: `Corrige o restaura '${archivo}' y repite este paso.` } }, true);
+            const readYaml = (file: string): Record<string, unknown> | null | undefined => {
+              if (!existsSync(file)) return null;
+              try {
+                const value: unknown = YAML.parse(readFileSync(file, 'utf-8'));
+                return value === null ? null : typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+              } catch { return undefined; }
+            };
+            const saved = readYaml(contextFile);
+            if (saved === undefined) return damaged('.qa/project/context.yaml');
             const inferred = planFromInventory({ request: sanitizeDossierText(hidden(fromInventory.peticion), 500) ?? '', only: fromInventory.modulos, entry: inventoryRead.entry,
               coverage: inventoryRead.coverage, profile: inventoryRead.profile,
               context: { _version: '1.0', project_name: activeProject!.name, ...saved } });
@@ -3053,7 +3068,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                 desbloquear_con: { tool: 'qap_discover', descripcion: 'Explora esas secciones con visit, o elige entre las disponibles.' } }, true);
             }
             const envsFile = join(qaDir, 'project', 'environments.yaml');
-            const gaps = withoutConfirmationGaps(canExitOnboarding(inferred.context, existsSync(envsFile) ? YAML.parse(readFileSync(envsFile, 'utf-8')) : null).faltantes);
+            const environments = readYaml(envsFile);
+            if (environments === undefined) return damaged('.qa/project/environments.yaml');
+            const gaps = withoutConfirmationGaps(canExitOnboarding(inferred.context, environments).faltantes);
             if (gaps.length || !inferred.modules.length || !new SchemaValidator().validateProjectContext(inferred.context).valid) {
               return canonicalResult({ status: 'blocked', code: 'inventory_plan_incomplete', fase: lifecycleState.phase, faltantes: gaps,
                 desbloquear_con: { tool: 'qap_status' } }, true);

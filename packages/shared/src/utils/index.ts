@@ -29,3 +29,4 @@ export { normalizeSlug } from './slug-utils.js';
 export { addressKey, addressRisk, assetNameAllowed, isActionAddress, linkRisk, textRisk, type LinkRisk, type ObservedLinkName } from './link-safety.js';
 export * from './browser-choice.js';
 export * from './tab-storage.js';
+export { describedSecrets } from './described-secret.js';
