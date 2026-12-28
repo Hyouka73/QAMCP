@@ -9,6 +9,7 @@ import {
   generateJunitReport,
   generateJsonReport,
   generateMarkdownReport,
+  operationsSummary,
 } from '@qap/reporter';
 import { hasCommittedRun } from '@qap/playwright-runner';
 import { SchemaValidator, type ExecutionResult } from '@qap/shared';
@@ -452,6 +453,7 @@ export class ReportHandler implements IMcpToolHandler {
       ...(resolvedAttemptId ? { attempt_id: resolvedAttemptId } : {}),
       ...(resolvedArtifacts ? { artifacts: resolvedArtifacts } : {}),
       ...(evidence.timeline ? { timeline: evidence.timeline } : {}),
+      ...(evidence.operations ? { operations: evidence.operations, aviso_operaciones: operationsSummary(evidence).warning } : {}),
       ...(canonicalExecutionSummary ? { canonical_execution_summary: canonicalExecutionSummary } : {}),
       ...(publication
         ? {

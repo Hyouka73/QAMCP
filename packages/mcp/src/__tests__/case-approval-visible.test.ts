@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { ElicitRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { EphemeralCredentialProvider } from '@qap/auth';
+import type { ServiceTestCaseRecord } from '@qap/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { QapApplicationService } from '../application/application-service.js';
+import { ClientElicitationHumanReviewGateway } from '../client-elicitation-authorizers.js';
+import { runConversationalCaseWorkflow } from '../handlers/conversational-case-workflow.js';
+import { hideSecretsInOutput } from '../output-redaction.js';
+import { authorizeEffect } from '../roles/effect-gate.js';
+import type { PermissionStore } from '../roles/permission-store.js';
+
+type Step = Record<string, unknown>;
+const open: Step = { type: 'navigate', url: 'http://127.0.0.1:4100/pagar' };
+const see = (expected: string): Step => ({ type: 'assert', selector: '#resultado', assertion_type: 'contains', expected });
+const pay = (fields: Step = {}): Step => ({
+  type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago',
+  amount: { selector: '#importe', value: '500.00', currency: 'MXN' }, destination: { selector: '#destino', value: 'CR-20451' },
+  requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino', ...fields }],
+  result: { selector: '#resultado', success: 'Pago aplicado' },
+});
+
+describe('nadie aprueba un caso que no ve entero', () => {
+  let base: string, folder: string, service: QapApplicationService, projectId: string, server: Server, client: Client, forms: string[], answer: ElicitResult;
+
+  beforeEach(async () => {
+    base = mkdtempSync(join(tmpdir(), 'qap-aprobar-'));
+    folder = join(base, 'proyecto');
+    mkdirSync(folder);
+    service = new QapApplicationService({ hostRootDir: join(base, 'host'), projectOperationDirectory: join(base, 'host'), credentialProvider: new EphemeralCredentialProvider() });
+    projectId = service.createProject({ name: 'Caja', canonicalRoot: folder, mode: 'investigate_and_test' }).project.project_id;
+    service.upsertEnvironment({ projectId, name: 'local', baseUrl: 'http://127.0.0.1:4100' });
+    vi.stubEnv('QAP_EFECTOS_LOCAL', '1');
+    forms = [];
+    answer = { action: 'accept', content: { decision: 'confirm' } };
+    // La misma salida que el servidor de verdad: el formulario pasa por el detector de secretos.
+    server = hideSecretsInOutput(new Server({ name: 's', version: '1' }, { capabilities: { tools: {} } }));
+    client = new Client({ name: 'c', version: '1' }, { capabilities: { elicitation: { form: {} } } });
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => { forms.push(params.message); return answer; });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(b);
+    await client.connect(a);
+  });
+  afterEach(async () => { vi.unstubAllEnvs(); await client.close(); service.close(); rmSync(base, { recursive: true, force: true, maxRetries: 5 }); });
+
+  async function approve(title: string, steps: Step[], outcome = 'Pago aplicado') {
+    const [item] = service.proposeModuleCases({ projectId, moduleKey: 'pagos', proposals: [{ title, expected_outcome: outcome, oracle_source: 'user',
+      expectation_metadata: { decision_status: 'accredited' }, steps: steps }] }).proposed;
+    const result = await runConversationalCaseWorkflow(folder, 'pagos', { action: 'approve_batch', case_ids: [item.case_id] },
+      { applicationService: service, ruleReviewGateway: new ClientElicitationHumanReviewGateway(() => server) });
+    return { result, status: service.block3.getCase(projectId, item.case_id)!.conformity_status };
+  }
+
+  it.each<[string, string, Step[]]>([
+    ['el título ya tapado', 'Pago con [REDACTED]', [open, see('Pago aplicado')]],
+    ['un paso ya tapado', 'Pago', [open, { type: 'fill', selector: '#nota', value: '[REDACTED]' }, see('Pago aplicado')]],
+    ['un secreto que el formulario taparía', 'La contraseña es girasol', [open, see('Pago aplicado')]],
+    ['un secreto en un paso', 'Entrar', [open, { type: 'fill', selector: '#password', value: 'Girasol#2026' }, see('Pago aplicado')]],
+    ['un secreto en un pago', 'Pago', [open, pay({ fields: { password: 'girasol123' } }), see('Pago aplicado')]],
+  ])('no pregunta ni aprueba con %s', async (_name, title, steps) => {
+    const { result, status } = await approve(title, steps);
+    expect(result).toMatchObject({ status: 'blocked', code: 'case_text_hidden' });
+    expect(forms).toEqual([]);
+    expect(status).toBe('proposed');
+  });
+
+  it.each<[string, string, Step[]]>([
+    ['un caso corriente', 'Alta de cliente', [open, see('Pago aplicado')]],
+    ['uno que nombra la contraseña sin decirla', 'Rechaza la contraseña incorrecta', [open, { type: 'fill', selector: '#password', value: '{{PASSWORD}}' }, see('Pago aplicado')]],
+    ['un pago con código técnico', 'Pago', [open, pay({ tokenFields: ['csrf_token'] }), see('Pago aplicado')]],
+  ])('enseña entero y aprueba %s', async (_name, title, steps) => {
+    const { result, status } = await approve(title, steps);
+    expect(result).toMatchObject({ status: 'approved' });
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).toContain(`(versión 1): ${title}`);
+    expect(forms[0]).not.toContain('REDACTED');
+    expect(status).toBe('approved');
+  });
+
+  it('una acción suelta con texto que llegaría tapado no se pregunta', async () => {
+    const store = { granted: () => Promise.resolve({ allowed: true }), withdrawalMark: () => Promise.resolve('1') } as unknown as PermissionStore;
+    const ask = (object: string) => authorizeEffect(server, store, 'ejecutor', { projectId, origin: 'http://127.0.0.1:4100', account: null },
+      { effect: 'borrar', object, count: 1 }, new AbortController().signal);
+    answer = { action: 'accept', content: { confirmar: true } };
+    expect(await ask(`La contraseña es girasol ${randomUUID().slice(0, 4)}`)).toEqual({ allowed: false, code: 'effect_object_unclear' });
+    expect(forms).toEqual([]);
+    expect(await ask('Factura 118')).toEqual({ allowed: true });
+    expect(forms[0]).toContain('«Factura 118»');
+  });
+});

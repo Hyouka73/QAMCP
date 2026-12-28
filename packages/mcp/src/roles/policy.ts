@@ -7,10 +7,11 @@ export const QAP_ROLES = ['orquestador', 'explorador', 'ejecutor', 'documentador
 export type QapRole = (typeof QAP_ROLES)[number];
 
 /** Efectos sobre el sistema probado que necesitan permiso expreso de la persona. */
-export const EFFECTS = ['crear', 'modificar', 'borrar', 'enviar'] as const;
+export const EFFECTS = ['crear', 'modificar', 'borrar', 'enviar', 'pagar', 'revertir', 'dispersar'] as const;
 export type Effect = (typeof EFFECTS)[number];
 
 export const PERMISSIONS_TOOL = 'qap_permisos';
+export const FLOW_TOOL = 'qap_flujo';
 
 type Args = Readonly<Record<string, unknown>>;
 type Rule = true | ((args: Args) => boolean);
@@ -41,6 +42,7 @@ const TOOL_POLICY: Readonly<Record<QapRole, Readonly<Record<string, Rule>>>> = {
     qap_status: true, qap_start: true, qap_init: true, qap_project: true, qap_context_set: true, qap_session_plan: true,
     qap_plan: true, qap_auth_add: true, qap_auth_list: true, qap_auth_provision: true, qap_rules_set: true, qap_report: true,
     qap_module_close: true, qap_session_close: true, [PERMISSIONS_TOOL]: true,
+    [FLOW_TOOL]: args => ['preparar', 'consultar', 'retirar'].includes(String(args.accion)),
   },
   explorador: {
     qap_status: true, qap_project: readProject, qap_auth_list: true, qap_discover: true, [PERMISSIONS_TOOL]: args => args.accion === 'consultar',
@@ -48,6 +50,7 @@ const TOOL_POLICY: Readonly<Record<QapRole, Readonly<Record<string, Rule>>>> = {
   ejecutor: {
     qap_status: true, qap_project: readProject, qap_auth_list: true, qap_test: true, qap_document_validate: true,
     [PERMISSIONS_TOOL]: args => args.accion === 'consultar',
+    [FLOW_TOOL]: args => ['ejecutar', 'comprobar', 'consultar'].includes(String(args.accion)),
   },
   documentador: {
     qap_status: true, qap_project: readProject, qap_context_ingest: true, qap_rules_set: proposeRules, qap_report: true,

@@ -159,6 +159,8 @@ import { parseRole } from './roles/policy.js';
 import { noWindowAccessAuthorizer, noWindowLogin, noWindowPrompt, noWindowWorkspaceAuthorizer } from './roles/no-windows.js';
 import { projectDirectory } from './roles/project-directory.js';
 import { RoleTransport } from './roles/role-transport.js';
+import { effectsEnabled } from './effects/flow-tool.js';
+import { flowSource } from './effects/flow-source.js';
 import { acknowledgeProjectInitialization, ProjectOperationError, ProjectReset, readProjectResetState, type ResetAuthorizer } from './project-reset.js';
 import { windowsProjectResetAuthorizer } from './project-reset-dialog.js';
 import { classifyQapFailure, conversationLogPath, isConversationId, isQapFailureResult, QapEventLog, type QapFailureCause } from './qap-event-log.js';
@@ -5713,7 +5715,8 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
     const service = composition.options.applicationService;
     if (role && !service) throw new Error('QAP_ROLE necesita el registro de proyectos de QAP.');
     await server.connect(role && service
-      ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env), server, projectDirectory(service)) : stdio);
+      ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env, service.credentialProvider), server, projectDirectory(service),
+        effectsEnabled(process.env) ? flowSource(service) : undefined) : stdio);
     console.error('[QAP MCP Server] Stdio ready', {
       pid: process.pid,
       build: process.env.QAP_BUILD_REVISION ?? 'development',

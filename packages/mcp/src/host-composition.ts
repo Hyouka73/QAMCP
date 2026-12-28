@@ -17,6 +17,7 @@ import { SqliteInterviewDraftStore } from './handlers/interview-draft-store.js';
 import type { SyntheticFixture, TestNavigationAuthorization } from './handlers/test.handler.js';
 import type { DiscoveryAuthorization } from './handlers/discovery.handler.js';
 import { SqliteModuleClosureStore } from './handlers/module-closure-store.js';
+import { OperationLog } from './effects/operation-log.js';
 import { PermissionStore } from './roles/permission-store.js';
 import type { ModuleBinding } from './handlers/module-observation-bridge.js';
 import type { McpServerOptions } from './server.js';
@@ -325,14 +326,14 @@ export async function loadHostComposition(
     const discoveryRegistry = resolve(directory, 'discovery-authorizations.json');
     const authRegistry = resolve(directory, 'auth-authorizations.json');
     const testRegistry = resolve(directory, 'test-authorizations.json');
-    const applicationService = new QapApplicationService({
+    const applicationService: QapApplicationService = new QapApplicationService({
       hostRootDir: appDataDir,
       projectOperationDirectory: directory,
       ...(useKeychain ? { credentialProvider: new KeychainCredentialProvider() } : {}),
+      forgetPermissions: (projectId): Promise<void> => PermissionStore.fromEnv(env, applicationService.credentialProvider).forgetProject(projectId),
       onProjectDeleted: (projectId, canonicalRoot) => {
         const targetKey = normalizePathKey(canonicalRoot);
-        // Aunque esto falle, un permiso va ligado a este identificador, que ya no volverá a usarse.
-        try { PermissionStore.fromEnv(env).forgetProject(projectId); } catch { /* Best-effort cleanup */ }
+        try { OperationLog.forgetProject(directory, projectId); } catch { /* Best-effort cleanup */ }
         if (existsSync(registry)) {
           try {
             const parsed: unknown = JSON.parse(readFileSync(registry, 'utf8'));

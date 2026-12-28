@@ -90,6 +90,15 @@ export interface ExecutedCase {
   screenshots?: string[];
 }
 
+/** Qué se movió. `unverified_cases` son casos `not_run` que sí hicieron, o pudieron hacer, alguna operación. */
+export interface ExecutionOperations {
+  done: number;
+  reversed: number;
+  doubtful: number;
+  not_done: number;
+  unverified_cases: string[];
+}
+
 export interface ExecutionResult {
   _version: '1';
   execution_id: string;
@@ -106,6 +115,8 @@ export interface ExecutionResult {
   artifacts?: ExecutionArtifactsManifest;
   timeline?: ExecutionTimelineStep[];
   cases: ExecutedCase[];
+  /** Solo en pruebas que cambian datos del sistema. */
+  operations?: ExecutionOperations;
 }
 
 // Aliases para compatibilidad con código existente

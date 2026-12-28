@@ -32,6 +32,9 @@ export function isInternallyConsistentExecution(
     s.not_run !== counts.not_run
   ) return false;
 
+  if (evidence.operations && (evidence.operations.reversed > evidence.operations.done ||
+    evidence.operations.unverified_cases.some(id => evidence.cases.find(item => item.id === id)?.result !== 'not_run'))) return false;
+
   switch (evidence.result) {
     case 'passed':
       return s.total > 0 && s.passed === s.total;
