@@ -15,6 +15,7 @@ import { openBrowser, reducedBrowser } from '../effects/flow-runner.js';
 import { effectsEnabled, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { OperationLog } from '../effects/operation-log.js';
 import { readRisk } from '../effects/read-guard.js';
+import { hideSecretsInOutput } from '../output-redaction.js';
 import { PermissionStore } from '../roles/permission-store.js';
 import { isInternallyConsistentExecution } from '../handlers/execution-evidence.js';
 import type { QapRole } from '../roles/policy.js';
@@ -81,9 +82,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
   afterEach(async () => { for (const close of closers.splice(0)) await close(); bank.stop(); rmSync(base, { recursive: true, force: true, maxRetries: 5 }); });
 
   async function chat() {
-    const server = new Server({ name: 's', version: '1' }, { capabilities: { tools: {} } });
+    const server = hideSecretsInOutput(new Server({ name: 's', version: '1' }, { capabilities: { tools: {} } }));
     const client = new Client({ name: 'c', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-    client.setRequestHandler(ElicitRequestSchema, ({ params }) => { forms.push(params.message); return answer(); });
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => { forms.push(params.message); expect(params.message).not.toContain('REDACTED'); return answer(); });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b);
     await client.connect(a);

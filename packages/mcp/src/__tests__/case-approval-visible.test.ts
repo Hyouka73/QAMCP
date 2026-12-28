@@ -26,6 +26,19 @@ const pay = (fields: Step = {}): Step => ({
   requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino', ...fields }],
   result: { selector: '#resultado', success: 'Pago aplicado' },
 });
+const CREATE: Step = {
+  type: 'effect', effect: 'crear', selector: '#crear', label: 'Crear crédito', object: { selector: '#titular', value: 'Ana Prueba' }, reference: '#referencia',
+  requests: [{ method: 'POST', path: '/api/creditos', referenceField: 'referencia', fields: { titular: 'Ana Prueba', plazo: '12' } }],
+  result: { selector: '#resultado', success: 'Crédito creado' },
+  creates: { name: 'credito', what: 'crédito', idField: 'id', referenceField: 'referencia', format: 'CR-#####',
+    record: { url: '/creditos/{id}', id: '#folio', reference: '#ref', holder: '#titular', payments: { selector: '#movimientos', value: 'Sin pagos' } } },
+};
+const PAY_CREATED: Step = {
+  type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago', amount: { selector: '#importe', value: '500.00', currency: 'MXN' },
+  destination: { selector: '#credito', created: 'credito' }, reference: '#referencia',
+  requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'credito_id', referenceField: 'referencia' }],
+  result: { selector: '#resultado', success: 'Pago aplicado', receipt: '#recibo' },
+};
 
 describe('nadie aprueba un caso que no ve entero', () => {
   let base: string, folder: string, service: QapApplicationService, projectId: string, server: Server, client: Client, forms: string[], answer: ElicitResult;
@@ -74,6 +87,7 @@ describe('nadie aprueba un caso que no ve entero', () => {
   it.each<[string, string, Step[]]>([
     ['un caso corriente', 'Alta de cliente', [open, see('Pago aplicado')]],
     ['uno que nombra la contraseña sin decirla', 'Rechaza la contraseña incorrecta', [open, { type: 'fill', selector: '#password', value: '{{PASSWORD}}' }, see('Pago aplicado')]],
+    ['un alta y el pago de lo creado', 'Alta y pago', [open, CREATE, PAY_CREATED, see('Pago aplicado')]],
     ['un pago con código técnico', 'Pago', [open, pay({ tokenFields: ['csrf_token'] }), see('Pago aplicado')]],
   ])('enseña entero y aprueba %s', async (_name, title, steps) => {
     const { result, status } = await approve(title, steps);

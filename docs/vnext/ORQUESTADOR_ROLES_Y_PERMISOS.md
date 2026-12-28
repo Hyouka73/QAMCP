@@ -121,7 +121,7 @@ La lista enseña cada petición con todos sus campos, y todos los destinatarios 
 - Una petición con importe y destino solo se acepta en una acción que mueve dinero, y con los valores autorizados.
 - «$» no dice la moneda. Hace falta el código en pantalla, o `currencyField`, que es el único campo que puede nombrarla y tiene que coincidir (`MXN` o `484`).
 - Las acciones solo se hacen con el navegador reducido de Playwright (`chrome-headless-shell`). Si falta, QAP para y lo dice; no abre Chrome ni Edge.
-- Un destino es siempre fijo, sea cual sea la acción. En un envío, de otra acción solo puede venir un folio. En toda petición con dinero, además, lo es todo. En una reversa solo puede venir de otra acción el folio que se revierte, en la dirección o en un campo que nombre esa operación.
+- Un destino es siempre fijo, sea cual sea la acción. La única excepción es `created`: lo que creó otra acción de la misma prueba. En un envío, de otra acción solo puede venir un folio. En toda petición con dinero, además, lo es todo. En una reversa solo puede venir de otra acción el folio que se revierte, en la dirección o en un campo que nombre esa operación.
 - Una lectura (`GET`) pasa por la protección de enlaces. Si su nombre es una acción y lleva datos, o hay algo más que una sección y la acción (`/pagos/7/ejecutar`, `/clientes/ana/eliminar`), no se abre nunca. Si solo es eso (`/pagar`, `/creditos/pagar`), se abre si la persona la vio en la lista.
 - Si no salió la petición esperada pero sí alguna lectura, aunque se llame como una imagen, la operación queda dudosa. Solo se dice «se impidió» si no salió nada.
 - Antes de repetir una acción igual, hecha o dudosa, avisa en la misma pregunta, venga del caso que venga. Con dinero compara tipo, importe, moneda y destino, e ignora lo demás. Si otra prueba la hizo después de aceptar, no se hace y hay que volver a preguntar.
@@ -176,7 +176,7 @@ El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
 
 - Una lectura (`GET`) que cambia datos con un nombre inocente no se puede detener. Si ocurre al hacer una acción, la operación queda dudosa; si ocurre al abrir una pantalla, no se nota.
 - «Aplicar» solo no se reconoce como tipo de acción, así que ese botón está bloqueado. «Aplicar pago» sí se reconoce.
-- No se puede pagar a algo creado antes en la misma prueba, porque el destino lo decidiría la página.
+- A algo creado en la misma prueba se le puede hacer un solo pago, si el sistema devuelve su identificador y la referencia de QAP. No se le puede dispersar ni desembolsar. Está en [PAGAR_LO_CREADO.md](PAGAR_LO_CREADO.md).
 - Un valor que la página calcula cada vez, como una fecha con hora, no se puede declarar y frena la petición.
 - Una cookie puede llevar datos que QAP no mira.
 - Un código técnico que la página guarda solo en su programa, y no en un campo, una etiqueta `meta` o una cookie, frena la petición.

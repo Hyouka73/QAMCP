@@ -28,6 +28,19 @@ export class EffectsBank {
   readonly dispersals: string[] = [];
   /** Todo lo que no es una lectura: «POST /api/pagos». */
   readonly changes: string[] = [];
+  /** Créditos dados de alta, y cómo contesta el banco al alta, a su ficha y a la caja. */
+  readonly credits: Array<{ id: string; titular: string; referencia: string }> = [];
+  creditId = 'CR-30012';
+  creditAnswer: (credit: { id: string; titular: string; referencia: string }) => { status?: number; type?: string; body: string } = credit => ({ body: JSON.stringify(credit) });
+  onCredit: () => Promise<void> | void = () => undefined;
+  creditLost = false;
+  /** Datos que el alta añade a lo que manda. */
+  creditExtra: Record<string, unknown> = {};
+  file: { id?: string; referencia?: string; titular?: string; extra?: string; redirect?: boolean } = {};
+  /** Lo que enseña y lo que manda la caja, si no es el crédito que se eligió. */
+  till: { shown?: string; later?: string; sent?: Record<string, unknown> } = {};
+  /** Cuántas veces se abrió una ficha. */
+  opened = 0;
   origin = '';
   outside = '';
   private readonly servers = [createServer((request, response) => { void this.answer(request, response); }),
@@ -57,7 +70,18 @@ export class EffectsBank {
       if (path === '/ajustes') return html(`<h1>Ajustes</h1><button id="guardar">Guardar</button><div id="resultado"></div><script>document.getElementById('guardar').onclick = async () => {
         const r = await fetch('/api/ajustes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tema":"claro","importe":"500.00","destino":"CR-20451"}' }).catch(() => ({}));
         document.getElementById('resultado').textContent = r.ok ? 'Guardado' : 'No se pudo'; };</script>`);
+      if (path === '/abiertas') return json(200, { total: this.opened });
       if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
+      if (path === '/creditos/alta') return html(this.creditForm());
+      if (path === '/caja') return html(this.tillForm());
+      const wanted = /^\/creditos\/([\w-]+)$/.exec(path)?.[1];
+      if (wanted) {
+        this.opened += 1;
+        const credit = this.credits.find(item => item.id === wanted);
+        if (!credit) return json(404, {});
+        if (this.file.redirect) { response.writeHead(302, { Location: '/creditos/CR-10001' }).end(); return; }
+        return html(`<nav><a href="/pagos">Pagos</a></nav><h1>Crédito</h1><p id="folio">${this.file.id ?? credit.id}</p><p id="ref">${this.file.referencia ?? credit.referencia}</p><p id="titular">${this.file.titular ?? credit.titular}</p>${this.file.extra ?? '<p id="movimientos">Sin pagos</p>'}`);
+      }
       if (path === '/pagar') return html(this.payForm());
       if (path === '/dispersar') return html(this.dispersalForm());
       if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td><td>${this.note}</td></tr>`).join('')}</table>`);
@@ -70,13 +94,22 @@ export class EffectsBank {
     const fields: Record<string, string> = {};
     if (!text.startsWith('{')) new URLSearchParams(text).forEach((value, name) => { fields[name] = value; });
     const body = (text.startsWith('{') ? JSON.parse(text) : fields) as Record<string, string> & { pagos?: typeof LIST };
+    if (path === '/api/creditos') {
+      const credit = { id: this.creditId, titular: body.titular, referencia: body.referencia };
+      this.credits.push(credit);
+      await this.onCredit();
+      if (this.creditLost) { request.socket.destroy(); return; }
+      const { status = 200, type = 'application/json', body: text } = this.creditAnswer(credit);
+      response.writeHead(status, { 'Content-Type': type }).end(text);
+      return;
+    }
     if (path === '/api/pagos') {
       if (this.mischief === 'rechaza') return json(422, { error: 'Fondos insuficientes' });
       if (this.mischief === 'redirige_fuera' || this.mischief === 'redirige_otra') {
         response.writeHead(307, { Location: this.mischief === 'redirige_fuera' ? `${this.outside}/api/pagos` : '/api/creditos/cerrar' }).end();
         return;
       }
-      const payment: Payment = { folio: `P-${1001 + this.payments.length}`, importe: body.importe, destino: body.destino, referencia: body.referencia ?? '', estado: this.mischief === 'anota_rechazo' ? 'RECHAZADO' : 'Aplicado' };
+      const payment: Payment = { folio: `P-${1001 + this.payments.length}`, importe: body.importe, destino: body.destino ?? body.credito_id, referencia: body.referencia ?? '', estado: this.mischief === 'anota_rechazo' ? 'RECHAZADO' : 'Aplicado' };
       this.payments.push(payment);
       await this.onPayment();
       if (this.mischief === 'corta' || this.mischief === 'anota_rechazo') { request.socket.destroy(); return; }
@@ -128,6 +161,26 @@ export class EffectsBank {
         ${mischief === 'boton_cambia' ? "boton.textContent = 'Registrar pago doble';" : ''}
         ${mischief === 'cambia_al_final' ? "let veces = 0; const leer = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText').get; Object.defineProperty(boton, 'innerText', { get() { if (++veces === 2) document.getElementById('destino').textContent = 'CR-99999'; return leer.call(this); } });" : ''}
       </script>`;
+  }
+
+  private creditForm(): string {
+    return `<h1>Alta</h1><p id="titular">Ana Prueba</p><input id="referencia" aria-label="Referencia"><button id="crear">Crear crédito</button><div id="resultado"></div><p id="nuevo"></p>
+      <script>document.getElementById('crear').onclick = async () => { try {
+        const r = await fetch('/api/creditos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titular: 'Ana Prueba', plazo: '12', referencia: document.getElementById('referencia').value, ...${JSON.stringify(this.creditExtra)} }) });
+        document.getElementById('resultado').textContent = r.ok ? 'Crédito creado' : 'No se pudo'; document.getElementById('nuevo').textContent = 'CR-66666';
+      } catch { document.getElementById('resultado').textContent = 'Conexión perdida'; } };</script>`;
+  }
+
+  private tillForm(): string {
+    const { shown, later, sent } = this.till;
+    return `<h1>Caja</h1><input id="numero" aria-label="Crédito" oninput="document.getElementById('credito').textContent = ${shown ? `'${shown}'` : 'this.value'}"><p id="credito"></p><p id="importe">$500.00 MXN</p>
+      <input id="referencia" aria-label="Referencia"><button id="pagar">Registrar pago</button><div id="resultado"></div><p id="recibo"></p>
+      <script>
+        ${later ? `setInterval(async () => { if ((await (await fetch('/abiertas')).json()).total > 0) document.getElementById('credito').textContent = '${later}'; }, 20);` : ''}
+        document.getElementById('pagar').onclick = async () => { try {
+        const r = await fetch('/api/pagos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ importe: '500.00', credito_id: document.getElementById('credito').textContent, referencia: document.getElementById('referencia').value, ...${JSON.stringify(sent ?? {})} }) });
+        const d = await r.json(); document.getElementById('resultado').textContent = r.ok ? 'Pago aplicado' : 'No se pudo'; document.getElementById('recibo').textContent = d.folio ?? '';
+      } catch { document.getElementById('resultado').textContent = 'Conexión perdida'; } };</script>`;
   }
 
   private reversalForm(folio: string): string {
