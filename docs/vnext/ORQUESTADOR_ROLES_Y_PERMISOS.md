@@ -103,6 +103,8 @@ Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. 
 2. El orquestador llama a `qap_flujo` con `preparar`. La persona ve la lista exacta y contesta una vez.
 3. El ejecutor llama a `ejecutar`. Después, `consultar` enseña el registro y `comprobar` busca lo que quedó en duda. `retirar` anula el permiso.
 
+Nadie autoriza lo que no ve: un caso con texto tapado (`[REDACTED]`) no se puede aprobar ni preparar. Las cuentas salen con sus 4 últimos dígitos; si dos destinos distintos se vieran iguales, la prueba no se prepara.
+
 ### Diferencias con el diseño
 
 El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
