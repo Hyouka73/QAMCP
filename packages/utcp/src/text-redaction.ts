@@ -11,6 +11,10 @@ const BASE_WORK = 1_000_000;
 const MAX_UNBALANCED = 16;
 
 const NAME_CHARS = '\\p{L}\\p{N}\\p{M}_.-';
+/** Sin nada de esto ninguna regla actúa y basta con buscar los valores conocidos: una entrada hostil trae miles de trozos así. */
+const REDACTABLE = /["{[<&=:%+]|eyJ|bearer\s|basic\s|(?<!\S)-/i;
+const LAST_ASSIGNMENT = new RegExp(`([${NAME_CHARS}]{1,128})["'\\]]?\\s{0,8}(?:=>|[:=])\\s{0,8}$`, 'u');
+const ASSIGNMENT = new RegExp(`(?<![${NAME_CHARS}])([${NAME_CHARS}]{1,128})(["'\\\\\\]]{0,16}\\s{0,8}(?:=>|[:=])\\s{0,8}["'\\\\]{0,16})`, 'gu');
 const STRUCTURE = /[=:%{}[\]<>&"\\]/;
 /** Objetos y etiquetas que nombran un dato en un campo y lo llevan en otro: `{"name":"token","value":"x"}`. */
 const NAME_FIELDS = ['name', 'key', 'id', 'field', 'header', 'param', 'property', 'nombre', 'campo'];
@@ -32,6 +36,7 @@ class TextRedactor {
   public redact(text: string, depth: number, cut = false): string {
     if (!this.spend(text.length)) return REDACTED;
     if (depth > MAX_DEPTH) return STRUCTURE.test(text) ? REDACTED : this.secrets.scrub(text);
+    if (!REDACTABLE.test(text)) return this.secrets.scrub(text, cut);
     const json = /^\s*[{[]/.test(text) ? this.json(text, depth) : null;
     if (json !== null) return this.secrets.scrub(json);
 
@@ -53,6 +58,8 @@ class TextRedactor {
 
   /** Null si no es JSON. Devuelve el texto tal cual si no hay nada que ocultar. */
   private json(text: string, depth: number): string | null {
+    // `JSON.parse` falla lento, y sin su cierre al final va a fallar.
+    if (!/[}\]]/.test(text.trimEnd().at(-1) ?? '')) return null;
     const parsed = parseJson(text);
     if (parsed === null) return null;
     let changed = false;
@@ -115,7 +122,7 @@ class TextRedactor {
           pending = null;
         }
         out += this.words(segment, depth);
-        const assigned = new RegExp(`([${NAME_CHARS}]{1,128})["'\\]]?\\s{0,8}(?:=>|[:=])\\s{0,8}$`, 'u').exec(segment.slice(-160));
+        const assigned = LAST_ASSIGNMENT.exec(segment.slice(-160));
         if (assigned && this.sensitive(assigned[1] ?? '')) pending ??= '';
         continue;
       }
@@ -231,10 +238,11 @@ class TextRedactor {
       .replace(/(?<!\S)(--?[\p{L}][\w-]{0,127})(\s{1,8})(?!-)\S+/gu, (whole, option: string, space: string) =>
         (this.sensitive(option) ? `${option}${space}${REDACTED}` : whole));
 
-    const assignment = new RegExp(`(?<![${NAME_CHARS}])([${NAME_CHARS}]{1,128})(["'\\\\\\]]{0,16}\\s{0,8}(?:=>|[:=])\\s{0,8}["'\\\\]{0,16})`, 'gu');
+    if (!/[:=]/.test(source)) return source;
+    ASSIGNMENT.lastIndex = 0;
     let out = '';
     let done = 0;
-    for (let match = assignment.exec(source); match; match = assignment.exec(source)) {
+    for (let match = ASSIGNMENT.exec(source); match; match = ASSIGNMENT.exec(source)) {
       const [whole, name = '', separator = ''] = match;
       if (!this.sensitive(name)) continue;
       const start = match.index + whole.length;
@@ -244,7 +252,7 @@ class TextRedactor {
       if (found === '') continue;
       out += source.slice(done, start) + (/^null\b/.test(found) ? found : REDACTED);
       done = start + found.length;
-      assignment.lastIndex = done;
+      ASSIGNMENT.lastIndex = done;
     }
     return out + source.slice(done);
   }

@@ -14,9 +14,11 @@ const LAST_WORDS = new Set(['key', 'keys', 'pass']);
 /** `code` es sensible solo (OAuth) o junto a una de estas palabras; `status_code` y `countryCode` no lo son. */
 const CODE_CONTEXT = new Set(['access', 'verification', 'device', 'user', 'reset', 'login', 'recovery', 'verifier', 'mfa', 'sms']);
 
+const ASCII = /^[\0-\x7f]*$/;
+
 /** `accessKey`, `ACCESS_KEY`, `access-key` y `x.accesskey2` se reducen a las mismas palabras, sin tildes. */
 function wordsOf(name: string): string[] {
-  return name.normalize('NFKD').replace(/\p{M}/gu, '')
+  return (ASCII.test(name) ? name : name.normalize('NFKD').replace(/\p{M}/gu, ''))
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
     .toLowerCase()
@@ -25,6 +27,8 @@ function wordsOf(name: string): string[] {
 }
 
 export function isSensitiveName(name: string): boolean {
+  // Ninguna palabra delatora tiene menos de tres letras. Una entrada hostil trae cientos de miles de nombres así.
+  if (name.length < 3 && ASCII.test(name)) return false;
   const words = wordsOf(name);
   const joined = words.join('');
   if (STEMS.some((stem) => joined.includes(stem)) || words.some((word) => WORDS.has(word))) return true;
