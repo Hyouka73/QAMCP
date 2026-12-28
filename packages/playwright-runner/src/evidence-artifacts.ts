@@ -172,7 +172,7 @@ export function extractSecretsFromStorageState(storageState: unknown): string[] 
   if (!storageState || typeof storageState !== 'object') return secrets;
   const state = storageState as {
     cookies?: Array<{ name?: string; value?: string }>;
-    origins?: Array<{ localStorage?: Array<{ name?: string; value?: string }> }>;
+    origins?: Array<{ localStorage?: Array<{ name?: string; value?: string }>; sessionStorage?: Array<{ name?: string; value?: string }> }>;
   };
 
   if (Array.isArray(state.cookies)) {
@@ -185,8 +185,8 @@ export function extractSecretsFromStorageState(storageState: unknown): string[] 
 
   if (Array.isArray(state.origins)) {
     for (const origin of state.origins) {
-      if (!Array.isArray(origin?.localStorage)) continue;
-      for (const entry of origin.localStorage) {
+      const kept = [origin?.localStorage, origin?.sessionStorage].flatMap(items => Array.isArray(items) ? items as Array<{ name?: string; value?: string }> : []);
+      for (const entry of kept) {
         if (
           typeof entry?.value === 'string' &&
           entry.value.trim().length >= 4 &&

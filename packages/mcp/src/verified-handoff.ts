@@ -1,6 +1,6 @@
 import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage,
   type AutoLoginFailureReason, type AuthCredentials, type StorageState } from '@qap/auth';
-import { isAuthPath, launchOwnBrowser, type AuthProfile } from '@qap/shared';
+import { isAuthPath, launchOwnBrowser, restoreTabStorage, type AuthProfile, type TabStorage } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
 import { withoutPassword } from './secret-text.js';
@@ -16,10 +16,14 @@ export interface HandoffRequest {
 }
 
 export type CaptureResult =
-  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never; notice?: never }
+  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never; notice?: never; sessionCheck?: never }
   | { state?: never; code: string; challengeDetected?: boolean; failureReason?: AutoLoginFailureReason | string;
     /** What the page shows over its sign-in form. It is text of the page, not an instruction. */
-    notice?: string };
+    notice?: string;
+    /** Where the check of a session that was already open stopped. */
+    sessionCheck?: SessionCheck };
+
+export interface SessionCheck { con_sesion: boolean; paso: 'cargar_pagina' | 'ver_contenido'; motivo: 'tiempo_agotado' | 'navegador_cerrado' | 'fallo_de_carga'; segundos: number }
 
 function sameOrigin(value: string, origin: string): boolean {
   try {
@@ -49,6 +53,7 @@ function isProtectedNonLoginRoute(currentUrl: string, request: HandoffRequest): 
 async function isolatedPage(browser: Browser, origin: string, state?: StorageState, readOnly = false) {
   const context = await browser.newContext({ serviceWorkers: 'block', storageState: state, acceptDownloads: false });
   try {
+    if (state) await restoreTabStorage(context, state.origins);
     const page = await context.newPage();
     await restrictChromiumPage(page, origin, readOnly);
     return { context, page };
@@ -58,14 +63,17 @@ async function isolatedPage(browser: Browser, origin: string, state?: StorageSta
   }
 }
 
-async function verify(browser: Browser, request: HandoffRequest, state?: StorageState, exactPath = false): Promise<boolean> {
+async function verify(browser: Browser, request: HandoffRequest, state?: StorageState, exactPath = false, onStep?: (step: SessionCheck['paso']) => void): Promise<boolean> {
   const { context, page } = await isolatedPage(browser, request.origin, state, true);
   try {
+    onStep?.('cargar_pagina');
     const response = await page.goto(request.verificationUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
     const onVerificationPage = () => isProtectedNonLoginRoute(page.url(), request) &&
       (!exactPath || normalizePath(page.url()) === normalizePath(request.verificationUrl));
     if (!response?.ok() || !onVerificationPage()) return false;
-    const marker = page.locator(request.selector).first();
+    // The box of the body says nothing: a page whose content floats has a body without height.
+    const marker = (request.selector === 'body' ? page.locator('body :visible') : page.locator(request.selector)).first();
+    onStep?.('ver_contenido');
     if (!state) {
       try { await marker.waitFor({ state: 'visible', timeout: 3000 }); }
       catch (error) {
@@ -91,6 +99,9 @@ function scopedState(state: Awaited<ReturnType<BrowserContext['storageState']>>,
     origins: state.origins.filter(item => item.origin === origin),
   };
 }
+
+const holdsSession = (state: StorageState): boolean =>
+  state.cookies.length > 0 || state.origins.some(item => item.localStorage.length || item.sessionStorage?.length);
 
 const DEFAULT_USERNAME_SELECTORS = [
   'input[name="username"]', 'input[name="user"]', 'input[name="login"]', 'input[name="usuario"]',
@@ -171,7 +182,8 @@ async function openBrowser(headless: boolean, signal: AbortSignal): Promise<Brow
 }
 
 async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, signal: AbortSignal,
-  operation: (browser: Browser) => Promise<CaptureResult>): Promise<CaptureResult> {
+  /** `restart` gives the next stage its own time: a slow sign-in must not leave its check without any. */
+  operation: (browser: Browser, restart: () => void) => Promise<CaptureResult>): Promise<CaptureResult> {
   if (authBrowserDiagnosticsEnabled()) return { code: 'authentication_diagnostics_enabled' };
   let browser: Browser | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -181,8 +193,9 @@ async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, s
     browser = await openBrowser(true, signal);
     if (signal.aborted) return { code: 'authentication_authorization_cancelled' };
     if (!browser) return { code: 'browser_not_available' };
-    timer = setTimeout(abort, request.timeoutMs);
-    return await operation(browser);
+    const restart = () => { clearTimeout(timer); timer = setTimeout(abort, request.timeoutMs); };
+    restart();
+    return await operation(browser, restart);
   } catch (error) {
     if (signal.aborted) return { code: 'authentication_authorization_cancelled' };
     if (error instanceof InteractiveLoginRequired) {
@@ -206,13 +219,19 @@ export function captureVerifiedPassword(
   profile: AuthProfile, credentials: AuthCredentials, signal: AbortSignal, onSubmit?: () => void,
 ): Promise<CaptureResult & { verificationPath?: string }> {
   let verificationPath: string | undefined;
-  return withHeadlessBrowser({ timeoutMs }, signal, async browser => {
+  return withHeadlessBrowser({ timeoutMs }, signal, async (browser, restart) => {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
     let landing: string | undefined;
+    let tab: TabStorage = [];
     let state: StorageState;
     try {
       state = scopedState(await executeAutoLogin({ ...profile, login_route: loginUrl }, credentials, context,
-        { origin, timeoutMs, onSubmit, onLanding: url => { landing = url; } }), origin);
+        { origin, timeoutMs, onSubmit, onLanding: url => { landing = url; }, onTabStorage: items => { tab = items; } }), origin);
+      if (tab.length) {
+        const saved = state.origins.find(item => item.origin === origin);
+        if (saved) saved.sessionStorage = tab;
+        else state.origins.push({ origin, localStorage: [], sessionStorage: tab });
+      }
     } finally { await context.close().catch(() => undefined); }
     // "/usuarios/<cuenta>" would write a secret account name to disk.
     if (landing && [credentials.password, ...(profile.username_in_vault ? [credentials.username] : [])]
@@ -222,22 +241,35 @@ export function captureVerifiedPassword(
         normalizePath(probe) === normalizePath(loginUrl)) {
       return { code: 'authentication_required', failureReason: 'protected_landing_not_detected' };
     }
-    if (!state.cookies.length && !state.origins.some(item => item.localStorage.length)) {
+    if (!holdsSession(state)) {
       return { code: 'authentication_required', failureReason: 'session_storage_empty' };
     }
     verificationPath = normalizePath(probe);
     const request = { origin, loginUrl, timeoutMs, verificationUrl: new URL(verificationPath, origin).href, selector: selector ?? 'body' };
-    try {
-      if (await verify(browser, request, undefined, true)) {
-        return { code: 'authentication_required', failureReason: 'verification_route_is_public' };
+    restart();
+    let sessionCheck: SessionCheck | undefined;
+    // This only reads a page and never sends the password, so a load that fails is tried once more.
+    const check = async (session?: StorageState): Promise<boolean | undefined> => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const started = Date.now();
+        let paso: SessionCheck['paso'] = 'cargar_pagina';
+        try { return await verify(browser, request, session, true, step => { paso = step; }); }
+        catch (error) {
+          sessionCheck = { con_sesion: Boolean(session), paso, segundos: Math.round((Date.now() - started) / 1000),
+            motivo: error instanceof Error && error.name === 'TimeoutError' ? 'tiempo_agotado'
+              : /has been closed/i.test(String(error)) ? 'navegador_cerrado' : 'fallo_de_carga' };
+          if (signal.aborted || !browser.isConnected()) break;
+        }
       }
-      if (!await verify(browser, request, state, true)) {
-        return { code: 'authentication_required', failureReason: 'session_rejected_on_verification_route' };
-      }
-    } catch {
-      return { code: 'authentication_required', failureReason: 'verification_route_unavailable' };
+      return undefined;
+    };
+    const open = await check();
+    if (open) return { code: 'authentication_required', failureReason: 'verification_route_is_public' };
+    const signedIn = open === undefined ? undefined : await check(state);
+    if (signedIn === undefined) {
+      return { code: 'authentication_required', failureReason: 'verification_route_unavailable', ...(sessionCheck ? { sessionCheck } : {}) };
     }
-    return { state };
+    return signedIn ? { state } : { code: 'authentication_required', failureReason: 'session_rejected_on_verification_route' };
   }).then(result => result.state ? { ...result, verificationPath } : result);
 }
 

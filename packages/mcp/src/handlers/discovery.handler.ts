@@ -563,7 +563,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           }
           resolvedTenantId = postTenantCheck.tenant_id;
 
-          const hostProfile = appService.readProfileSession<{ cookies: BlackBoxCrawlerInput['authenticated_session'] extends infer T ? T extends { cookies: infer C } ? C : never : never; origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }> }>(
+          const hostProfile = appService.readProfileSession<{ cookies: BlackBoxCrawlerInput['authenticated_session'] extends infer T ? T extends { cookies: infer C } ? C : never : never; origins?: NonNullable<BlackBoxCrawlerInput['authenticated_session']>['origins'] }>(
             appProject.project_id,
             resolvedProfileRecord?.profile_id ?? resolvedProfileName,
           );
@@ -596,7 +596,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
             ) {
               return blocked('unauthorized_profile', 'Perfil no autorizado en la configuración del host.', { downgraded_to_anonymous: false });
             }
-            sessionHasOrigins = Boolean(hostProfile.session.origins?.some((o) => o.localStorage?.length));
+            sessionHasOrigins = Boolean(hostProfile.session.origins?.some((o) => o.localStorage?.length || o.sessionStorage?.length));
             authenticated_session = {
               profile_id: hostProfile.profile.label,
               origin: new URL(env.entity.base_url).origin,

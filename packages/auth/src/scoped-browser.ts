@@ -40,9 +40,9 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
       ? network.send('Fetch.continueRequest', { requestId, ...(singleUseConnections
         ? { headers: [...Object.entries(request.headers).map(([name, value]) => ({ name, value })), { name: 'Connection', value: 'close' }] } : {}) })
       : network.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
-    // A refused request that the page already dropped cannot be answered, and does not go out either.
-    void command.catch(() => {
-      if (!repeated) void context.close().catch(() => undefined);
+    // A page may drop its own request before the answer. It no longer exists, so it cannot go out. Any other failure closes everything.
+    void command.catch((error: unknown) => {
+      if (!repeated && !/Invalid InterceptionId/i.test(String(error))) void context.close().catch(() => undefined);
     });
   });
   await network.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });

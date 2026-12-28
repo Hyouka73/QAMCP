@@ -1,5 +1,5 @@
 import type { BrowserContext } from 'playwright-core';
-import { isAuthPath, type AuthProfile } from '@qap/shared';
+import { isAuthPath, readTabStorage, type AuthProfile, type TabStorage } from '@qap/shared';
 
 import { restrictChromiumPage } from '../scoped-browser.js';
 import type { AuthCredentials } from '../types.js';
@@ -170,7 +170,7 @@ export async function executeAutoLogin(
   profile: AuthProfile,
   credentials: AuthCredentials,
   browserContext: BrowserContext,
-  options?: { origin: string; timeoutMs: number; onLanding?: (url: string) => void;
+  options?: { origin: string; timeoutMs: number; onLanding?: (url: string) => void; onTabStorage?: (items: TabStorage) => void;
     /** Runs right before the password leaves. If it throws, nothing is sent. */
     onSubmit?: () => void },
 ): Promise<Awaited<ReturnType<BrowserContext['storageState']>>> {
@@ -312,7 +312,8 @@ export async function executeAutoLogin(
     const answer = watchLoginAnswer(page, origin, credentials.password);
     const unknown = () => new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.');
     try {
-      await submit.click({ timeout: Math.min(timeout, 10_000) });
+      // The click ends when it is done: the answer of the system has its own time below.
+      await submit.click({ timeout: Math.min(timeout, 10_000), noWaitAfter: true });
       await Promise.race([
         answer.failed,
         ...(profile.post_login_condition ? [waitForPostLoginCondition(page, profile, timeout)] : []),
@@ -356,6 +357,7 @@ export async function executeAutoLogin(
       }
     }
     options?.onLanding?.(page.url());
+    if (options?.onTabStorage) options.onTabStorage(await readTabStorage(page, [credentials.password]));
     return await browserContext.storageState();
   } finally {
     await page.close().catch(() => {});

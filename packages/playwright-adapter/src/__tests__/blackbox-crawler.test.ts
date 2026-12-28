@@ -393,6 +393,15 @@ describe('DEV-MVP-02 authenticated static transport', () => {
     const persisted = await f.store.query('crawler-a','observation'); expect(persisted.items[0].trace.auth_profile_id).toBe('fixture-profile');
     expect(JSON.stringify(persisted)).not.toContain(canary); expect(JSON.stringify(result)).not.toContain(canary); expect(f.hits[0].cookie).toBe('session=' + canary);
   }, 15000);
+  it('explora con la sesión que vive solo en la pestaña y no la guarda', async () => {
+    const f = await fixture((_req,res) => { res.setHeader('content-type', 'text/html');
+      res.end('<main></main><script>document.querySelector("main").innerHTML = sessionStorage.getItem("token") === "' + canary + '" ? "<button>Dentro</button><button>Lista</button>" : "<button>Fuera</button>"</script>'); }, true);
+    const output = await f.crawler.run({ ...f.input, isolation: 'fresh_authenticated_spa_readonly', authenticated_session: {
+      origin: f.origin, profile_id: 'fixture-profile', cookies: [],
+      origins: [{ origin: f.origin, localStorage: [], sessionStorage: [{ name: 'token', value: canary }] }] } });
+    expect(output.views[0].controls).toHaveLength(2);
+    expect(JSON.stringify([output, await f.store.query('crawler-a', 'observation')])).not.toContain(canary);
+  }, 15000);
   it('blocks a session with a missing server marker and releases the real browser', async () => {
     const f = await fixture((_req,res) => res.end('<main>Expired session</main>'));
     const output = await f.crawler.run({ ...f.input, isolation: 'fresh_authenticated_static', authenticated_session: {
