@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -108,6 +108,8 @@ const sameScope = (one: PermissionScope, other: PermissionScope) =>
 /** Dentro de un proceso los cambios van de uno en uno; entre procesos los ordena el cerrojo. */
 const queues = new Map<string, Promise<unknown>>();
 
+type Change = (state: State, withdrawn: string, now: number) => { readonly state: State; readonly withdrawn?: string };
+
 /**
  * Permisos que dio la persona. Se leen en cada consulta para que una retirada valga al instante en todos los
  * procesos. Solo vale el archivo cuya huella está en el almacén de credenciales del sistema operativo: uno
@@ -161,6 +163,7 @@ export class PermissionStore {
 
   /** Lo vigente ahora mismo. Si algo no es de fiar, nada. */
   private async read(): Promise<State & { readonly withdrawn: string }> {
+    if (await this.stillWithdrawn()) return { ...EMPTY, withdrawn: randomUUID() };
     for (let attempt = 0; ; attempt += 1) {
       let anchor: Anchor | undefined;
       try { anchor = await this.vault.read(); } catch { return { ...EMPTY, withdrawn: randomUUID() }; }
@@ -188,23 +191,50 @@ export class PermissionStore {
       flows: flows.filter(item => item.expiresAt > now && (item.siteId === undefined || open.some(site => site.siteId === item.siteId && sameScope(site, item)))) };
   }
 
-  private update(change: (state: State, withdrawn: string, now: number) => { readonly state: State; readonly withdrawn?: string }): Promise<void> {
+  private update(change: Change, closing = false): Promise<void> {
     const work = async () => {
       const release = acquireProjectOperation(join(this.directory, 'role-permissions-lock'), LOCK_WAIT_MS);
       try {
+        const marks = this.pendingWithdrawals();
         const anchor = await this.vault.read();
         const now = this.now(anchor);
-        const current = anchor?.withdrawn ?? '';
-        // Si no se puede leer, falla: seguir como si no hubiera permisos los borraría todos.
-        const next = change(this.alive(this.parse(anchor, anchor && await this.text()) ?? EMPTY, now), current, now);
-        const text = JSON.stringify(next.state);
-        await this.vault.write({ digest: digestOf(text), withdrawn: next.withdrawn ?? current, clock: now });
-        await this.patiently(() => { atomicWritePrivateFile(this.file, text); });
+        const current = marks.length ? randomUUID() : anchor?.withdrawn ?? '';
+        // Si no se puede leer, falla: seguir como si no hubiera permisos los borraría todos. Al retirar, eso es lo que se quiere.
+        const text = anchor && !marks.length ? await this.text().catch((error: unknown) => { if (closing) return undefined; throw error; }) : undefined;
+        const next = change(marks.length ? EMPTY : this.alive(this.parse(anchor, text) ?? EMPTY, now), current, now);
+        const written = JSON.stringify(next.state);
+        await this.vault.write({ digest: digestOf(written), withdrawn: next.withdrawn ?? current, clock: now });
+        // Desde aquí el archivo anterior ya no vale, se pueda cambiar o no.
+        for (const mark of marks) rmSync(join(this.marks, mark), { force: true });
+        await this.patiently(() => { atomicWritePrivateFile(this.file, written); }).catch((error: unknown) => { if (!closing) throw error; });
       } finally { release(); }
     };
     const result = (queues.get(this.file) ?? Promise.resolve()).then(work, work);
     queues.set(this.file, result.catch(() => undefined));
     return result;
+  }
+
+  /**
+   * Retirar no puede quedarse en un error: el permiso volvería a valer al liberarse el archivo. Si no se puede hacer con cuidado,
+   * se deja una marca aparte que retira todo, y que se mira antes de gastar y justo antes de pulsar.
+   */
+  private async withdraw(change: Change): Promise<void> {
+    try { await this.update(change, true); }
+    catch { await this.patiently(() => { atomicWritePrivateFile(join(this.marks, randomUUID()), ''); }); }
+  }
+  private get marks(): string { return join(this.directory, 'role-permissions-withdrawn'); }
+  /** Si la carpeta de marcas no se puede leer, falla, y quien llama no concede ni gasta. */
+  private pendingWithdrawals(): string[] {
+    try { return readdirSync(this.marks); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+  }
+  /** ¿Queda alguna retirada por aplicar? Primero intenta aplicarla. */
+  private async stillWithdrawn(): Promise<boolean> {
+    try {
+      if (!this.pendingWithdrawals().length) return false;
+      await this.update(state => ({ state, withdrawn: randomUUID() }), true);
+      return this.pendingWithdrawals().length > 0;
+    } catch { return true; }
   }
 
   /** Marca que se toma al abrir un formulario; si cambia antes de la respuesta, hubo una retirada. */
@@ -278,7 +308,7 @@ export class PermissionStore {
 
   /** Se van el sitio, sus pruebas y los tipos de acción que se dieron para ellas. Los formularios abiertos ya no conceden. */
   revokeSite(scope: PermissionScope): Promise<void> {
-    return this.update(state => ({ withdrawn: randomUUID(), state: this.withoutSite(state, scope) }));
+    return this.withdraw(state => ({ withdrawn: randomUUID(), state: this.withoutSite(state, scope) }));
   }
 
   private withoutSite({ grants, flows, sites }: State, scope: PermissionScope): State {
@@ -309,7 +339,7 @@ export class PermissionStore {
 
   /** Retira tipos de acción. Los flujos de esa cuenta que los usan se retiran enteros. */
   revoke(scope: PermissionScope, effects: readonly Effect[] = EFFECTS): Promise<void> {
-    return this.update(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
       sites: sites.filter(item => !sameScope(item, scope) || effects.length < EFFECTS.length),
       grants: grants.filter(item => !(sameScope(item, scope) && effects.includes(item.effect))),
       flows: flows.filter(item => !(sameScope(item, scope) && item.actions.some(action => effects.includes(action.effect)))),
@@ -318,13 +348,14 @@ export class PermissionStore {
 
   /** Con el flujo se van los tipos de acción que se dieron para él. */
   revokeFlow(flowId: string): Promise<void> {
-    return this.update(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: { sites, grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
+    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: { sites, grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
   }
 
   /** Al borrar un proyecto, sus permisos se van con él. */
   async forgetProject(projectId: string): Promise<void> {
-    if (!existsSync(this.file)) return;
-    await this.update(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+    // `existsSync` también dice que no cuando el archivo está ocupado.
+    try { lstatSync(this.file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; }
+    await this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
       sites: sites.filter(item => item.projectId !== projectId),
       grants: grants.filter(item => item.projectId !== projectId), flows: flows.filter(item => item.projectId !== projectId),
     } }));

@@ -157,6 +157,7 @@ Lo mismo vale si se cierra Claude Code o se apaga el equipo: al volver, lo envia
 ## 6. Retirar el permiso
 
 - `retirar` con `sitio: true` anula el permiso, todas sus pruebas pendientes, los tipos de acción concedidos para ellas y los formularios abiertos. No pregunta nada y no necesita formularios.
+- **Retirar vale aunque el archivo de permisos esté ocupado.** Gastar y conceder fallan si no se puede leer. Retirar, al contrario, deja entonces **todo** sin permisos, también lo de otros proyectos: no se puede saber qué había que conservar. Si ni siquiera se puede cambiar el almacén de credenciales, queda una marca en `role-permissions-withdrawn`, que se mira antes de gastar y justo antes de pulsar. Vale para el sitio, una prueba, los tipos de acción y el borrado del proyecto.
 - Vale desde otra conversación, aunque haya una prueba en marcha. Se vuelve a mirar pegado al clic.
 - Interrumpir la tarea en el chat también cancela la prueba.
 - **Una petición ya enviada no se puede detener.** Se espera su resultado, se anota y se dice: «El permiso está retirado. Una operación ya había salido: …».

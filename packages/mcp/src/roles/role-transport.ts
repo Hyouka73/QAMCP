@@ -111,12 +111,13 @@ async function handlePermissions(
     };
   };
   if (args.accion === 'consultar') return reply({ status: 'ok', ...await current() });
-  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
+  // Retirar no depende de poder guardar permisos.
   if (args.accion === 'revocar') {
     await store.revoke(scope, effects);
     forms.withdraw(scope.projectId);
     return reply({ status: 'ok', ...await current() });
   }
+  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
   if (args.accion !== 'pedir' || !effects) return reply({ status: 'error', code: 'invalid_arguments' }, true);
   const mark = await store.withdrawalMark();
   forms.opened(scope.projectId);
