@@ -354,8 +354,24 @@ function checkCurrency(step: EffectStep): void {
   if (named ?? other) throw new FlowPlanError('currency_not_declared', `Paso «${safeText(step.label, 60)}»: «${safeText((named ?? other)!, 60)}» habla de la moneda. Solo puede decirla «currencyField», y tiene que ser la autorizada.`);
 }
 
-const PERSON = /usuari|user|client|person|emplead|employee|contact|destinat|customer|titular|acreditad|socio|member/;
-const isPersonName = (name: string) => PERSON.test(plain(name)) || isBankName(name) || isContactName(name);
+/** Lo que va delante del identificador, sin el prefijo técnico: `/api/v1/creditos/` y `/creditos/` son el mismo sitio. */
+const collection = (path: string) => path.replace(/^(?:\/(?:api|app|rest|v\d+)(?=\/))+/, '').replace(/\/$/, '');
+
+/**
+ * El mismo número puede ser un crédito y una persona. Por eso el identificador de lo creado solo vale donde el sistema lo
+ * creó o donde está su ficha, comparando la dirección entera: ningún nombre se da por bueno por cómo suena.
+ */
+function checkPlace(step: EffectStep, { creates, path }: { readonly creates: Creation; readonly path: string }): void {
+  const own = `{{${creates.name}}}`;
+  const places = [collection(path), collection(new URL(creates.record.url).pathname.split('/%7Bid%7D')[0])].filter(Boolean);
+  for (const item of step.requests) {
+    if (!item.path.includes(own)) continue;
+    const [before, ...after] = item.path.split(`/${own}`);
+    if (!places.includes(collection(before)) || after.length !== 1 || /%|\\|;|\/\/|\/\.{1,2}(?:\/|$)/.test(item.path)) {
+      throw new FlowPlanError('created_other_place', `Paso «${safeText(step.label, 60)}»: el identificador de lo creado solo puede ir en la dirección donde se creó o donde está su ficha (${places.map(place => `«${safeText(place, 60)}/…»`).join(' o ')}). En otra, el mismo número podría ser una persona.`);
+    }
+  }
+}
 
 /**
  * Donde hay dinero, nada lo decide la página: el destino y los demás datos son los que vio la persona. En una reversa
@@ -367,10 +383,10 @@ function checkFixed(step: EffectStep): void {
     throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: un destino tiene que ser fijo, no salir de otra acción.`);
   }
   // En un envío, casi cualquier dato puede decidir quién lo recibe: también el registro o la dirección. De antes solo puede venir un
-  // folio, y a la dirección solo llega el identificador de lo creado, que QAP comprueba en su ficha. Nunca detrás de «usuarios» o «cuentas».
+  // folio, y a la dirección solo llega el identificador de lo creado, que QAP comprueba en su ficha. `checkPlace` dice en qué dirección.
   const own = step.object?.created ? `{{${step.object.created}}}` : undefined;
   if (step.effect === 'enviar' && JSON.stringify({ ...step, requests: step.requests.map(item => ({ ...item,
-    path: item.path.split('/').filter((part, at, all) => part !== own || isPersonName(all[at - 1])).join('/'),
+    path: item.path.split('/').filter(part => part !== own).join('/'),
     fields: Object.entries(item.fields ?? {}).filter(([name]) => !isPaperName(name)) })) }).includes('{{')) {
     throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: en un envío, quien lo recibe tiene que ser fijo. De otra acción solo puede venir un folio, en un campo que lo nombre, o el identificador de lo creado en la dirección, declarado en «object» con «created».`);
   }
@@ -508,7 +524,7 @@ const usedNames = (value: unknown): string[] => [...JSON.stringify(value).matchA
 export function planFlow(records: readonly ServiceTestCaseRecord[], origin: string, effects: readonly Effect[]): FlowPlan {
   if (records.length === 0 || records.length > MAX_CASES) throw new FlowPlanError('flow_size_invalid', `Un flujo lleva entre 1 y ${MAX_CASES} casos.`);
   const captured = new Set<string>();
-  const created = new Map<string, Creation>();
+  const created = new Map<string, { readonly creates: Creation; readonly path: string }>();
   const used = new Set<string>();
   const cases = records.map((item): FlowCase => {
     if (!APPROVED.has(item.conformity_status) || !item.confirmed_at) throw new FlowPlanError('case_not_approved', `El caso ${item.case_id} no está aprobado.`);
@@ -524,12 +540,14 @@ export function planFlow(records: readonly ServiceTestCaseRecord[], origin: stri
       }
       if (step.type === 'effect' && step.creates) {
         if (captured.has(step.creates.name) || created.has(step.creates.name)) throw new FlowPlanError('flow_value_repeated', `«${step.creates.name}» se guarda dos veces.`);
-        created.set(step.creates.name, step.creates);
+        created.set(step.creates.name, { creates: step.creates, path: step.requests[0].path });
       }
       const target = step.type === 'effect' ? step.destination?.created ?? step.object?.created : undefined;
       if (step.type === 'effect' && target !== undefined) {
         if (!created.has(target)) throw new FlowPlanError('flow_value_unknown', `Caso ${item.case_id}, paso ${index + 1}: nada anterior crea «${safeText(target, 30)}».`);
-        const { payments, balance } = created.get(target)!.record;
+        const origin = created.get(target)!;
+        const { payments, balance } = origin.creates.record;
+        if (step.object?.created) checkPlace(step, origin);
         if (step.effect === 'pagar' && !payments && !balance) throw new FlowPlanError('created_payments_unknown', 'El caso no dice dónde se ve en la ficha que lo creado no tiene pagos. Añade «payments» o «balance».');
         if (used.has(`${step.effect} ${target}`)) {
           throw step.effect === 'pagar' ? new FlowPlanError('created_paid_twice', `Caso ${item.case_id}, paso ${index + 1}: a lo creado en la prueba solo se le hace un pago.`)

@@ -143,7 +143,7 @@ Un botón «Enviar solicitud» suele llamar a `/api/solicitudes/{número}/enviar
 ```
 
 - Antes de enviar pasa por lo mismo que un pago: ficha, segunda mirada a la pantalla y una sola vez. No mira los pagos, así que el alta no necesita `payments` si no se paga.
-- El identificador ocupa un tramo entero de la dirección. No vale detrás de un nombre de persona o de cuenta, como `/clientes/` o `/usuarios/`.
+- El identificador ocupa un tramo entero, y lo que va delante tiene que ser la dirección del alta o la de su ficha, completa. Solo se ignora un prefijo técnico (`/api`, `/app`, `/rest`, `/v1`). El mismo número puede ser un crédito y una persona, así que `/clientes/`, `/asesores/` o cualquier otra se rechaza. Tampoco valen tramos vacíos, codificados o con `..`.
 - También puede ir en un campo como `folio` o `referencia`. En `id`, `numero`, `correo` y parecidos, no.
 - La lista avisa: «OJO: quién lo recibe lo decide el sistema, no esta lista».
 - Quien recibe el envío, si la petición lo nombra, sigue siendo fijo y visible.

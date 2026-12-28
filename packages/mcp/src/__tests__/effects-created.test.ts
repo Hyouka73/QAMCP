@@ -241,8 +241,6 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     ['con el identificador en un campo «id»', [send({ requests: [{ ...SEND, fields: { id: '{{credito}}' } }] })], 'payment_not_fixed'],
     ['con el identificador en «numero»', [send({ requests: [{ ...SEND, fields: { numero: '{{credito}}' } }] })], 'payment_not_fixed'],
     ['con el identificador en «correo»', [send({ requests: [{ ...SEND, fields: { correo: '{{credito}}' } }] })], 'payment_not_fixed'],
-    ['como si fuera una persona', [send({ requests: [{ method: 'POST', path: '/api/clientes/{{credito}}/enviar' }] })], 'payment_not_fixed'],
-    ['como si fuera un usuario', [send({ requests: [{ method: 'POST', path: '/api/usuarios/{{credito}}/enviar' }] })], 'payment_not_fixed'],
     ['con el identificador pegado a otra cosa', [send({ requests: [{ method: 'POST', path: '/api/creditos/x{{credito}}/enviar' }] })], 'payment_not_fixed'],
     ['sin decir que es lo creado', [send({ object: { selector: '#cual', value: 'CR-30012' } })], 'payment_not_fixed'],
     ['con un importe', [send({ requests: [{ ...SEND, fields: { monto: '500.00' } }] })], 'payment_not_fixed'],
@@ -251,6 +249,23 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     cases = { alta: [ALTA, create(bare), ...BANDEJA, ...steps] };
     expect(await ask()).toMatchObject({ code });
     expect(forms).toEqual([]);
+  });
+
+  it.each(['/api/clientes/{{credito}}/enviar', '/api/asesores/{{credito}}/enviar', '/api/leads/{{credito}}/enviar', '/api/clientes//{{credito}}/enviar', '/api/clientes/id/{{credito}}/enviar',
+    '/api/%63lientes/{{credito}}/enviar', '/api/clientes/creditos/{{credito}}/enviar', '/api/creditos//{{credito}}/enviar', '/api/creditos/{{credito}}//enviar', '/api/%63reditos/{{credito}}/enviar',
+    '/api/creditos/{{credito}}/../../asesores/enviar', '/api/creditos/{{credito}}/avisar/{{credito}}', '/api/creditos/{{credito}}/%2e%2e/enviar', '/{{credito}}/enviar', '/api/{{credito}}/enviar',
+  ])('no envía a «%s», que no es donde se creó ni su ficha', async path => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send({ requests: [{ method: 'POST', path }] })] };
+    expect(await ask()).toMatchObject({ code: 'created_other_place' });
+    expect(forms).toEqual([]);
+  });
+
+  it.each<[string, string, string, boolean]>([
+    ['la de su ficha', '/api/creditos/alta', '/api/v2/creditos/{{credito}}/enviar', true], ['la del alta', '/api/clientes/7/creditos', '/api/clientes/7/creditos/{{credito}}/enviar', true],
+    ['la de otro cliente', '/api/clientes/7/creditos', '/api/clientes/8/creditos/{{credito}}/enviar', false], ['un verbo del alta en otro sitio', '/api/creditos/alta', '/api/clientes/alta/{{credito}}/enviar', false],
+  ])('al enviar, la dirección es %s', async (_name, from, path, good) => {
+    cases = { alta: [ALTA, create(bare, { requests: [{ ...ASK, path: from }] }), ...BANDEJA, send({ requests: [{ method: 'POST', path }] })] };
+    expect(await ask()).toMatchObject(good ? { status: 'ok' } : { code: 'created_other_place' });
   });
 
   it('en un campo que nombra el folio sí puede ir', async () => {
