@@ -46,7 +46,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
   const closers: Array<() => Promise<void>> = [];
   const source: FlowSource = {
     caseById: (_project, id) => (cases[id] ? { case_id: id, version: 1, title: id, steps: cases[id], conformity_status: 'approved', confirmed_at: '2026-12-28T00:00:00Z' } as unknown as ServiceTestCaseRecord : null),
-    session: (_project, account) => (account === 'caja' ? { cookies: [], origins: [] } as never : undefined),
+    session: (_project, account) => (account === 'caja' ? { cookies: [], origins: [] } : undefined),
   };
   const scope = (account: string | null = null) => ({ projectId: 'proj-1', origin: bank.origin, account });
 
@@ -303,9 +303,12 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     ['un pago sin importe', pay({ amount: undefined }), 'flow_step_invalid'], ['un pago sin destino comprobable', pay({ requests: [{ method: 'POST', path: '/api/pagos' }] }), 'flow_step_invalid'],
     ['un pago disfrazado de guardado', pay({ effect: 'modificar' }), 'effect_kind_mismatch'], ['un botón que no se reconoce', pay({ label: 'Continuar', requests: [{ method: 'POST', path: '/x', amountField: 'importe', destinationField: 'destino' }] }), 'effect_kind_mismatch'],
     ['un campo desconocido', pay({ nota: 'x' }), 'flow_step_invalid'], ['otro sitio', open('https://ejemplo.test/'), 'flow_step_invalid'],
+    ['texto tapado', pay({ destination: { selector: '#destino', value: '[REDACTED]' } }), 'case_text_hidden'],
+    ['un texto que QAP taparía al enseñarlo', pay({ destination: { selector: '#destino', value: 'La contraseña es girasol' } }), 'case_text_hidden'],
+    ['dos cuentas que se ven iguales', pay({ destination: { selector: '#destino', value: '002180799999990011' } }), 'destinations_look_alike'],
     ['una dispersión cuyos importes no suman el total', { ...DISPERSAL[1], amount: { selector: '#total', value: '500.01', currency: 'MXN' } }, 'flow_step_invalid'],
   ])('no llega a preguntar con %s', async (_name, step, code) => {
-    cases.pago = [open('/pagar'), step, pay()];
+    cases.pago = [open('/pagar'), step, pay(code === 'destinations_look_alike' ? { destination: { selector: '#destino', value: ACCOUNTS[0] } } : {})];
     expect(await flow('orquestador', { accion: 'preparar', casos: ['pago'] })).toMatchObject({ code });
     expect(forms).toEqual([]);
   });

@@ -326,14 +326,13 @@ export async function loadHostComposition(
     const discoveryRegistry = resolve(directory, 'discovery-authorizations.json');
     const authRegistry = resolve(directory, 'auth-authorizations.json');
     const testRegistry = resolve(directory, 'test-authorizations.json');
-    const applicationService = new QapApplicationService({
+    const applicationService: QapApplicationService = new QapApplicationService({
       hostRootDir: appDataDir,
       projectOperationDirectory: directory,
       ...(useKeychain ? { credentialProvider: new KeychainCredentialProvider() } : {}),
+      forgetPermissions: (projectId): Promise<void> => PermissionStore.fromEnv(env, applicationService.credentialProvider).forgetProject(projectId),
       onProjectDeleted: (projectId, canonicalRoot) => {
         const targetKey = normalizePathKey(canonicalRoot);
-        // Aunque esto falle, un permiso va ligado a este identificador, que ya no volverá a usarse.
-        void PermissionStore.fromEnv(env, applicationService.credentialProvider).forgetProject(projectId).catch(() => undefined);
         try { OperationLog.forgetProject(directory, projectId); } catch { /* Best-effort cleanup */ }
         if (existsSync(registry)) {
           try {

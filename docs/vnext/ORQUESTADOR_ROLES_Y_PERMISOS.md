@@ -48,7 +48,7 @@ Coste: cuatro procesos en vez de uno. Cada conexión debe elegir proyecto (`qap_
 
 Carpeta, sistema y cuenta salen del registro de QAP. Lo que escriba la IA solo sirve para elegir entre lo registrado; si no coincide, no hay formulario. El formulario dice también qué está ya autorizado y desde cuándo, y que vale en otras conversaciones hasta que caduque o se retire.
 
-El permiso va ligado al proyecto y se elimina con él. Cubre todo lo que haya en la dirección del sistema, no una parte. Se guarda firmado con la clave del host y se lee en cada consulta, así que quitarlo vale al instante; además cierra los formularios abiertos y anula sus respuestas. Rechazar, cancelar, no marcar nada, un archivo alterado o una copia antigua equivalen a no conceder.
+El permiso va ligado al proyecto y se elimina con él. Cubre todo lo que haya en la dirección del sistema, no una parte. Solo vale el archivo cuya huella está en el almacén de credenciales del sistema, y se lee en cada consulta, así que quitarlo vale al instante; además cierra los formularios abiertos y anula sus respuestas. Rechazar, cancelar, no marcar nada, un archivo alterado o una copia antigua equivalen a no conceder.
 
 Borrar un proyecto de QAP pide siempre un formulario. Lo pregunta el servidor, con rol o sin él. `qap_prune` también pregunta, con la cantidad de archivos; no lo hace cuando la persona escribe `qap prune` en su terminal. Con rol, un programa que no pueda preguntar en el chat solo puede mirar el estado y retirar permisos. Sin rol, no puede borrar proyectos ni limpiar archivos.
 
@@ -59,14 +59,14 @@ const known = registeredScope(projectDirectory(service), folder, url, account); 
 const decision = await authorizeEffect(server, store, role, known.scope, { effect, object, count }, signal);
 ```
 
-- Llamar justo antes de **cada** acción con efecto. `effect` es `'crear' | 'modificar' | 'borrar' | 'enviar' | 'unknown'`.
-- Un efecto que no se reconoce es `'unknown'` y exige los cuatro permisos.
-- Borrar, enviar y `'unknown'` preguntan cada vez, con el objeto exacto y la cantidad. Una respuesta vale para una sola acción. `PermissionStore.decide` por sí solo nunca las permite.
+- Llamar justo antes de **cada** acción con efecto. `effect` es uno de `EFFECTS` o `'unknown'`.
+- Un efecto que no se reconoce es `'unknown'` y exige todos los permisos.
+- Borrar, enviar, pagar, revertir, dispersar y `'unknown'` preguntan cada vez, con el objeto exacto y la cantidad. Una respuesta vale para una sola acción. `PermissionStore.decide` por sí solo nunca las permite.
 - `object` y `count` los lee QAP de la pantalla justo antes. Nunca vienen de la IA.
 - `account` es la cuenta con la que se inició sesión de verdad.
 - Sin `QAP_ROLE` no hay rol: no ejecutar acciones con efecto.
 
-**Condición firme:** hoy nadie llama a `authorizeEffect`, porque QAP todavía no pulsa ni guarda nada. Ninguna acción con efecto se activa hasta que el ejecutor la llame antes de cada una, con pruebas que demuestren que lo no marcado no se hace.
+**Condición firme:** la puerta de un flujo aceptado es `PermissionStore.reserve`, que gasta la acción justo antes de pulsar. Para una acción suelta sigue siendo `authorizeEffect`; hoy nadie la llama, porque QAP no hace acciones sueltas. Nada de esto se activa sin el visto bueno de su auditoría.
 
 ## Secretos en la memoria
 
@@ -93,9 +93,37 @@ La especificación de MCP prohíbe pedir contraseñas con un formulario (`form`)
 - La forma alternativa sin pasar por el chat es una página local en `127.0.0.1` abierta con el modo `url`.
 - `userConfig` con `sensitive` sirve para una clave fija del plugin, no para una cuenta por sistema.
 
-## Bloque siguiente: acciones con efecto (diseño, sin activar)
+## Acciones con efecto (programadas, sin activar)
 
-Fecha: 2026-12-28. Nada de esto está programado. Hoy QAP mira y comprueba; no crea, paga ni envía. Necesita la auditoría de este diseño antes de escribir código, y otra antes de activarlo.
+Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. No funciona en una instalación normal: la herramienta `qap_flujo` solo existe si el servidor arranca con `QAP_EFECTOS_LOCAL=1`, y aun así solo acepta un sistema en `127.0.0.1` o `localhost`. Falta la auditoría antes de activarlo. Código en `packages/mcp/src/effects/` y `roles/permission-store.ts`.
+
+### Cómo se usa
+
+1. El orquestador propone un caso con pasos `effect` y la persona lo aprueba, como cualquier otro. Cada paso dice el tipo, el botón, el importe, el destino, las peticiones que hará y cómo se reconoce el resultado. Un caso así no se escribe entre las pruebas normales: `qap_test` no lo ejecuta.
+2. El orquestador llama a `qap_flujo` con `preparar`. La persona ve la lista exacta y contesta una vez.
+3. El ejecutor llama a `ejecutar`. Después, `consultar` enseña el registro y `comprobar` busca lo que quedó en duda. `retirar` anula el permiso.
+
+### Diferencias con el diseño
+
+El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
+
+| Diseño | Hecho | Motivo |
+|---|---|---|
+| Clave nueva en el almacén del sistema con cada retirada | El almacén guarda la huella del único archivo de permisos válido, la marca de retirada y la última hora vista | Cubre también las acciones gastadas, no solo las retiradas |
+| «Hasta 500.00» | Importe exacto por acción | Con el caso aprobado se sabe el importe; un máximo solo añadía margen |
+| Número de destinatarios | Lista exacta de cuentas e importes. Se compara en pantalla y en la petición, que debe ser JSON | Con el número y el total, una cuenta cambiada pasaría |
+| Buscar por referencia, o por importe, destino y hora | Solo por referencia | Dos pagos iguales a la misma hora no se distinguen |
+| Tabla en la base de QAP | Base aparte, `effect-operations.sqlite`, que rechaza cambiar lo escrito | Se escribe en el disco antes de pulsar, sin esperar a otra operación de QAP |
+| Seis estados | Uno más: `parcial` | Una dispersión puede llegar a unos y a otros no |
+| El navegador manda la petición | La manda QAP, una vez, y entrega la respuesta a la página | Chrome repite solo un POST si se corta una conexión que ya había usado. En la prueba, el banco recibió dos pagos por un clic |
+| Se lee la cuenta en pantalla | La cuenta es la de la sesión que QAP abrió | No todos los sistemas la muestran |
+
+### Límites de esta versión
+
+- Una acción que cambia datos con una petición de lectura (`GET`) no se detiene en la red; un botón reconocido como tal, sí.
+- Un sistema en varios dominios no funciona: solo se habla con el sistema registrado.
+- El resultado queda en el registro de operaciones, no en el informe de pruebas ni en el estado del caso.
+- Un formulario que envía el dinero en un formato que QAP no lee (un archivo, varias partes) no sale.
 
 Objetivo: probar un flujo completo de un sistema financiero de pruebas (alta, pago, reversa, dispersión) con un solo permiso, sin parar en cada paso y con todo anotado.
 
@@ -202,7 +230,7 @@ Sin almacén del sistema disponible no hay acciones con efecto. No se recurre a 
 
 **Lo que no resuelve:** un programa malicioso con el usuario de la persona puede leer y escribir también ese almacén. Esto cubre copias de seguridad, sincronizaciones y restauraciones, y a una IA que solo reponga archivos.
 
-### Orden de trabajo
+### Orden de trabajo (cumplido hasta el 5)
 
 1. Clave de permisos en el almacén del sistema.
 2. Tabla de operaciones, estados y recuperación al arrancar.
@@ -237,7 +265,7 @@ Sin almacén del sistema disponible no hay acciones con efecto. No se recurre a 
 
    **Lo que queda:** un hook que ya estuviera antes de abrir la sesión, uno definido dentro de una skill o un subagente, o uno que se cargue al reiniciar, puede contestar también las confirmaciones de borrar y enviar. Quien tenga acceso a los archivos del usuario puede hacerlo. El riesgo es medio hoy, y será alto cuando QAP cambie datos: para eso, usar una cuenta del sistema que no pueda más de lo necesario.
 2. **Otro servidor sin rol.** El registro antiguo `qap` no aplica el reparto por roles. El servidor pregunta antes de borrar también ahí, y el plugin rechaza sus herramientas. Aun así hay que quitarlo: sin el plugin activo sigue disponible, con todas las herramientas. Una orden de terminal (`qap …`) tampoco pasa por el plugin: la controla el permiso de terminal de Claude Code.
-3. **Mismo usuario del equipo.** Un programa con los permisos del usuario puede leer la clave del host. También puede reponer a la vez una copia antigua de los dos archivos de permisos. Un proceso de QAP que ya los haya leído la rechaza; uno nuevo la acepta, aunque haya otros abiertos. No hace falta que QAP esté parado. Borrar y enviar seguirían preguntando cada vez. Hay que resolverlo antes de activar acciones con efecto. Esto protege de errores y desvíos de la IA, no de un programa malicioso.
+3. **Mismo usuario del equipo.** Un programa con los permisos del usuario puede leer y escribir el almacén de credenciales, y con él los permisos. Reponer archivos ya no basta. Esto protege de copias antiguas y de errores y desvíos de la IA, no de un programa malicioso. Sin almacén de credenciales no se concede ningún permiso. Los permisos dados con una versión anterior dejan de valer y se vuelven a pedir.
 4. **Sin formularios en `claude -p`:** se cancelan, así que no se concede nada.
 5. Los formularios antiguos (carpeta, exploración, reglas) no fijan límite y caducan al minuto por defecto del SDK. Los nuevos esperan 30 minutos.
 6. **Versión.** El servidor rechaza Claude Code anterior a 2.1.295, porque ahí un fallo del hook dejaría pasar la llamada.
@@ -265,3 +293,5 @@ Para instalarlo de una vez falta que el plugin incluya el paquete de QAP; depend
 ## Fuentes
 
 [Plugins](https://code.claude.com/docs/en/plugins-reference), [subagentes](https://code.claude.com/docs/en/sub-agents), [hooks](https://code.claude.com/docs/en/hooks), [MCP en Claude Code](https://code.claude.com/docs/en/mcp), [elicitation en MCP](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation). Consultadas el 2026-12-27.
+
+`node plugins/qap/pruebas/recorrido-efectos.mjs` hace lo mismo con las acciones con efecto: propone y aprueba un caso, paga y revierte en el banco de ejemplo, mata al ejecutor a mitad de un pago y repone archivos antiguos. El banco cuenta lo que le llega. La prueba `effects-flow` cubre los demás casos: importes, destinos, cuentas, peticiones de más, redirecciones, cortes, dispersión parcial y retiradas a mitad.

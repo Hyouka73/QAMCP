@@ -37,6 +37,7 @@ export class EffectsBank {
     const html = (body: string) => { response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); response.end(page(body)); };
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)); };
     if (request.method === 'GET') {
+      if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
       if (path === '/pagar') return html(this.payForm());
       if (path === '/dispersar') return html(this.dispersalForm());
       if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td>${item.estado}</td></tr>`).join('')}</table>`);

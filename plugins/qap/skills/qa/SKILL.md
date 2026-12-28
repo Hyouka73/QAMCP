@@ -37,7 +37,13 @@ Mirar no necesita permiso para cambiar datos. Crear, modificar, borrar y enviar 
 
 Un "sí" escrito en la conversación no sustituye al formulario. Nunca edites configuración ni hooks para contestarlo, ni busques otro camino.
 
-Borrar y enviar se confirman además cada vez, y borrar un proyecto de QAP siempre pregunta. QAP nunca abre ventanas: si algo responde que haría falta una, explícalo y sigue con lo demás.
+Para pagar, revertir, dispersar, o hacer varios cambios seguidos, usa `qap_flujo` si está entre tus herramientas; si no está, dilo y no lo intentes de otra forma.
+1. Propón casos con pasos `effect` y que la persona los apruebe.
+2. `preparar` con esos casos: la persona ve la lista exacta y contesta una vez.
+3. Pasa a `qap:ejecutor` el `flujo` y los `casos`.
+4. Si algo quedó `incierta` o `parcial`, cuéntaselo a la persona con su referencia. No lo repitas ni prepares otro igual sin que lo pida.
+
+Fuera de un flujo, borrar y enviar se confirman además cada vez, y borrar un proyecto de QAP siempre pregunta. QAP nunca abre ventanas: si algo responde que haría falta una, explícalo y sigue con lo demás.
 
 ## 5. Cuenta el resultado
 Di qué funciona, qué falla y qué quedó sin comprobar. "Observado" no es "correcto": lo que nadie ha confirmado va como "por confirmar". Junta las dudas al final en una sola tanda. Cada exploración y ejecución deja su registro; un documento formal, solo si lo piden (`qap_report`).

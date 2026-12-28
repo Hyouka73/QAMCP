@@ -280,6 +280,8 @@ export interface QapApplicationServiceOptions {
   readonly credentialProvider?: ICredentialProvider;
   readonly deleteTokenTtlMs?: number;
   readonly onProjectDeleted?: (projectId: string, canonicalRoot: string) => void;
+  /** Permisos que la persona dio para el sistema probado: viven en el almacén de credenciales, no en esta base. */
+  readonly forgetPermissions?: (projectId: string) => Promise<void>;
 }
 
 export interface CreateProjectInput {
@@ -537,6 +539,7 @@ export class QapApplicationService {
   private readonly activeWork = new Map<string, Set<ActiveTaskHandle>>();
   private readonly deleteTokenTtlMs: number;
   private readonly onProjectDeleted?: (projectId: string, canonicalRoot: string) => void;
+  private readonly forgetPermissions?: (projectId: string) => Promise<void>;
 
   constructor(options: QapApplicationServiceOptions) {
     const safeHost = assertSafeHostPath(options.hostRootDir);
@@ -549,6 +552,7 @@ export class QapApplicationService {
     this.credentialProvider = options.credentialProvider ?? new EphemeralCredentialProvider();
     this.deleteTokenTtlMs = options.deleteTokenTtlMs ?? 10 * 60_000;
     this.onProjectDeleted = options.onProjectDeleted;
+    this.forgetPermissions = options.forgetPermissions;
   }
 
   get projectOperationDirectory(): string { return this.#operations.directory; }
@@ -2097,6 +2101,8 @@ export class QapApplicationService {
         // Best-effort vault cleanup; permission authority already revoked profile/project
       }
     }
+    // Aunque falle, un permiso va ligado a este identificador, que ya no volverá a usarse.
+    await this.forgetPermissions?.(projectId).catch(() => undefined);
 
     return this.#operations.run(() => {
       options.validateScope?.();

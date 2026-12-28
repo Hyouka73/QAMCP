@@ -73,10 +73,10 @@ async function look(page: Page, selector: string): Promise<string> {
   await found.first().waitFor({ state: 'visible' }).catch(() => { throw unsure('element_not_found'); });
   if (await found.count() !== 1) throw unsure('element_not_unique');
   return normalText(await found.evaluate(node => {
-    const element = node as unknown as { value?: unknown; tagName: string; innerText?: string; getAttribute(name: string): string | null;
+    const element = node as unknown as { value?: string; tagName: string; innerText?: string; getAttribute(name: string): string | null;
       selectedOptions?: ArrayLike<{ text: string }> };
     if (element.tagName === 'SELECT') return element.selectedOptions?.[0]?.text ?? '';
-    return ['INPUT', 'TEXTAREA'].includes(element.tagName) ? String(element.value ?? '') : element.innerText || element.getAttribute('aria-label') || '';
+    return ['INPUT', 'TEXTAREA'].includes(element.tagName) ? element.value ?? '' : element.innerText || element.getAttribute('aria-label') || '';
   }));
 }
 const shows = async (page: Page, selector: string, text: string) =>

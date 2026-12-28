@@ -45,7 +45,7 @@ export const flowTool: Tool = {
 
 /** Mientras este bloque no tenga el visto bueno de su auditoría, solo funciona contra este mismo equipo. */
 export function effectsEnabled(env: NodeJS.ProcessEnv): boolean { return env.QAP_EFECTOS_LOCAL === '1'; }
-const isLocal = (origin: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname);
+export const isLocal = (origin: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname);
 
 interface Context {
   readonly role: QapRole;
@@ -79,8 +79,8 @@ const uncertain = (operations: readonly Operation[]) => operations.filter(item =
 export async function handleFlow(context: Context, args: Record<string, unknown>): Promise<CallToolResult> {
   const { store, scope, source, signal, role } = context;
   if (!isLocal(scope.origin)) return blocked('effects_not_available', 'Las acciones que cambian datos aún no están disponibles para este sistema.');
-  const flowId = args.flujo === undefined ? undefined : String(args.flujo);
-  if (flowId !== undefined && !/^[0-9a-f-]{1,80}$/.test(flowId)) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+  if (args.flujo !== undefined && (typeof args.flujo !== 'string' || !/^[0-9a-f-]{1,80}$/.test(args.flujo))) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+  const flowId = args.flujo;
   if (args.accion === 'retirar') {
     if (!flowId) return reply({ status: 'error', code: 'invalid_arguments' }, true);
     await store.revokeFlow(flowId);
@@ -139,22 +139,24 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
   }
 }
 
-async function prepare({ store, server, source, scope, folder, signal }: Context, cases: unknown, log: OperationLog): Promise<CallToolResult> {
-  if (!Array.isArray(cases) || !cases.every(item => typeof item === 'string') || new Set(cases).size !== cases.length) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+const isIds = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string') && new Set(value).size === value.length;
+
+async function prepare({ store, server, source, scope, folder, signal }: Context, ids: unknown, log: OperationLog): Promise<CallToolResult> {
+  if (!isIds(ids)) return reply({ status: 'error', code: 'invalid_arguments' }, true);
   if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
-  const ids = cases as string[];
   const plan = planOf(source, scope, ids);
   if (scope.account !== null && !source.session(scope.projectId, scope.account)) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Da acceso antes de pedir el permiso.');
   const mark = await store.withdrawalMark();
   const repeated = uncertain(log.list(scope.projectId)).filter(old => plan.actions.some(({ caseId, step }) =>
     old.caseId === caseId && (old.stepDigest === stepDigest(step) || old.effect === step.effect)));
+  const list = describeActions(plan);
   const warning = elicitationHookWarning(folder);
   let answer;
   try {
     answer = await server.elicitInput({
       mode: 'form',
       message: `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n\n` +
-        `${describeActions(plan)}\n\nLo que no esté en esta lista no se hará. Cada acción se hace una sola vez. El permiso caduca en 2 horas y puedes retirarlo antes. ` +
+        `${list}\n\nLo que no esté en esta lista no se hará. Cada acción se hace una sola vez. El permiso caduca en 2 horas y puedes retirarlo antes. ` +
         'Al aceptar autorizas también esos tipos de acción en este sistema durante ese tiempo.' +
         (repeated.length ? `\nCUIDADO: ${repeated.length === 1 ? 'una acción como estas quedó' : `${repeated.length} acciones como estas quedaron`} en duda antes. ` +
           `Puede que ya se hiciera: ${repeated.slice(0, 5).map(item => `${item.effect}${item.amount ? ` ${item.amount} ${item.currency}` : ''}, referencia ${item.reference}`).join('; ')}.` : '') +

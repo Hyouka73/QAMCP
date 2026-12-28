@@ -18,6 +18,7 @@ const { ElicitRequestSchema, ListRootsRequestSchema } = await sdk('types.js');
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'qap-plugin-')));
 const proyecto = join(base, 'tienda');
 mkdirSync(proyecto);
+mkdirSync(join(base, 'datos', 'synthetic-keychain'), { recursive: true });
 const servidores = JSON.parse(readFileSync(join(PLUGIN, '.mcp.json'), 'utf8')).mcpServers;
 
 // Garantía de que ninguna ventana de Windows sale en la pantalla: se impide abrirlas y se cuenta el intento.
@@ -45,7 +46,7 @@ async function conectar(rol, conFormularios = true) {
   const t = new StdioClientTransport({
     command, args: args.map(a => a.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN)), cwd: proyecto, stderr: 'ignore',
     env: { ...process.env, ...env, QAP_CLI_ENTRYPOINT: process.env.QAP_CLI_ENTRYPOINT ?? '', NODE_NO_WARNINGS: '1', QAP_MCP_HOST_DATA_DIR: join(base, 'datos'),
-      NODE_OPTIONS: `--import=${pathToFileURL(guarda).href}` },
+      NODE_OPTIONS: `--import=${pathToFileURL(guarda).href} --import=${pathToFileURL(join(PLUGIN, '../../packages/mcp/src/__tests__/fixtures/test-keychain.mjs')).href}` },
   });
   const c = new Client({ name: 'recorrido-roles', version: '1' }, { capabilities: { roots: {}, ...(conFormularios ? { elicitation: { form: {} } } : {}) } });
   c.setRequestHandler(ListRootsRequestSchema, () => ({ roots: [{ uri: pathToFileURL(proyecto).href }] }));
@@ -166,7 +167,7 @@ try {
   const final = bien(await borrar(), 'La persona sí lo autoriza en el chat');
   assert.equal(final.status, 'deleted');
   assert.ok(!existsSync(join(proyecto, '.qa')));
-  assert.deepEqual(JSON.parse(JSON.parse(readFileSync(join(base, 'datos', 'workspaces', 'role-permissions.json'), 'utf8')).payload).grants, []);
+  assert.deepEqual(JSON.parse(readFileSync(join(base, 'datos', 'workspaces', 'role-permissions.json'), 'utf8')).grants, []);
   ok('Los permisos se fueron con el proyecto');
 
   const mudo = await conectar('orquestador', false);

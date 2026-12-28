@@ -264,6 +264,16 @@ function parseStep(raw: Raw, where: string, origin: string, effects: readonly Ef
   return { type, selector: reader.text('selector') };
 }
 
+/** Nadie debe autorizar lo que no ve. */
+export const hidesText = (...shown: readonly unknown[]): boolean => /\[(?:REDACTED|DATO PERSONAL)/i.test(JSON.stringify(shown));
+
+/** ¿Cambia datos este caso? Entonces solo se ejecuta como flujo, nunca como una prueba normal. */
+export const hasEffects = (steps: readonly Raw[]): boolean => steps.some(step => step.type === 'effect');
+
+/** Pasos de un caso, comprobados uno a uno. Lanza `FlowPlanError` si alguno no vale. */
+export const parseSteps = (caseId: string, steps: readonly Raw[], origin: string, effects: readonly Effect[]): FlowStep[] =>
+  steps.map((raw, index) => parseStep(raw, `Caso ${caseId}, paso ${index + 1}`, origin, effects));
+
 const usedNames = (value: unknown): string[] => [...JSON.stringify(value).matchAll(/\{\{([^}]*)\}\}/g)].map(match => match[1]);
 
 /** La lista sale de los casos que la persona ya aprobó; aquí no entra ningún otro texto de la IA. */
@@ -272,8 +282,8 @@ export function planFlow(records: readonly ServiceTestCaseRecord[], origin: stri
   const captured = new Set<string>();
   const cases = records.map((item): FlowCase => {
     if (!APPROVED.has(item.conformity_status) || !item.confirmed_at) throw new FlowPlanError('case_not_approved', `El caso ${item.case_id} no está aprobado.`);
-    const steps = item.steps.map((raw, index) => {
-      const step = parseStep(raw, `Caso ${item.case_id}, paso ${index + 1}`, origin, effects);
+    if (hidesText(item.title, item.steps)) throw new FlowPlanError('case_text_hidden', `El caso ${item.case_id} tiene texto tapado. Escríbelo de otra forma y apruébalo de nuevo.`);
+    const steps = parseSteps(item.case_id, item.steps, origin, effects).map((step, index) => {
       const needs = usedNames(step);
       if (step.type === 'effect' && step.reverts) needs.push(step.reverts);
       for (const name of needs) if (!captured.has(name)) throw new FlowPlanError('flow_value_unknown', `Caso ${item.case_id}, paso ${index + 1}: nada anterior guarda «${safeText(name, 30)}».`);
@@ -317,5 +327,10 @@ export function describeActions(plan: FlowPlan): string {
   const totals = new Map<string, bigint>();
   for (const { step } of plan.actions) if (step.amount && step.effect !== 'revertir') totals.set(step.amount.currency, (totals.get(step.amount.currency) ?? 0n) + cents(step.amount.value)!);
   if (totals.size) lines.push(`Dinero que se moverá como máximo: ${[...totals].map(([currency, total]) => `${canonicalAmount(total)} ${currency}`).join(', ')}.`);
-  return lines.join('\n');
+  const text = lines.join('\n');
+  if (hidesText(text)) throw new FlowPlanError('case_text_hidden', 'La lista de acciones tiene texto que QAP tapa porque parece un secreto. Escríbelo de otra forma.');
+  // Dos cuentas distintas que se ven iguales no se podrían distinguir al autorizar.
+  const places = new Set(plan.actions.flatMap(({ step }) => [...(step.destination ? [step.destination.value] : []), ...(step.recipients?.list.map(item => item.destination) ?? [])]));
+  if (new Set([...places].map(place => safeText(place, 60))).size !== places.size) throw new FlowPlanError('destinations_look_alike', 'Hay destinos distintos que terminan igual, y la persona no podría distinguirlos. Sepáralos en pruebas distintas.');
+  return text;
 }
