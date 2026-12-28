@@ -697,6 +697,10 @@ export const TOOLS: Tool[] = [
           items: { type: 'string' },
           description: 'Subconjunto selectivo de IDs de casos aprobados a ejecutar en este lote',
         },
+        observar: {
+          type: 'boolean',
+          description: 'Si es true, vuelve a mirar las secciones de los casos sin regla de negocio y las compara con lo ya explorado. Queda como observado, por confirmar: nunca cuenta como prueba aprobada. Va solo con module',
+        },
       },
     },
   },

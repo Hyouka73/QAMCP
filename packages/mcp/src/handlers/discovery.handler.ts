@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 
 import { SessionStore, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
-import { addressKey, isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
+import { addressKey, describedSecrets, isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
 import { atomicWritePrivateFile, resolveContainedPath } from '../application/safe-storage.js';
 import { BlackBoxCrawler, BlackBoxCrawlerError, type BlackBoxCrawlerInput, type CrawlerDependencies } from '@qap/playwright-adapter';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -23,6 +23,7 @@ import {
 } from '../application/discovery-dossier.js';
 import { ACTION_ADDRESS_MESSAGE, notedActionPathnames, refusesAddress } from '../application/action-addresses.js';
 import { inventoryName, initialInventoryCoverage, initialInventoryTaskId, isChoosable, mergeInitialInventory, selectInitialInventory } from '../application/initial-inventory.js';
+import type { Revisit, RevisitedPage } from '../application/observe-pending.js';
 import { chooseSectionsAction } from '../guidance.js';
 import { resolveScopedBusinessRules } from '../application/scoped-rule-resolver.js';
 import {
@@ -133,7 +134,19 @@ export class DiscoveryHandler implements IMcpToolHandler {
     return args.headed === undefined || typeof args.headed === 'boolean';
   }
 
-  async execute(args: unknown, context: McpInvocationContext): Promise<CallToolResult> {
+  execute(args: unknown, context: McpInvocationContext): Promise<CallToolResult> {
+    return this.explore(args, context);
+  }
+
+  /** Opens again sections that were already explored, with the same checks. It is not reachable from the arguments of the tool. */
+  readonly revisit: Revisit = async (args, context, paths) => {
+    const again: { paths: readonly string[]; pages?: RevisitedPage[] } = { paths };
+    const answer = await this.explore(args, context, again);
+    return { answer, ...(again.pages ? { pages: again.pages } : {}) };
+  };
+
+  private async explore(args: unknown, context: McpInvocationContext,
+    again?: { readonly paths: readonly string[]; pages?: RevisitedPage[] }): Promise<CallToolResult> {
     if (!this.validateArguments(args) || !isObject(args)) throw new McpToolError('invalid_arguments');
     const blocked = (code: string, next = 'Revisar el alcance o continuar desde el estado actual.', extra: Record<string, unknown> = {}) => result({
       status: 'blocked', code, persistence: 'not_attempted', next_safe_action: next,
@@ -699,7 +712,10 @@ export class DiscoveryHandler implements IMcpToolHandler {
         const noted = previous!.routes.find(route => route.authorized_pathname && addressKey(route.authorized_pathname) === key);
         const estado = !noted ? 'no_anotada' : noted.state === 'blocked' ? 'descartada' : noted.state !== 'candidate' ? 'ya_revisada'
           : noted.resumable || (isChoosable(noted) && !actionPathnames.some(path => addressKey(path) === key)) ? 'elegida' : 'no_se_puede_abrir';
-        if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, sanitizeDossierText((redact ?? String)(item.reason), 200) ?? 'elegida');
+        // The reason is written by the AI and may repeat an access that the person gave. Then only the section is kept.
+        const reason = item.reason.normalize('NFC');
+        if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, [...describedSecrets(reason)].length ? noted!.link_name ?? 'elegida'
+          : sanitizeDossierText((redact ?? String)(reason), 200) ?? 'elegida');
         return { path: estado === 'no_anotada' ? sanitizeTargetPathname(item.path) : noted!.authorized_pathname, estado,
           ...(estado === 'descartada' && noted!.reason ? { motivo: noted!.reason } : {}) };
       });
@@ -707,7 +723,12 @@ export class DiscoveryHandler implements IMcpToolHandler {
         return blocked('sections_not_available', 'Elige solo direcciones de onboarding_inventory.enlaces_anotados. No se abrió ninguna página.',
           { seleccion: selection, onboarding_inventory: initialInventoryCoverage(previous) });
       }
-      const pendingRoutes = previous?.routes.flatMap(route => route.state === 'candidate' && route.authorized_pathname && (route.resumable || chosen.has(route.authorized_pathname))
+      if (again && (!initialInventory || !previous)) {
+        return blocked('initial_inventory_required', 'Explora primero la entrada y las secciones.', { desbloquear_con: { tool: 'qap_status' } });
+      }
+      const pendingRoutes = again ? previous!.routes.flatMap(route => route.state === 'visited' && route.authorized_pathname &&
+        again.paths.includes(route.authorized_pathname) && !actionPathnames.some(path => addressKey(path) === addressKey(route.authorized_pathname!))
+        ? [{ pathname: route.authorized_pathname, depth: Math.min(route.depth, 1) }] : []) : previous?.routes.flatMap(route => route.state === 'candidate' && route.authorized_pathname && (route.resumable || chosen.has(route.authorized_pathname))
         ? [{ pathname: route.authorized_pathname, depth: Math.min(route.depth, 1) }] : []);
       const verifyEntry = Boolean(previous && !pendingRoutes?.length && authenticated_session);
       const rereadEntry = verifyEntry || (previous && visit?.length === 0);
@@ -738,7 +759,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           actionPathnames,
           frontier: pendingRoutes?.length ? pendingRoutes : undefined,
           inspectedPathnames: previous?.routes.flatMap(route => route.state !== 'candidate' && route.authorized_pathname &&
-            (!rereadEntry || Boolean(pendingRoutes?.length) || route.authorized_pathname !== inventoryEntryPath)
+            !again?.paths.includes(route.authorized_pathname) && (!rereadEntry || Boolean(pendingRoutes?.length) || route.authorized_pathname !== inventoryEntryPath)
             ? [route.authorized_pathname] : []) ?? [],
         } } : {}),
       }).run({
@@ -1086,7 +1107,9 @@ export class DiscoveryHandler implements IMcpToolHandler {
           target_pathname: targetPathname,
           mode: output.mode,
           acquisition_status: requiresLogin && entryInventory && output.views.length ? 'partial' : output.status,
-          routes: dossierRoutes,
+          // A section that does not open today keeps what was known of it.
+          routes: again ? dossierRoutes.map(route => route.state === 'visited' ? route
+            : previous!.routes.find(known => known.state === 'visited' && known.authorized_pathname === route.authorized_pathname) ?? route) : dossierRoutes,
           relations: dossierRelations,
           route_counts: {
             visited: visitedCount,
@@ -1101,7 +1124,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           rule_resolution: ruleResolution,
         };
 
-        const canonicalDossier = initialInventory ? mergeInitialInventory(batch, previous, visit !== undefined) : batch;
+        const canonicalDossier = initialInventory ? mergeInitialInventory(batch, previous, visit !== undefined || again !== undefined) : batch;
         if (initialInventory) onboardingInventory = initialInventoryCoverage(canonicalDossier);
         const { savedRevision, mdFiles } = (() => {
           try {
@@ -1124,6 +1147,12 @@ export class DiscoveryHandler implements IMcpToolHandler {
           }
         })();
         discoveryRevisionId = savedRevision.revision.revision_id;
+        if (again) again.pages = again.paths.map(path => {
+          const index = dossierRoutes.findIndex(route => route.authorized_pathname === path);
+          const route = dossierRoutes[index];
+          return { path, opened: route?.state === 'visited', ...(route?.reason ? { reason: route.reason } : {}),
+            view: dossierViews.find(view => view.route_index === index) };
+        });
         discoveryReused = savedRevision.reused;
         discoveryDossierSummary = {
           revision_id: savedRevision.revision.revision_id,

@@ -27,6 +27,7 @@ import {
 } from '../dispatcher.js';
 import { atomicRecordTestAuthorization, type ITestAuthorizer } from '../test-authorizer.js';
 import { ACTION_ADDRESS_MESSAGE, notedActionPathnames, refusesAddress } from '../application/action-addresses.js';
+import { observePendingCases, type Revisit } from '../application/observe-pending.js';
 import { canonicalizeCaseId } from '../application/block3-execution-repo.js';
 import { LineagedCaseError } from '../application/lineaged-case.js';
 
@@ -91,9 +92,12 @@ export interface TestHandlerOptions {
   readonly runner?: IRunner;
   /** Limits of the check of the plan: the same ones `qap_plan` has. */
   readonly planLimits?: ProcessingLimits;
+  /** Opens again sections already explored, to look at the cases without a business rule. */
+  readonly revisit?: Revisit;
 }
 
 export interface TestArguments {
+  observar?: boolean;
   targetPath?: string;
   module?: string;
   environment?: string;
@@ -127,8 +131,13 @@ export class TestHandler implements IMcpToolHandler {
 
   validateArguments(args: unknown): boolean {
     if (!isObject(args)) return false;
-    // Strict validation against public schema: targetPath, module, environment, profile, headed, case_ids
-    if (!validateBase(args, ['targetPath', 'module', 'environment', 'profile', 'headed', 'case_ids'])) {
+    // Strict validation against public schema: targetPath, module, environment, profile, headed, case_ids, observar
+    if (!validateBase(args, ['targetPath', 'module', 'environment', 'profile', 'headed', 'case_ids', 'observar'])) {
+      return false;
+    }
+    // Looking uses the environment, the access and the cases of the plan: nothing else is chosen here.
+    if (args.observar !== undefined && (typeof args.observar !== 'boolean' ||
+        (args.observar && ['environment', 'profile', 'headed', 'case_ids'].some(key => args[key] !== undefined)))) {
       return false;
     }
 
@@ -220,6 +229,11 @@ export class TestHandler implements IMcpToolHandler {
     } catch (err) {
       if (err instanceof McpToolError) throw err;
       throw new McpToolError('invalid_arguments');
+    }
+
+    if (args.observar) {
+      if (!this.options.revisit) return result({ status: 'blocked', code: 'observation_unavailable', module: moduleName, desbloquear_con: 'qap_status' }, true);
+      return observePendingCases(rootDir, moduleName, this.dependencies, this.options.revisit, context);
     }
 
     const admitted = binding(rootDir, this.dependencies);

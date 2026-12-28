@@ -759,6 +759,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     testAuthorizer: options.testAuthorizer,
     hostTestRegistryPath: options.hostTestRegistryPath,
     planLimits: options.planLimits,
+    revisit: discoveryHandler.revisit,
   };
   dispatcher.register(new TestHandler(dependencies, testOptions));
   dispatcher.register(new ReportHandler(dependencies, true));

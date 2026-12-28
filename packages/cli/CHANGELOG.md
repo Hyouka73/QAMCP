@@ -36,6 +36,9 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - Al explorar tampoco se abren liquidaciones, reestructuraciones, transferencias, retiros, devoluciones, reembolsos, autorizaciones, timbrado, ajustes, cobros, abonos, cargos, conciliaciones, bloqueos, asignaciones, reactivaciones ni ventas de cartera. «Cuentas por cobrar» sí se ofrece.
 - El registro de la exploración muestra cómo es cada sección: títulos, columnas, campos y botones, con una imagen en la que QAP tapa los registros, los valores y las fotos. Si no puede comprobar que quedaron tapados, no guarda la imagen.
 - Los enlaces de fuera del menú que llevan a una ficha, como `/clientes/anabel`, se cuentan sin escribir su dirección ni su nombre. En las direcciones de los envíos bloqueados, una parte solo se escribe si está en el código o en el menú del sistema.
+- `qap_session_plan` arma el plan con una petición y lo ya explorado (`desde_inventario`). No guarda ni repite las palabras de la petición: solo secciones y acciones que QAP reconoce.
+- `qap_test` con `observar` vuelve a mirar las secciones de los casos sin regla de negocio y las compara con lo ya explorado. Quedan como «observado, por confirmar» en `.qa/observaciones/`, sin contar como aprobados ni fallidos.
+- Después de armar el plan, QAP no vuelve a explorar las secciones ya vistas ni repite sin fin una que dejó de abrir.
 - El navegador que inicia sesión no usa HTTP/2 ni HTTP/3. Con ellos, si la conexión se cortaba, el propio navegador podía enviar la contraseña dos o más veces.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.

@@ -216,6 +216,11 @@ describe('real MCP client/server via linked transports', () => {
     properties('qap_test').module.description = 'Módulo del plan vigente';
     properties('qap_test').headed.description =
       'Si es true, abre una ventana del navegador durante la ejecución. Úsalo solo si la persona pidió verla: QAP le pregunta antes, porque en Windows puede contar como un fallo de contraseña';
+    // Cases without a business rule are looked at, never approved.
+    properties('qap_test').observar = {
+      type: 'boolean',
+      description: 'Si es true, vuelve a mirar las secciones de los casos sin regla de negocio y las compara con lo ya explorado. Queda como observado, por confirmar: nunca cuenta como prueba aprobada. Va solo con module',
+    };
     // One request is enough: the plan comes from what the person asked for and what was already explored.
     properties('qap_session_plan').desde_inventario = {
       type: 'object',

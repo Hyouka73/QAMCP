@@ -310,6 +310,42 @@ describe('exploración en dos pasos', () => {
     expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
   }, 240_000);
 
+  it('mira los casos sin regla de negocio sin preguntar y nunca los da por aprobados', async () => {
+    const pages: Record<string, string> = {
+      '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a><a href="/informes">Informes</a></nav><h1>Inicio</h1>',
+      '/pedidos': '<h1>Pedidos</h1><button>Nuevo</button>', '/clientes': '<h1>Clientes</h1><button>Alta</button>', '/informes': '<h1>Informes</h1><button>Exportar</button>',
+    };
+    const rig = await setup(pages);
+    await rig.call('qap_start', { base_url: rig.url });
+    await rig.visit(['/pedidos', '/clientes', '/informes'].map(path => ({ path, reason: 'Lo pidió' })));
+    await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, clientes e informes' } });
+    // Since it was explored one section lost its button and another one stopped answering.
+    pages['/clientes'] = '<h1>Clientes</h1>';
+    delete pages['/informes'];
+    const seen: Answer[] = [];
+    let action: { tipo: string; tool: string; parametros?: Answer } | undefined;
+    for (let step = 0; step < 14; step++) {
+      action = (await rig.call('qap_status')).siguiente_accion as typeof action;
+      if (action!.tipo !== 'trabajo') break;
+      const answer = await rig.call(action!.tool, action!.parametros ?? {});
+      if (action!.tool === 'qap_test') seen.push(answer);
+    }
+    expect(action, JSON.stringify(action)).toMatchObject({ tipo: 'decision', tool: 'qap_status' });
+    const cases = seen.flatMap(answer => answer.casos as Answer[]);
+    expect(Object.fromEntries(cases.map(item => [item.direccion, item.estado])), JSON.stringify(seen))
+      .toEqual({ '/pedidos': 'sigue_igual', '/clientes': 'cambio', '/informes': 'no_se_pudo_ver' });
+    expect(cases.find(item => item.direccion === '/clientes')!.ya_no_hay).toEqual(['botón']);
+    for (const answer of seen) expect(answer).toMatchObject({ code: 'observed_to_confirm', functional_verdict: 'indeterminate' });
+    const status = await rig.call('qap_status');
+    expect(status.service_cases_summary).toMatchObject({ total: 3, pending_oracle: 3, approved_or_executed: 0 });
+    // What was known of the section that did not open is not lost.
+    const again = async () => ((await rig.call('qap_test', { module: 'informes', observar: true })).casos as Answer[])[0];
+    expect(await again()).toMatchObject({ estado: 'no_se_pudo_ver', motivo: expect.stringContaining('no abrió') });
+    pages['/informes'] = '<h1>Informes</h1><button>Exportar</button>';
+    expect(await again()).toMatchObject({ estado: 'sigue_igual' });
+    expect(await rig.call('qap_test', { module: 'pedidos', observar: true, case_ids: ['x'] })).toMatchObject({ code: 'invalid_arguments' });
+  }, 240_000);
+
   it('la petición no llega al disco, a los registros ni a la respuesta, tampoco cuando falla', async () => {
     const rig = await setup({ '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>', '/pedidos': '<h1>Pedidos</h1>', '/clientes': '<h1>Clientes</h1>' });
     const answers: Answer[] = [];
@@ -319,7 +355,11 @@ describe('exploración en dos pasos', () => {
     };
     await rig.call('qap_start', { base_url: rig.url });
     expect(await plan()).toMatchObject({ code: 'initial_inventory_required' });
-    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Lo pidió' }]);
+    answers.push(await rig.visit([{ path: '/pedidos', reason: 'La persona pidió pedidos y su contraseña es girasolina' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]));
+    const docs = join(rig.workspace, '.qa/discovery/modules');
+    const noted = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
+    expect(noted).toMatch(/\| Pedidos \| `\/pedidos` \| menu \| `visited` \| Elegida: Pedidos \|/);
+    expect(noted).toContain('Hacen falta para un pedido');
     expect(await plan({ modulos: ['girasolina'] })).toMatchObject({ code: 'sections_not_explored', sin_explorar: 1 });
     await plan({ peticion: ['girasolina'] });
     await plan({ peticion: 'girasolina '.repeat(200), modulos: 'girasolina' , nota: 'girasolina' });
