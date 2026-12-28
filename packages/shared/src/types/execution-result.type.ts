@@ -101,6 +101,8 @@ export interface ExecutionResult {
   timed_out: boolean;
   summary: ExecutionSummary;
   attempt_id?: string | null;
+  /** 'structural': only page structure was checked, so `result` is not a functional verdict. */
+  scope?: 'structural';
   artifacts?: ExecutionArtifactsManifest;
   timeline?: ExecutionTimelineStep[];
   cases: ExecutedCase[];

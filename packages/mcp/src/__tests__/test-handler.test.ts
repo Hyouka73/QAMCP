@@ -1298,10 +1298,30 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
         expect(missingSession.isError).toBe(true);
         expect(requests).toBe(beforeBlocked);
       }
-      expect(data).not.toHaveProperty('execution_id');
       expect(data).not.toHaveProperty('result');
-      expect(snapshotTree(join(root, '.qa', 'executions'))).toEqual([]);
-      expect(existsSync(join(root, '.qa', 'runtime', 'qap.sqlite'))).toBe(false);
+      if (outcome === 'blocked') {
+        expect(data).not.toHaveProperty('execution_id');
+        expect(snapshotTree(join(root, '.qa', 'executions'))).toEqual([]);
+        expect(existsSync(join(root, '.qa', 'runtime', 'qap.sqlite'))).toBe(false);
+      } else {
+        const saved = JSON.parse(readFileSync(join(root, '.qa', 'executions', `${data.execution_id}.json`), 'utf8'));
+        expect(saved).toMatchObject({ scope: 'structural', result: outcome, attempt_id: data.attempt_id,
+          artifacts: { video_path: null, trace_zip_path: null, screenshots: [] } });
+        // Page text is never stored, only the state of the element that was checked.
+        expect(JSON.stringify(saved)).not.toContain('Approved Page');
+        const { DatabaseSync } = await import('node:sqlite');
+        const runtime = new DatabaseSync(join(root, '.qa', 'runtime', 'qap.sqlite'), { readOnly: true });
+        try {
+          expect(runtime.prepare('SELECT overall_status, scope FROM runs WHERE run_id = ?').get(data.attempt_id))
+            .toEqual({ overall_status: outcome, scope: 'structural' });
+        } finally { runtime.close(); }
+        const report = await client.callTool({ name: 'qap_report', arguments: {
+          targetPath: root, executionId: data.execution_id, format: 'junit' } });
+        const published = JSON.parse((report.content as Array<{ text: string }>)[0].text);
+        expect(published, JSON.stringify(published)).toMatchObject({ status: 'success', scope: 'structural', functional_verdict: 'indeterminate',
+          canonical_execution_summary: { counts: { pass: 0, fail: 0, not_run: 1 } } });
+        expect(readFileSync(published.reports.junit, 'utf8')).toContain(outcome === 'passed' ? 'STRUCTURAL_ONLY' : '<failure');
+      }
       expect([...files, ...readdirSync(tmp, { recursive: true }).map(String)].filter(
         path => /(?:video-tmp|\.qap-provisional|screen.?shot|\.png$|\.webm$|\.zip$|\.har$|\.trace$)/i.test(path),
       )).toEqual([]);

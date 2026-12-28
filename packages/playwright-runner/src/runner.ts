@@ -115,6 +115,8 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   /** Trusted MCP host options for a single-origin, read-only execution. */
   interactiveReadOnly?: boolean;
   structuralNavigationUrls?: readonly string[];
+  /** Mark the result as structure only and keep no address the page chose by redirecting. */
+  structuralScope?: boolean;
   onUnevaluatedScript?: () => void;
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
@@ -152,6 +154,16 @@ export function extractFlowVariables(contextData?: Record<string, unknown>): Rec
     }
   }
   return result;
+}
+
+/** A redirect target may carry a one-time code in its path or query: record only that it happened. */
+function structuralNavigationObserved(current: string, requested: string | undefined): string {
+  try {
+    if (requested && new URL(requested).href === current) return current;
+    return `${new URL(current).origin} (redirigida)`;
+  } catch {
+    return 'navigated';
+  }
 }
 
 export class PlaywrightRunner implements IRunner {
@@ -738,7 +750,9 @@ export class PlaywrightRunner implements IRunner {
                 ? sanitizeEvidenceText(stepRes.expected, collectedSecrets)
                 : activeStepExpected;
             const stepObserved =
-              stepRes?.observed !== undefined
+              options.structuralScope && step.type === 'navigate'
+                ? structuralNavigationObserved(page.url(), step.url)
+                : stepRes?.observed !== undefined
                 ? sanitizeEvidenceText(stepRes.observed, collectedSecrets)
                 : this.deriveStepObserved(page, step, isSensitive, sanitizedMsg, collectedSecrets);
 

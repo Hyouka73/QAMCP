@@ -728,6 +728,8 @@ export function persistRuntimeEvidenceBundle(params: {
   timelineRelativePath: string | null;
   timeline: readonly ExecutionTimelineStep[];
   artifactErrors: readonly ExecutionArtifactError[];
+  /** The run only checked page structure: the viewer must not show it as a functional result. */
+  scope?: 'structural';
   /** Reject an existing run instead of updating it, for isolated publication. */
   insertOnly?: boolean;
 }): { timelineRelativePath: string | null; error: string | null; committed?: boolean; receiptError?: string | null } {
@@ -818,6 +820,7 @@ export function persistRuntimeEvidenceBundle(params: {
       finishedAt,
       totalDurationMs: durationMs,
       overallStatus: normalizedOverallStatus,
+      ...(params.scope ? { scope: params.scope } : {}),
       environment: {
         gitCommit: '',
         gitBranch: '',
@@ -908,19 +911,22 @@ export function persistRuntimeEvidenceBundle(params: {
       `);
       db.exec('BEGIN IMMEDIATE');
       try {
+      const columns = db.prepare('PRAGMA table_info(runs)').all() as Array<{ name?: unknown }>;
+      if (!columns.some(column => column.name === 'scope')) db.exec('ALTER TABLE runs ADD COLUMN scope TEXT DEFAULT NULL');
       db.prepare(`
         INSERT INTO runs (
           run_id, flow_id, started_at, finished_at, overall_status,
           total_duration_ms, git_commit, git_branch,
-          total_disk_usage_bytes, pinned, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, NULL)
+          total_disk_usage_bytes, pinned, expires_at, scope
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, NULL, ?)
         ${params.insertOnly ? '' : `ON CONFLICT(run_id) DO UPDATE SET
           flow_id = excluded.flow_id,
           started_at = excluded.started_at,
           finished_at = excluded.finished_at,
           overall_status = excluded.overall_status,
           total_duration_ms = excluded.total_duration_ms,
-          total_disk_usage_bytes = excluded.total_disk_usage_bytes`}
+          total_disk_usage_bytes = excluded.total_disk_usage_bytes,
+          scope = excluded.scope`}
       `).run(
         runRecord.runId,
         runRecord.flowId,
@@ -929,6 +935,7 @@ export function persistRuntimeEvidenceBundle(params: {
         runRecord.overallStatus,
         runRecord.totalDurationMs,
         runRecord.artifacts.totalDiskUsageBytes,
+        params.scope ?? null,
       );
       db.prepare('DELETE FROM step_results WHERE run_id = ?').run(runRecord.runId);
       const insertStep = db.prepare(`

@@ -91,6 +91,11 @@
       "type": ["string", "null"],
       "description": "Identificador del intento de ejecución asociado"
     },
+    "scope": {
+      "type": "string",
+      "enum": ["structural"],
+      "description": "Alcance limitado de la ejecución. 'structural' indica que solo se comprobó la estructura de la página y que el resultado no es un veredicto funcional"
+    },
     "artifacts": {
       "type": "object",
       "additionalProperties": false,

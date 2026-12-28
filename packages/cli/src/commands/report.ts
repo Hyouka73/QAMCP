@@ -13,6 +13,8 @@ import {
   updateManifestIfCompleted,
 } from '@qap/reporter';
 
+import { DataError } from '../errors.js';
+
 export interface ReportOptions {
   serve?: boolean;
   port?: string | number;
@@ -52,6 +54,25 @@ async function printRegressionSummary(storage: IStorage, result: ExecutionResult
   await updateManifestIfCompleted(storage, result);
 }
 
+/** Accepts an execution id or a module name; a module resolves to its latest stored execution. */
+async function findExecution(storage: FileSystemStorage, target: string): Promise<ExecutionResult | null> {
+  const direct = await storage.getExecutionResult(target);
+  if (direct) return direct;
+  let latest: ExecutionResult | null = null;
+  const files = await storage.list('.qa/executions').catch(() => [] as string[]);
+  for (const file of files) {
+    const match = /^([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.json$/.exec(file);
+    if (!match) continue;
+    const candidate = await storage.getExecutionResult(match[1]).catch(() => null);
+    if (candidate?.execution_id !== match[1] || candidate.module !== target) continue;
+    if (!latest || Date.parse(candidate.finished_at) > Date.parse(latest.finished_at)) latest = candidate;
+  }
+  if (!latest && (await storage.listModules().catch(() => [] as string[])).includes(target)) {
+    throw new DataError(`El módulo '${target}' no tiene ejecuciones guardadas. Ejecuta antes: qap run ${target}`);
+  }
+  return latest;
+}
+
 /**
  * Maneja el comando `qap report` y su modalidad interactiva `--serve` (S5-006).
  */
@@ -89,10 +110,10 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
     return;
   }
 
-  // Generación de reporte HTML autocontenido (S5-003)
-  if (moduleArg && options.format === 'html') {
+  // Generación de reporte HTML autocontenido (S5-003). Es el formato por defecto.
+  if (moduleArg && (options.format === undefined || options.format === 'html')) {
     const storage = new FileSystemStorage({ rootDir });
-    const result = await storage.getExecutionResult(moduleArg);
+    const result = await findExecution(storage, moduleArg);
 
     if (!result) {
       // AC-004: Tolerancia a referencias huérfanas (QAP-v2.1-plan L79).
@@ -122,7 +143,7 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
     }
 
     const html = await generateHtmlReport(result, { storage });
-    const outputPath = `.qa/executions/${moduleArg}.report.html`;
+    const outputPath = `.qa/executions/${result.execution_id}.report.html`;
     await storage.write(outputPath, html);
     console.log(`Reporte HTML generado en ${outputPath}`);
 
@@ -133,7 +154,7 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
   // Generación de reportes alternativos: JSON, Markdown y JUnit XML (S5-004)
   if (moduleArg && (options.format === 'json' || options.format === 'markdown' || options.format === 'junit')) {
     const storage = new FileSystemStorage({ rootDir });
-    const result = await storage.getExecutionResult(moduleArg);
+    const result = await findExecution(storage, moduleArg);
 
     if (!result) {
       // AC-004: Tolerancia a referencias huérfanas para formatos alternativos.
@@ -174,7 +195,7 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
 
     const { generate, ext } = formatConfig[options.format];
     const content = generate(result);
-    const outputPath = `.qa/executions/${moduleArg}.report.${ext}`;
+    const outputPath = `.qa/executions/${result.execution_id}.report.${ext}`;
     await storage.write(outputPath, content);
     console.log(`Reporte ${options.format.toUpperCase()} generado en ${outputPath}`);
 
@@ -182,11 +203,8 @@ export async function handleReport(moduleArg?: string, options: ReportOptions = 
     return;
   }
 
-  // Generación estática de reporte por módulo (Sprint 5)
   if (moduleArg) {
-    console.log(`Generando reporte para el módulo '${moduleArg}'...`);
-    console.log(`Reporte para '${moduleArg}' generado. Para explorar la memoria persistente y el grafo interactivo ejecuta: qap report --serve`);
-  } else {
-    console.log('Uso: qap report <modulo> o qap report --serve [--port <port>]');
+    throw new DataError(`Formato no admitido: '${options.format}'. Usa html, json, markdown o junit.`);
   }
+  console.log('Uso: qap report <modulo|ejecucion> [--format html|json|markdown|junit] o qap report --serve [--port <port>]');
 }

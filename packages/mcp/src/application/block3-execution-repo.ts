@@ -1237,6 +1237,8 @@ export class Block3ExecutionRepo {
 
     const resultDigest = params.executionResult ? shaDigest(params.executionResult) : null;
     const reqByIndex = attempt.requirement_revisions;
+    // A structural observation is evidence, never conformity: no PASS/FAIL verdict and no change of the case status.
+    const structural = params.executionResult?.scope === 'structural';
 
     this.#store.transaction('IMMEDIATE', () => {
       const existingCaseRows = this.#store.all<{ result_row_id: unknown }>(
@@ -1311,8 +1313,9 @@ export class Block3ExecutionRepo {
           const canonicalCaseId = canonicalizeCaseId(c.id) || c.id;
           const svcCase = this.getCase(attempt.project_id, canonicalCaseId, 'finalize_attempt');
           const reqInfo = reqByIndex[idx];
-          const verdict: CaseExecutionVerdict =
-            c.result === 'passed'
+          const verdict: CaseExecutionVerdict = structural
+            ? 'not_run'
+            : c.result === 'passed'
               ? 'PASS'
               : c.result === 'failed'
                 ? 'FAIL'
@@ -1379,7 +1382,7 @@ export class Block3ExecutionRepo {
             JSON.stringify(evidenceRefs),
             now,
           );
-          if (svcCase) {
+          if (svcCase && !structural) {
             const nextConformity: TestCaseConformityStatus =
               verdict === 'PASS'
                 ? 'pass'

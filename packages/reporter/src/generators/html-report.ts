@@ -4,6 +4,8 @@ import type { IStorage } from '@qap/engine';
 
 import { openViewerFile } from '../server/viewer-files.js';
 
+import { STRUCTURAL_SCOPE_NOTE } from './markdown-report.js';
+
 /**
  * Generador de reportes HTML autocontenido (S5-003).
  *
@@ -277,6 +279,7 @@ export async function generateHtmlReport(
 <body>
   <h1>Reporte de ejecución: ${escapeHtml(result.module)}</h1>
   <p>Entorno: <strong>${escapeHtml(result.env)}</strong> · Resultado global: ${statusBadge(result.result)}</p>
+  ${result.scope === 'structural' ? `<p><strong>Alcance:</strong> ${STRUCTURAL_SCOPE_NOTE}</p>` : ''}
   ${attemptMetaHtml}
 
   <div class="summary">

@@ -873,6 +873,7 @@ export class TestHandler implements IMcpToolHandler {
         return Promise.resolve(structuredClone(tc));
       });
 
+    let structuralUrls: string[] | undefined;
     let fixture: { url: string; selector: string; expected: string; caseId: string } | undefined;
     if (this.options.restrictPublicExecution) {
       if (!envOrigin || !appProject || !appService || !bound || !admitted) {
@@ -920,31 +921,7 @@ export class TestHandler implements IMcpToolHandler {
       if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
         return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
       }
-      if (!fixture) {
-        const observation = await new PlaywrightRunner().execute(
-          { modules: [moduleName], cases: selectedPlanCaseIds, environment },
-          { projectRoot: rootDir, environment, headless: true, interactiveReadOnly: true,
-            allowImplicitAuth: false, allowedOrigins: [envOrigin], signal: context.signal,
-            storageResolver: async (mod, id) => {
-              const testCase = await storageResolver(mod, id);
-              return { ...testCase, steps: testCase.steps.filter(step => step.type !== 'screenshot') };
-            },
-            structuralNavigationUrls: [...navigationUrls] },
-        );
-        if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
-          return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
-        }
-        const failedToExecute = observation.result === 'error' || observation.summary.total === 0 ||
-          observation.summary.not_run === observation.summary.total;
-        return result({
-          status: failedToExecute ? 'error' : 'completed',
-          code: failedToExecute ? 'structural_execution_unavailable' : 'structural_observation',
-          structural_result: failedToExecute ? 'indeterminate' : observation.result,
-          functional_verdict: failedToExecute ? 'error' : 'indeterminate',
-          capture: 'suppressed',
-          cases: observation.cases.map(({ id, result }) => ({ id, structural_result: result })),
-        }, failedToExecute);
-      }
+      if (!fixture) structuralUrls = [...navigationUrls];
     }
 
     const serviceCasesById = new Map(
@@ -958,7 +935,7 @@ export class TestHandler implements IMcpToolHandler {
     let attemptRecord: ReturnType<NonNullable<typeof appService>['createExecutionAttempt']> | null = null;
 
     // 8. Safe Runner Execution (R2 / F7 / F8)
-    const runner = this.options.runner ?? new PlaywrightRunner();
+    const runner = structuralUrls ? new PlaywrightRunner() : this.options.runner ?? new PlaywrightRunner();
     const browserMode = args.headed === true ? 'headed' : 'headless';
     let unevaluatedScript = false;
     const runnerOptions: PlaywrightRunnerOptions = {
@@ -972,12 +949,19 @@ export class TestHandler implements IMcpToolHandler {
       profile: args.profile,
       storageState: runnerStorageState,
       extraHTTPHeaders: runnerExtraHeaders,
-      storageResolver,
-      allowedOrigins: fixture && envOrigin ? [envOrigin] : allowedOrigins,
+      storageResolver: structuralUrls ? async (mod, id) => {
+        const testCase = await storageResolver(mod, id);
+        return { ...testCase, steps: testCase.steps.filter(step => step.type !== 'screenshot') };
+      } : storageResolver,
+      allowedOrigins: (fixture || structuralUrls) && envOrigin ? [envOrigin] : allowedOrigins,
       ...(fixture && envOrigin ? {
         interactiveReadOnly: true, structuralNavigationUrls: [fixture.url],
         onUnevaluatedScript: () => { unevaluatedScript = true; },
         recordVideo: this.options.fixtureVideo === true, recordTrace: false, captureFocusedOnAssert: false,
+      } : structuralUrls ? {
+        // Only the sanitized steps are kept: no image, video, trace or page text.
+        interactiveReadOnly: true, structuralNavigationUrls: structuralUrls, structuralScope: true,
+        recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
     };
@@ -1002,6 +986,20 @@ export class TestHandler implements IMcpToolHandler {
         message: `Fallo crítico durante la ejecución del runner: ${msg}` }, true);
     }
 
+    if (structuralUrls && context?.signal?.aborted) {
+      if (provisional) discardProvisionalExecution(provisional);
+      return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+    }
+    if (structuralUrls && (executionResult.result === 'error' || executionResult.summary.total === 0 ||
+        executionResult.summary.not_run === executionResult.summary.total)) {
+      if (provisional) discardProvisionalExecution(provisional);
+      return result({
+        status: 'error', code: 'structural_execution_unavailable', structural_result: 'indeterminate',
+        functional_verdict: 'error', capture: 'suppressed',
+        cases: executionResult.cases.map(({ id, result }) => ({ id, structural_result: result })),
+      }, true);
+    }
+
     const publishExecution = async (): Promise<CallToolResult> => {
     if (appService && appProject && !authorityValid()) {
       if (provisional) { discardProvisionalExecution(provisional); provisional = undefined; }
@@ -1013,7 +1011,8 @@ export class TestHandler implements IMcpToolHandler {
         return result({ status: 'error', code: 'execution_case_set_mismatch', module: moduleName, environment,
           desbloquear_con: 'qap_plan' }, true);
       }
-      const reviewed = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies);
+      const reviewed = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies,
+        { structuralOnly: this.options.restrictPublicExecution });
       if (!reviewed.allowed || reviewed.request_digest !== approval.request_digest) {
         return result({ status: 'blocked', code: reviewed.allowed ? 'case_approval_changed' : reviewed.code,
           module: moduleName, environment, desbloquear_con: 'qap_plan',
@@ -1154,7 +1153,7 @@ export class TestHandler implements IMcpToolHandler {
     }
     if (attemptId && (
       !provisional ||
-      !fixture && !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
+      !fixture && !structuralUrls && !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
     )) {
       return result({
         status: 'blocked', code: 'execution_evidence_missing', module: moduleName, environment,
@@ -1299,6 +1298,7 @@ export class TestHandler implements IMcpToolHandler {
             timestamp: postCommitResult.finished_at,
             result: postCommitResult.result,
             summary: postCommitResult.summary,
+            ...(postCommitResult.scope ? { scope: postCommitResult.scope } : {}),
           });
         } catch {
           // Best-effort
@@ -1455,6 +1455,7 @@ export class TestHandler implements IMcpToolHandler {
         timestamp: executionResult.finished_at,
         result: executionResult.result,
         summary: executionResult.summary,
+        ...(executionResult.scope ? { scope: executionResult.scope } : {}),
       });
     } catch {
       if (usedProvisional) {
@@ -1511,6 +1512,23 @@ export class TestHandler implements IMcpToolHandler {
         },
         true
       );
+    }
+
+    if (structuralUrls) {
+      return result({
+        status: 'completed',
+        code: 'structural_observation',
+        structural_result: executionResult.result,
+        functional_verdict: 'indeterminate',
+        capture: 'suppressed',
+        module: moduleName,
+        environment,
+        execution_id: executionId,
+        ...(attemptRecord ? { attempt_id: attemptRecord.attempt_id } : {}),
+        cases: executionResult.cases.map(({ id, result }) => ({ id, structural_result: result })),
+        siguiente_accion: { tipo: 'trabajo', tool: 'qap_report', executionId,
+          descripcion: 'Genera el informe de esta comprobación de estructura. No acredita un veredicto funcional.' },
+      });
     }
 
     // 11. Final Structured MCP Response (Distinguishing PASS, FAIL, PARTIAL)

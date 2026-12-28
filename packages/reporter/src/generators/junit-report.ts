@@ -8,6 +8,9 @@ import type { ExecutionResult, ExecutedCase } from '@qap/shared';
  * Decisión: el modelo de datos de QAP tiene 'skipped' y 'not_run' como estados
  * separados, pero JUnit XML solo define <skipped/>. Ambos se mapean a <skipped/>
  * porque no existe un elemento estándar equivalente a 'not_run'.
+ *
+ * Una comprobación de estructura que pasa tampoco acredita la función: se emite como
+ * <skipped message="STRUCTURAL_ONLY"/> para que un pipeline no la cuente como éxito (AC-01 §6.1).
  */
 
 function escapeXml(value: string): string {
@@ -23,7 +26,7 @@ function msToSeconds(ms: number | undefined): string {
   return ((ms ?? 0) / 1000).toFixed(3);
 }
 
-function renderTestCase(caseItem: ExecutedCase, module: string): string {
+function renderTestCase(caseItem: ExecutedCase, module: string, structural: boolean): string {
   const attrs = [
     `name="${escapeXml(caseItem.title)}"`,
     `classname="${escapeXml(module)}"`,
@@ -41,11 +44,14 @@ function renderTestCase(caseItem: ExecutedCase, module: string): string {
     return `    <testcase ${attrs}>\n      <skipped${reason}></skipped>\n    </testcase>`;
   }
 
+  if (structural) return `    <testcase ${attrs}>\n      <skipped message="STRUCTURAL_ONLY"></skipped>\n    </testcase>`;
+
   return `    <testcase ${attrs}></testcase>`;
 }
 
 export function generateJunitReport(result: ExecutionResult): string {
   const { summary } = result;
+  const structural = result.scope === 'structural';
   const startedMs = Date.parse(result.started_at);
   const finishedMs = Date.parse(result.finished_at);
   const totalTimeSec =
@@ -53,11 +59,11 @@ export function generateJunitReport(result: ExecutionResult): string {
       ? ((finishedMs - startedMs) / 1000).toFixed(3)
       : '0.000';
 
-  const testcasesXml = result.cases.map((c) => renderTestCase(c, result.module)).join('\n');
+  const testcasesXml = result.cases.map((c) => renderTestCase(c, result.module, structural)).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
-  <testsuite name="${escapeXml(result.module)}" tests="${summary.total}" failures="${summary.failed}" skipped="${summary.skipped + summary.not_run}" time="${totalTimeSec}">
+  <testsuite name="${escapeXml(result.module)}" tests="${summary.total}" failures="${summary.failed}" skipped="${summary.skipped + summary.not_run + (structural ? summary.passed : 0)}" time="${totalTimeSec}">
 ${testcasesXml}
   </testsuite>
 </testsuites>

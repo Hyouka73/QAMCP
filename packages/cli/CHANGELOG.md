@@ -37,6 +37,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Correcciones
 
+- El resultado de `qap_test` y `run` ya se guarda en `.qa/executions/` y aparece en `report` y en el visor. Se marca como comprobación de estructura, sin veredicto funcional y sin imágenes, video ni texto de la página. En JUnit, una comprobación que pasa figura como omitida (`STRUCTURAL_ONLY`).
+- `report <módulo>` genera el reporte HTML de su última ejecución. Antes decía que lo había generado sin crear ningún archivo.
 - El servidor MCP ya no se cae al arrancar si otro proceso de QAP termina de golpe en ese instante, ni cuando dos se abren a la vez por primera vez.
 - La base de conocimiento ya se abre en esas mismas situaciones. Antes la operación fallaba con `UNAVAILABLE`.
 - Dos primeros arranques simultáneos ya no crean claves de sesión distintas, lo que podía dejar ilegibles las autorizaciones guardadas. Ahora comparten la misma clave, y las que ya existían se conservan.

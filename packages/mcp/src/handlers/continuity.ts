@@ -121,7 +121,7 @@ export class Continuity {
           attempt.case_versions[work.case_id] !== work.case_version || attempt.env_id !== env.env_id || !raw || raw.execution_id !== work.execution_id ||
           !new SchemaValidator().validateExecutionResult(raw).valid || !validateReportEvidence(raw) ||
           verifyCommittedEvidence(root, raw, attempt) || raw.cases.length !== 1 || raw.cases[0].id !== work.case_id ||
-          !['passed', 'failed'].includes(raw.result)) throw new Error('stale evidence');
+          raw.scope === 'structural' || !['passed', 'failed'].includes(raw.result)) throw new Error('stale evidence');
       verified = { execution_id: work.execution_id, attempt_id: work.attempt_id, verdict: raw.result,
         evidence_digest: attempt.result_digest };
     }
