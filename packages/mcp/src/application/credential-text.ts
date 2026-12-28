@@ -4,8 +4,11 @@
  */
 const word = (alternatives: string) => new RegExp(`(?<![\\p{L}\\d])(?:${alternatives})(?![\\p{L}\\d])`, 'iu');
 
+/** «la contra es volcan». «contra» es también una preposición y parte de «contra cuenta», «en su contra» o «la contra de la póliza». */
+const SHORT_NOUN = '(?:(?<=(?<!\\p{L})(?<!(?<!\\p{L})(?:en|a) )(?:la|las|mi|mis|tu|tus|su|sus|una|cuya|nueva|misma)\\s)contras?|(?<=(?:^|usuario|user|[,;/(]|\\sy)\\s*)contra(?=\\s*[:=]))' +
+  '(?!\\s*-?(?:(?:de (?:la |los |las )?|del )?(?:p[oó]lizas?|asientos?|movimientos?|cargos?|abonos?|partidas?)|parte|cuentas?|ofertas?|propuestas?|entregas?|cara|recibos?|garant[ií]as?|demandas?|[oó]rden|valor|natura)(?!\\p{L}))';
 /** Aquí una palabra normal ya puede ser el secreto. */
-const SECRET_NOUN = 'contra(?:s|c)e(?:ñ|n|ni)as?|claves?|pass?words?|passwo?rd|pass?wd|passw?|p?a?sswd|ps?wd|psw|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secret[oa]s?|secrets?|' +
+const SECRET_NOUN = SHORT_NOUN + '|contra(?:s|c)e(?:ñ|n|ni)as?|claves?|pass?words?|passwo?rd|pass?wd|passw?|p?a?sswd|ps?wd|psw|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secret[oa]s?|secrets?|' +
   'preguntas? (?:secretas?|de seguridad)|credencial(?:es)?|credentials?|api[ _-]?keys?|llaves?|palabras? (?:clave|secreta)|frases? (?:de paso|semilla|secreta)|semillas?|' +
   '(?:c[oó]digos?|codes?) (?:de |del )?(?:un solo uso|verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|autorizaci[oó]n|activaci[oó]n|recuperaci[oó]n|sms|respaldo|desbloqueo|entrada)|' +
   '(?:verification|security|access|backup|recovery) codes?';

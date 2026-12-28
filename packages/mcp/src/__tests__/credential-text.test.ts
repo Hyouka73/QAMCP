@@ -282,6 +282,13 @@ const WITHOUT_VALUE = [
 
 /** Reglas corrientes de un sistema financiero. Las 44 primeras son las de la auditoría; son fijas. */
 const BANKING = [
+  'El cargo se aplica contra la cuenta 20451',
+  'La contra de la póliza 1105 es un abono',
+  'La contra cuenta es 1105',
+  'La contraparte firma el contrato 88231',
+  'El saldo en su contra es 1500 pesos',
+  'El pago se registra contra factura 88231',
+  'La contra se cambia cada noventa días',
   'El saldo insoluto se calcula sobre 360 días',
   'La clave de la sucursal es obligatoria',
   'La tasa de interés moratorio es 1.5 veces la ordinaria',
@@ -398,6 +405,13 @@ const BANKING_WITH_VALUE = [
   'El código de acceso del cliente 5566',
   'El usuario TES01 entra con Lluvia22',
   'La clave del banco es lluvia',
+  'La contra es volcan',
+  'la contra del usuario ventas es girasol',
+  'Mi contra: girasol',
+  'usuario ventas, contra: girasol',
+  'Entra con ventas y la contra girasol',
+  'La nueva contra es Volcan2025',
+  'Las contras son volcan y girasol',
   'Acceso a banca: tes01 / lluvia',
   'El token del director es 884213',
   'La contraseña de dispersión es lluvia',
