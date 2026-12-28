@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import './bundled-browser.mjs';
+
 const self = pathToFileURL(fileURLToPath(import.meta.url)).href;
 registerHooks({
   resolve(specifier, context, next) {

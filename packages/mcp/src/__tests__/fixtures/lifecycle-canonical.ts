@@ -185,7 +185,7 @@ export async function createLifecycleFixture(registerCleanup: (close: () => Prom
     testAuthorizations: allowTestNavigation ? [{ projectRoot: root, allowedOrigins: ['http://127.0.0.1:*'] }] : [],
     discoveryAuthorizations: authorized ? [{ ...scope, environmentRevision: authorizedEnvironmentRevision,
       authorization: { read_only_acknowledged: true, navigation_urls: names.map(n => new URL(`/${n}`, origin).href), allowed_ips: ['127.0.0.1'] },
-      dependencies: { browser: browserOverride ?? { channel: 'chrome' as const } } }] : [],
+      dependencies: { browser: browserOverride ?? {} } }] : [],
     });
     client = new Client({ name: 'canonical-lifecycle-test', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair();

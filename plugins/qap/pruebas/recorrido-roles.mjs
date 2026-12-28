@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import '../../../scripts/bundled-browser.mjs';
+
 const PLUGIN = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const requerir = createRequire(join(PLUGIN, '../../packages/mcp/package.json'));
 const sdk = ruta => import(pathToFileURL(requerir.resolve(`@modelcontextprotocol/sdk/${ruta}`)).href);

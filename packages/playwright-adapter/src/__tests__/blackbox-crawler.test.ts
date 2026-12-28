@@ -64,14 +64,14 @@ async function fixture(handler?: RequestListener, physical = false) {
     { kind: 'application', entity: { application_id: 'crawler-a', name: 'Synthetic', base_url: origin, created_at: timestamp }, expected_revision: 0, trace },
     { kind: 'environment', entity: input.environment, expected_revision: 0, trace },
   ]);
-  return { input, store, server, origin, hits, directory, path, crawler: new BlackBoxCrawler(store, { browser: { channel: 'chrome' } }) };
+  return { input, store, server, origin, hits, directory, path, crawler: new BlackBoxCrawler(store, { browser: {} }) };
 }
 
 describe('VNEXT-007 real Chromium static acquisition', () => {
   it('denies browser egress to loopback even with routing and offline emulation absent', async () => {
     const sink = await fixture(); let connections = 0;
     const proxy = await startDenyProxy(() => connections++);
-    const browser = await launchIsolated(proxy.url, { channel: 'chrome' }, 5000);
+    const browser = await launchIsolated(proxy.url, {}, 5000);
     try {
       const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block' });
       const page = await context.newPage();
@@ -223,7 +223,7 @@ describe('VNEXT-007 real Chromium static acquisition', () => {
     f.input.target_url = f.input.target_url.replace('127.0.0.1', 'crawler.test');
     f.input.authorization.navigation_urls = [f.input.target_url];
     await f.store.commit('crawler-a', [{ kind: 'environment', entity: f.input.environment, expected_revision: 1, trace }]);
-    const mixed = new BlackBoxCrawler(f.store, { browser: { channel: 'chrome' }, resolver: async () => [
+    const mixed = new BlackBoxCrawler(f.store, { browser: {}, resolver: async () => [
       { address: '127.0.0.1', family: 4 }, { address: '169.254.169.254', family: 4 }] });
     expect((await mixed.run(f.input)).status).toBe('blocked'); expect(f.hits).toHaveLength(0);
   }, 30000);
@@ -235,7 +235,7 @@ describe('VNEXT-007 real Chromium static acquisition', () => {
     f.input.authorization.navigation_urls = [f.input.target_url, f.input.target_url + 'about'];
     await f.store.commit('crawler-a', [{ kind: 'environment', entity: f.input.environment, expected_revision: 1, trace }]);
     let resolutions = 0;
-    const crawler = new BlackBoxCrawler(f.store, { browser: { channel: 'chrome' }, resolver: async () => [
+    const crawler = new BlackBoxCrawler(f.store, { browser: {}, resolver: async () => [
       { address: ++resolutions === 1 ? '127.0.0.1' : '169.254.169.254', family: 4 }] });
     const result = await crawler.run(f.input);
     expect(result.views).toHaveLength(1); expect(f.hits.map(h => h.path)).toEqual(['/']);

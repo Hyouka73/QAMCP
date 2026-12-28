@@ -6,6 +6,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import './bundled-browser.mjs';
+
 const repo = resolve(process.argv[2]);
 const output = resolve(process.argv[3]);
 const outputDirectory = output;
@@ -106,9 +108,7 @@ try {
   await call('qap_context_set', { confirmar_resumen: 'confirmo_todo' });
   await call('qap_session_plan', { modules: [{ module: 'smoke', path: '/smoke', priority: 'high' }], auth: { required: true, source: 'user', roles: ['tester'], profile: 'technical-profile' } }, true);
   // Obtain actual server-issued session cookies through a real Playwright context.
-  let browser;
-  for (const channel of ['chrome', 'msedge', undefined]) { try { browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) }); break; } catch { /* Try the next supported local Chromium installation. */ } }
-  assert(browser);
+  const browser = await chromium.launch({ headless: true });
   let storageState;
   try {
     const ctx = await browser.newContext();
