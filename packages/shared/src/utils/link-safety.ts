@@ -63,10 +63,13 @@ const ES_NOUNS = new Set(('abono activas activo ajuste ajustes alerta alertas ar
   'adjunta adjuntas adjunto adjuntos bajas bajo bajos bota botas bote botes canje canjes corta corte cortes corto embargo embargos encargo encargos ' +
   'despido despidos escala escalas fuerza fuerzas intercambio intercambios matricula matriculas multa multas ordenes prestamo prestamos barrio echo forces pueblo pueblos reclamo reclamos ' +
   'adelanto amplia amplias amplio anexa anexas anexo anticipo aumento completa completas completo incremento pausas presente presentes recuerdo turno ' +
-  'renta rentas saco sacos timbre timbres tiro tramite tramites traspaso valido validas venda voto').split(' '));
+  'renta rentas saco sacos timbre timbres tiro tramite tramites valido validas venda voto').split(' '));
 
 /** Other Spanish forms that name an action, including nouns that name the deed itself. */
-const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracion', 'deten', 'eliminacion', 'formateo', 'haz', 'parar', 'sal', 'supresion'];
+const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracion', 'deten', 'eliminacion', 'formateo', 'haz', 'parar', 'sal', 'supresion',
+  // Money that moves. In a financial system these sections usually carry out the operation, so they are left out even as a list.
+  ...('bonificacion bonificaciones castigos condonacion condonaciones desembolsos dispersion dispersiones refinanciamiento refinanciamientos ' +
+    'reversa reversas reverso reversos reversion reversiones traspaso traspasos').split(' ')];
 
 const EN_VERBS = ('abort accept accrue activate adjust allocate apply approve archive assign authorize ban block broadcast buy cancel capture charge clean cleanse clear close collect commit complete confirm convert deactivate debit deduct dequeue decline delete deny deploy destroy ' +
   'demote detach disable disburse discard disconnect dismiss dispatch distribute donate drop dump eject empty enable end enqueue erase escalate evict execute exit expel expire finish fire flush force follow ' +
@@ -152,7 +155,7 @@ const EMBEDDED = new RegExp(`(?<!pr(?=elimin))(?<!(?:gr|m)(?=anul))(?:${EMBEDDED
 /** "clienteelimina": the same verbs closing a longer word. */
 const EMBEDDED_END = /(?:(?<!pr)elimin[ae]|suprime|purga|depura|desactiva|reenvia|rechaza|revoca|restablece|reinicia|ejecuta|notifica|transfiere|destruye|aprueba|timbra)$/;
 /** Several words that only act together. */
-const PHRASE = /(?:^| )(?:post payments?|(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio))(?: |$)/;
+const PHRASE = /(?:^| )(?:post payments?|(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio)|(?:apertura|corte|cierre)s? de (?:caja|turno|dia)|aperturas? cierres?)(?: |$)/;
 const CLITIC = /(?:me|se|(?<!n)te)?(?:lo|la|los|las)?$/;
 const EN_SUFFIX = /(?:all|it|me|now)$/;
 

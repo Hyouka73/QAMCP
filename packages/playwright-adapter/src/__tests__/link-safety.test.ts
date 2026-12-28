@@ -73,6 +73,16 @@ describe('link classification', () => {
       expect(textRisk(name)).toBeUndefined();
     });
 
+  it('blocks the sections that move money, in singular and plural', () => {
+    for (const name of ['Traspaso', 'Traspasos', 'Traspaso de cartera', 'Condonación', 'Condonaciones', 'Dispersión', 'Dispersiones', 'Reversa', 'Reversas', 'Reverso', 'Reversos',
+      'Reversión', 'Reversiones', 'Desembolso', 'Desembolsos', 'Castigo', 'Castigos', 'Bonificación', 'Bonificaciones', 'Refinanciamiento', 'Refinanciamientos',
+      'Corte de caja', 'Cortes de caja', 'Cierre de caja', 'Cierres de caja', 'Apertura de caja', 'Aperturas / cierres']) {
+      expect(linkRisk('/seccion', named(name)), name).toBe('ACTION_LINK_NOT_VISITED');
+      expect(isActionAddress('/' + name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z]+/g, '-')), name).toBe(true);
+    }
+    for (const name of ['Pagos', 'Caja', 'Cobranza', 'Estado de cuenta', 'Fecha de corte', 'Universo', 'Conversiones', 'Versiones']) expect(linkRisk('/seccion', named(name)), name).toBeUndefined();
+  });
+
   it('blocks moving money in English, the state of one invoice and endless addresses', () => {
     for (const name of ['Fund', 'Wire funds', 'Drain', 'SMS blast', 'Post payment']) expect(linkRisk('/a', named(name)), name).toBe('ACTION_LINK_NOT_VISITED');
     for (const path of ['/post-payment', '/wire', '/factura/7/por-pagar', '/' + 'á'.repeat(32_000)]) expect(isActionAddress(path), path.slice(0, 30)).toBe(true);
@@ -231,7 +241,7 @@ describe('initial inventory over an application whose links act on GET', () => {
     'Vehículos|Envíos|Devoluciones|Garantías|Ayuda|Nuevo pedido|Importar datos|Cerrar caja|Sincronizar|Salir').split('|');
   const slug = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll(' ', '-');
 
-  it('opens 39 of the 40 sections of a financial menu', async () => {
+  it('opens 38 of the 40 sections of a financial menu', async () => {
     const menu = ('Inicio|Cuentas por cobrar|Cuentas por pagar|Pagos|Cobranza|Dispersiones|Estados de cuenta|Solicitudes|Cancelaciones|Clientes|Créditos|Préstamos|Cartera|' +
       'Cartera vencida|Amortizaciones|Tablas de amortización|Intereses|Comisiones|Tasas|Productos|Garantías|Avales|Buró de crédito|Expedientes|Contratos|Firmas|Facturas|' +
       'Pólizas|Bancos|Conciliaciones|Movimientos|Depósitos|Retiros|Transferencias|Fondeo|Inversionistas|Reportes|Auditoría|Usuarios|Configuración').split('|');
@@ -239,7 +249,7 @@ describe('initial inventory over an application whose links act on GET', () => {
     for (const half of [menu.slice(0, 20), menu.slice(20)]) {
       (await explore(() => `<nav>${half.map(name => `<a href="/${slug(name)}">${name}</a>`).join('')}</nav>`)).hits.forEach(hit => opened.add(hit.slice(5)));
     }
-    expect(menu.filter(name => !opened.has(slug(name)))).toEqual(['Cancelaciones']);
+    expect(menu.filter(name => !opened.has(slug(name)))).toEqual(['Dispersiones', 'Cancelaciones']);
   }, 120000);
 
   it.each([['plain', ''], ['data-action', ' data-action="click->menu#select"'], ['icons', '']])(
