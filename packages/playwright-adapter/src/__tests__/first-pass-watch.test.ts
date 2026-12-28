@@ -62,6 +62,17 @@ describe('vigilante de la primera pasada', () => {
     expect(await run('entrada', url, 's.json')).toEqual({ code: 3, text: 'ERROR campo_no_editable\n' });
   }, 60_000);
 
+  it('entra en un formulario que se abre al colocarse en el campo y tiene un aviso encima', async () => {
+    const form = (check: string) => `${login('', `readonly onfocus="this.removeAttribute('readonly')" onblur="check()"`, 'id="b" disabled')}
+      <div style="position:fixed;inset:0;background:#fff">Felices fiestas <button type="button">Continuar</button></div>
+      <script>async function check() { await new Promise(done => setTimeout(done, 300)); ${check} }</script>`;
+    const pages = { '/': form("document.getElementById('b').disabled = false"), '/inicio': '<h1>Inicio</h1>' };
+    const { code, text } = await run('entrada', await app(pages), 's.json');
+    expect(code, text).toBe(0);
+    expect(JSON.parse(text)).toMatchObject({ entro: true, portada: '/inicio', enviadas: ['al_entrar POST /entrar ×1'] });
+    expect(await run('entrada', await app({ '/': form('') }), 't.json')).toEqual({ code: 3, text: 'ERROR boton_deshabilitado\n' });
+  }, 90_000);
+
   it('no escribe ni envía nada a otro dominio', async () => {
     const away = await other(login());
     const cases: [string, Promise<string>][] = [

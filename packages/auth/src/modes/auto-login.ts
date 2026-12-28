@@ -277,11 +277,16 @@ export async function executeAutoLogin(
       throw new InteractiveLoginRequired('submit_button_disabled', 'El botón de inicio de sesión permaneció deshabilitado tras completar el formulario.');
     }
 
+    // A notice over the form, such as a seasonal greeting, takes the mouse but not the keyboard. Nothing is closed for the person.
+    const covered = await submit.click({ trial: true, timeout: Math.min(timeout, 2_000) }).then(() => false, () => true);
+    if (covered && await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+
     options?.onSubmit?.();
     const answer = watchLoginAnswer(page, origin, credentials.password);
     const unknown = () => new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.');
     try {
-      await submit.click({ timeout: Math.min(timeout, 10_000) });
+      if (covered) await submit.press('Enter', { timeout: Math.min(timeout, 10_000) });
+      else await submit.click({ timeout: Math.min(timeout, 10_000) });
       await Promise.race([
         answer.failed,
         ...(profile.post_login_condition ? [waitForPostLoginCondition(page, profile, timeout)] : []),

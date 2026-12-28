@@ -176,12 +176,19 @@ async function watch(mode, url, output, paths) {
     phase = 'al_entrar';
     for (const [index, value] of [account, password].entries()) {
       await stays();
-      await fields[index].fill(value).catch(() => { throw new Stop('campo_no_editable'); });
+      // Some forms open a field only when somebody is on it, and check it when they leave.
+      await fields[index].focus();
+      await fields[index].fill(value, { timeout: 5000 }).catch(() => { throw new Stop('campo_no_editable'); });
     }
+    await fields[1].evaluate(field => field.blur());
+    const button = await box.locator('button[type=submit]:visible, button:not([type]):visible, input[type=submit]:visible').first().elementHandle({ timeout: 2000 })
+      .catch(() => null);
+    for (let wait = 0; button && wait < 50 && await button.isDisabled(); wait++) await page.waitForTimeout(100);
+    if (button && await button.isDisabled()) throw new Stop('boton_deshabilitado');
     await stays();
     const door = clean(page.url());
-    // One attempt only: a second one could lock the account.
-    await fields[1].press('Enter');
+    // One attempt only: a second one could lock the account. The keyboard works also under a notice that covers the form.
+    await (button ?? fields[1]).press('Enter');
     await secret.waitFor({ state: 'hidden' }).catch(() => undefined);
     await settle(5000);
     if (outside) throw new Stop('envio_a_otro_dominio_bloqueado');
