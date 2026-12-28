@@ -56,6 +56,8 @@ it('hands real discovery and verified work to an independent Stdio client after 
         service.authority.grant({ project_id: projectId, capability, granted_by: 'synthetic-host',
           scope: { env_id: project.active_env_id!, origin, ...(capability === 'execute' ? { root_path: root } : {}) } });
       }
+      // qap_discover only opens addresses that are the entry, were chosen or are in the plan.
+      service.upsertModule({ projectId, key: module, routeHint: route });
       service.proposeModuleCases({ projectId, moduleKey: module, proposals: [{
         case_id: caseId, title: 'Read catalog', expected_outcome: 'Catalog', oracle_source: 'user',
         expectation_metadata: { decision_status: 'accredited' }, steps: [{ type: 'navigate', url },

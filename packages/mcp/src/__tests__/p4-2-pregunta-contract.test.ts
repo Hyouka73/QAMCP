@@ -10,6 +10,8 @@ import { createAuthorizedMcpServer } from './fixtures/authorized-host.js';
 
 vi.mock('playwright-core', () => ({
   chromium: {
+    // qap_status only checks that this file exists.
+    executablePath: () => process.execPath,
     launch: vi.fn().mockImplementation(async () => ({
       newPage: vi.fn().mockResolvedValue({
         goto: vi.fn().mockResolvedValue(null),
