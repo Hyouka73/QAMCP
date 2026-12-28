@@ -145,6 +145,7 @@ import {
   ClientElicitationHumanReviewGateway,
   ClientElicitationWorkspaceAuthorizer,
 } from './client-elicitation-authorizers.js';
+import { isObservedRuleBatch, saveObservedKnowledge } from './handlers/observed-knowledge.js';
 import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
 import { PermissionStore } from './roles/permission-store.js';
 import { parseRole } from './roles/policy.js';
@@ -3943,6 +3944,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           // Canonical discovery cannot materialize this legacy prerequisite.
           if (!hasLegacyViewContext(rootDir, moduleName, typeof args.view === 'string' && args.view ? args.view : 'default') &&
               modEntry.state !== 'waived' && modEntry.state !== 'closed') {
+            const observed = applicationService && isObservedRuleBatch(args)
+              ? saveObservedKnowledge(applicationService, rootDir, moduleName, args.rules) : undefined;
+            if (observed) return canonicalResult(observed, observed.status === 'blocked');
             return legacyInterviewBlocked(modEntry.state === 'planned');
           }
 

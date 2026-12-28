@@ -8,6 +8,7 @@ import { reviewDigest } from '../host-review.js';
 import { requestRuleReview, type RuleReviewInvocation, type VerifiableRuleReviewGateway } from '../client-elicitation-authorizers.js';
 
 import type { HumanReviewRequest } from './canonical-interview-service.js';
+import { listObservedKnowledge } from './observed-knowledge.js';
 import { isObject } from './state-services.js';
 
 const ALLOWED_TOP_KEYS = new Set(['targetPath', 'module', 'rule_resolution']);
@@ -132,6 +133,7 @@ export async function handleScopedRuleResolution(params: {
       module: moduleName,
       decisions,
       scoped_rules: scopedRules,
+      observed_knowledge: listObservedKnowledge(appService, project.project_id, modKey),
     };
   }
 

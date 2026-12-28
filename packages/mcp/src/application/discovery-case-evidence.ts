@@ -11,7 +11,12 @@ export function isInitialInventory(dossier?: DiscoveryDossierCanonical): boolean
 }
 
 export function inspectedInitialView(dossier: DiscoveryDossierCanonical, pathname: string) {
-  if (!isInitialInventory(dossier) || dossier.gaps.some(gap => gap.code === 'auth_required')) return;
+  return isInitialInventory(dossier) ? inspectedView(dossier, pathname) : undefined;
+}
+
+/** A visited view with evidence, in the initial inventory or in a later exploration of the module. */
+function inspectedView(dossier: DiscoveryDossierCanonical, pathname: string) {
+  if (dossier.gaps.some(gap => gap.code === 'auth_required')) return;
   const route = dossier.routes.find(item => item.authorized_pathname === pathname && item.state === 'visited');
   if (!route?.view_id) return;
   return dossier.views.find(view => view.view_id === route.view_id && view.evidence_id &&
@@ -19,7 +24,7 @@ export function inspectedInitialView(dossier: DiscoveryDossierCanonical, pathnam
 }
 
 export function visibleInventoryControl(dossier: DiscoveryDossierCanonical, pathname: string, selector?: string) {
-  const view = inspectedInitialView(dossier, pathname);
+  const view = inspectedView(dossier, pathname);
   const control = view?.controls.find(control => control.tag === 'button' && control.visibility === 'visible' &&
     !control.disabled && (selector ? control.selector_candidates.includes(selector) : control.selector_candidates.length > 0));
   return view && control ? { control, view } : undefined;
