@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { StorageState } from '@qap/auth';
@@ -9,7 +10,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate, pageTokens } from './browser-gate.js';
-import { affirms, cents, clearlyDone, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
+import { affirms, cents, clearlyDone, contradicts, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
   statesCurrency, stepAmount, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
@@ -58,7 +59,9 @@ const unsure = (reason: string) => new Stop('sin_comprobar', reason);
 const STEP_MS = 10_000;
 
 export async function openBrowser(signal: AbortSignal): Promise<Browser> {
-  for (const channel of [undefined, 'chrome', 'msedge'] as const) {
+  // El navegador instalado solo sirve si falta el propio. Un arranque lento no es motivo: en Windows, abrir Chrome con un
+  // perfil nuevo suma intentos de contraseña fallidos y puede bloquear la cuenta.
+  for (const channel of existsSync(chromium.executablePath()) ? [undefined] : ['msedge', 'chrome'] as const) {
     signal.throwIfAborted();
     try { return await chromium.launch({ ...(channel ? { channel } : {}), headless: true, timeout: 10_000 }); } catch { /* Se prueba el siguiente. */ }
   }
@@ -97,19 +100,27 @@ async function look(page: Page, selector: string): Promise<string> {
 const shows = async (page: Page, selector: string, text: string) =>
   (await page.locator(selector).allInnerTexts().catch(() => [] as string[])).some(item => affirms(normalText(item), text));
 
-/** La celda del estado de una fila, entera. `undefined` si no es una sola, o si la fila tiene texto suelto fuera de sus celdas. */
-async function statusOf(row: Locator, selector: string): Promise<string | undefined> {
-  const text = await row.evaluate((node, query) => {
-    interface Node { parentElement: Node | null; innerText: string; childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>; closest(query: string): Node | null; contains(other: Node): boolean; querySelectorAll(query: string): ArrayLike<Node> }
+/**
+ * ¿Dice la fila que se hizo? La celda del estado, entera, tiene que ser exactamente `success`, y ninguna otra puede
+ * contradecirla. No vale si el estado no es uno solo, o si la fila tiene texto suelto fuera de sus celdas.
+ */
+async function rowDone(row: Locator, selector: string, success: string): Promise<boolean> {
+  const read = await row.evaluate((node, query) => {
+    interface Node { tagName: string; parentElement: Node | null; innerText: string; childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>; closest(query: string): Node | null; contains(other: Node): boolean; querySelectorAll(query: string): ArrayLike<Node> }
     const root = node as unknown as Node;
     const found = root.querySelectorAll(query);
     if (found.length !== 1 || Array.from(root.childNodes).some(child => child.nodeType === 3 && child.textContent?.trim())) return undefined;
     // Un trozo de la celda podría decir «Aplicado» y el resto «(reversado)».
     let cell = found[0].closest('td, th, [role="cell"], [role="gridcell"]');
     if (!cell || cell === root || !root.contains(cell)) for (cell = found[0]; cell.parentElement && cell.parentElement !== root;) cell = cell.parentElement;
-    return cell.innerText;
+    // El nombre de un botón dice lo que se podría hacer, no lo que pasó: «Cancelar», «Revertir».
+    const buttons = Array.from(root.querySelectorAll('button, a, [role="button"]')).map(item => item.innerText.trim()).filter(name => /^\p{L}+[aei]r$/u.test(name));
+    return { state: cell.innerText, row: root.innerText, buttons };
   }, selector).catch(() => undefined);
-  return text === undefined ? undefined : normalText(text);
+  const wanted = normalText(success);
+  if (!read || normalText(read.state) !== wanted) return false;
+  const rest = read.buttons.reduce((text, name) => text.replace(name, ' '), normalText(read.row).replaceAll(wanted, ' '));
+  return !contradicts(rest);
 }
 
 /** Compara lo que hay en pantalla con lo que aceptó la persona. Devuelve por qué no coincide. */
@@ -181,7 +192,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
   if (answer === 'success' && complete) {
     if (step.result.rows) {
       const rows = await Promise.all((await page.locator(step.result.rows).all()).map(async row =>
-        ({ resultado: safeText(await row.innerText()), hecho: await statusOf(row, step.result.rowStatus!) === normalText(step.result.success) })));
+        ({ resultado: safeText(await row.innerText()), hecho: await rowDone(row, step.result.rowStatus!, step.result.success) })));
       const done = rows.filter(row => row.hecho).length;
       const destinatarios = rows.slice(0, 500);
       return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
@@ -385,7 +396,7 @@ export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: stri
 
 /**
  * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo las da por hechas una fila con la referencia
- * única que puso QAP y con la celda del estado exactamente como se declaró. No encontrarla no prueba que no llegara, y otro estado
+ * única que puso QAP, con la celda del estado exactamente como se declaró y sin otra que la contradiga. No encontrarla no prueba que no llegara, y otro estado
  * hay que mirarlo: en los dos casos siguen en duda.
  */
 export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder'>, operations: readonly Operation[],
@@ -403,7 +414,7 @@ export async function checkUncertain(context: Pick<FlowContext, 'session' | 'sco
       const rows = page.locator(lookup.rows).filter({ hasText: operation.reference });
       if (await rows.count() !== 1) continue;
       const row = normalText(await rows.innerText());
-      if (await statusOf(rows, lookup.status) !== normalText(lookup.success)) {
+      if (!await rowDone(rows, lookup.status, lookup.success)) {
         const encontrado = safeText(row);
         if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
         continue;

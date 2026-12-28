@@ -3,10 +3,10 @@ import { assetNameAllowed, isActionAddress } from '@qap/shared';
 /** «idCuentaDestino», «cuenta_destino» y «Cuenta destino» son lo mismo. */
 const words = (name: string) => name.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
 const plainName = (name: string) => words(name).join(' ');
-const AMOUNT = /import|monto|amount|cantidad|total|saldo/;
+const AMOUNT = /import|monto|amount|cantidad|total|saldo|dinero|money|\bmto|\bmnto?\b|\bimp\b|\bimpte|\bamn?t\b|\bcant\b|\bsdo\b|\btot\b/;
 /** Palabras que también acompañan a una cuenta: «cuenta_abono» es un destino. */
 const MAYBE_AMOUNT = /valor|price|precio|capital|abono|comision|\bfee/;
-const PLACE = /destin|cuenta|account|\bcta|clabe|iban|tarjeta|card|benefic|recipient|payee|credito|receptor|\bto\b/;
+const PLACE = /destin|cuenta|account|\bct[ao]|\bacct|clabe|iban|tarjeta|card|\bbenef|recipient|receiver|payee|credito|receptor|wallet|monedero|\bdest\b|\bdst\b|\bto\b/;
 const CURRENCY = /moned|currenc|\bdivisas?\b|\bccy\b|\bcurr?\b/;
 /** Con todas estas palabras, un campo solo puede nombrar la operación que se revierte. */
 const FOLIO = new Set('id uuid folio num numero no de pago payment operacion operation transaccion transaction movimiento movement referencia reference ref original'.split(' '));

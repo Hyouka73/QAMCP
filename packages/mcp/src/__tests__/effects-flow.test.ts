@@ -330,6 +330,40 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(reasons(result)).toEqual(['found_not_done']);
   });
 
+  it.each<[string, string]>([
+    ['Reversado', 'incierta'], ['Contracargo', 'incierta'], ['<b>Extornado</b> por caja', 'incierta'], ['<a>Pago rechazado</a>', 'incierta'], ['<button>Revertir</button> reversado', 'incierta'],
+    ['<button>Cancelar</button> <button>Revertir</button>', 'confirmada'], ['Caja 3', 'confirmada'],
+  ])('con el estado «Aplicado» y otra celda que dice «%s», queda %s', async (note, state) => {
+    const run = await prepare();
+    bank.mischief = 'corta';
+    bank.note = note;
+    expect(states(await flow('ejecutor', run))).toEqual([state]);
+  });
+
+  it('en una dispersión tampoco cuenta un «Pagado» con un «Contracargo» al lado', async () => {
+    cases = { dispersion: DISPERSAL };
+    const run = await prepare();
+    bank.note = 'Contracargo';
+    expect(states(await flow('ejecutor', run))).toEqual(['incierta']);
+  });
+
+  it.each<[string, Step]>([
+    ['un destino', { destination: { selector: '#cual', value: '{{folio}}' } }], ['una cuenta abreviada', { requests: [{ method: 'POST', path: '/api/ajustes', fields: { cta: '{{folio}}' } }] }],
+    ['un trozo de beneficiario', { requests: [{ method: 'POST', path: '/api/ajustes', fields: { benef: 'CR-{{folio}}' } }] }], ['un importe abreviado con un dato de la página', { requests: [{ method: 'POST', path: '/api/ajustes', fields: { mto: '500', x: '{{folio}}' } }] }],
+  ])('ni en un simple cambio puede venir de la página %s', async (_name, extra) => {
+    cases = paidThen({ type: 'effect', effect: 'modificar', selector: '#guardar', label: 'Guardar', requests: [{ method: 'POST', path: '/api/ajustes' }], result: { selector: '#resultado', success: 'Guardado' }, ...extra });
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago', 'otro'] })).toMatchObject({ code: 'payment_not_fixed' });
+  });
+
+  it.each(['mto', 'mtoPago', 'impte', 'amt'])('un importe llamado «%s» se avisa como dinero, y con una cuenta es un pago', async name => {
+    const save = (fields: Step) => [open('/ajustes'), { type: 'effect', effect: 'modificar', selector: '#guardar', label: 'Guardar', requests: [{ method: 'POST', path: '/api/ajustes', fields }], result: { selector: '#resultado', success: 'Guardado' } }];
+    cases = { ajuste: save({ [name]: '500' }) };
+    await prepare();
+    expect(forms[0]).toContain(`OJO: «${name}» también parece un importe`);
+    cases = { ajuste: save({ [name]: '500', cta: 'CR-7' }) };
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['ajuste'] })).toMatchObject({ code: 'flow_step_invalid' });
+  });
+
   it('en una dispersión, un destinatario «Pagado (reversado)» no cuenta como hecho', async () => {
     cases = { dispersion: DISPERSAL };
     const run = await prepare();

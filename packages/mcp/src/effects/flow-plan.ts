@@ -169,7 +169,7 @@ export function readAmount(text: string, currency: string): bigint | undefined {
   return cents(`${whole.replace(/[.,]/g, '')}.${decimal ? decimal[2] : '00'}`);
 }
 
-const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|devoluc|revert|revers|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo|parcial|partial|revis|review|reten|held|contracarg|chargeback|programad|scheduled/;
+const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|devoluc|revert|revers|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo|parcial|partial|revis|review|reten|held|contracarg|chargeback|programad|scheduled|extorn|bloquead|disput|aclarac|invalid|suspend|sin aplicar|sin efecto/;
 /** ¿Dice el texto que se hizo? «No aplicado» o «Desaplicado» no lo dicen. */
 export function affirms(text: string, success: string): boolean {
   for (let at = text.indexOf(success); at >= 0; at = text.indexOf(success, at + 1)) {
@@ -178,6 +178,9 @@ export function affirms(text: string, success: string): boolean {
   }
   return false;
 }
+/** ¿Dice algo de este texto que la operación no quedó hecha? */
+export const contradicts = (text: string) => NOT_DONE.test(plain(text));
+
 /** El mensaje de la pantalla dice que se hizo y nada más lo contradice. */
 export const clearlyDone = (row: string, success: string) => affirms(row, success) && !NOT_DONE.test(plain(row.replace(success, ' ')));
 
@@ -282,6 +285,10 @@ function checkCurrency(step: EffectStep): void {
  * puede venir de antes una sola cosa, el folio de la operación que revierte, y solo donde se nombra esa operación.
  */
 function checkFixed(step: EffectStep): void {
+  // A quién o adónde va algo no lo decide la página, sea cual sea la acción.
+  if (step.destination?.value.includes('{{') || step.requests.some(item => Object.entries(item.fields ?? {}).some(([name, value]) => isPlaceName(name) && value.includes('{{')))) {
+    throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: un destino tiene que ser fijo, no salir de otra acción.`);
+  }
   if (!['pagar', 'dispersar', 'revertir'].includes(step.effect) && !step.amount && !step.requests.some(item => fieldsOf(item).some(isMoneyField))) return;
   const folio = step.effect === 'revertir' && step.reverts ? `{{${step.reverts}}}` : undefined;
   const rest = folio === undefined ? step : { ...step, object: step.object?.value === folio ? undefined : step.object, requests: step.requests.map(item => ({ ...item,

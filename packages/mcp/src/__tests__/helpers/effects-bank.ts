@@ -21,6 +21,8 @@ export class EffectsBank {
   /** Lo que manda la reversa, y cómo escribe el banco la celda del estado. */
   reversal: Record<string, unknown> | undefined;
   cell = (estado: string) => estado;
+  /** Otra celda de la misma fila. */
+  note = '';
   image = '/api/ficha';
   readonly payments: Payment[] = [];
   readonly dispersals: string[] = [];
@@ -58,7 +60,7 @@ export class EffectsBank {
       if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
       if (path === '/pagar') return html(this.payForm());
       if (path === '/dispersar') return html(this.dispersalForm());
-      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td></tr>`).join('')}</table>`);
+      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td><td>${this.note}</td></tr>`).join('')}</table>`);
       const folio = /^\/pagos\/(P-\d+)$/.exec(path)?.[1];
       if (folio) return html(this.reversalForm(folio));
       return json(404, {});
@@ -140,7 +142,7 @@ export class EffectsBank {
       <script>document.getElementById('dispersar').onclick = async () => {
         const r = await fetch('/api/dispersiones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pagos: ${JSON.stringify(LIST)} }) });
         const { rows } = await r.json();
-        document.getElementById('filas').innerHTML = rows.map(f => '<li><span>' + f.cuenta + '</span> <span class="estado">' + (f.estado === 'Pagado' ? ${JSON.stringify(this.cell('Pagado'))} : f.estado) + '</span></li>').join('');
+        document.getElementById('filas').innerHTML = rows.map(f => '<li><span>' + f.cuenta + '</span> <span class="estado">' + (f.estado === 'Pagado' ? ${JSON.stringify(this.cell('Pagado'))} : f.estado) + '</span><span>' + ${JSON.stringify(this.note)} + '</span></li>').join('');
         document.getElementById('resultado').textContent = 'Dispersión terminada: Pagado ' + rows.filter(f => f.estado === 'Pagado').length;
       };</script>`;
   }
