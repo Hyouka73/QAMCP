@@ -17,6 +17,12 @@ import { workspaceStorageKey } from '../project-reset.js';
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
 
+/**
+ * Tope para que no se quede colgado el script que autoriza carpetas, que arranca otro Node. Con la CPU al 100 % superó
+ * los 12 s que tenía. No es un plazo del producto ni lo mide ninguna prueba.
+ */
+const SCRIPT_TIMEOUT_MS = 30_000;
+
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'qap-r1-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -29,7 +35,7 @@ function fixture() {
   const accessA = service.authority.grant({ project_id: pa, capability: 'access', scope: { root_path: a }, granted_by: 'host' });
   service.authority.grant({ project_id: pb, capability: 'access', scope: { root_path: b }, granted_by: 'host' });
   const helper = (root: string) => execFileSync(process.execPath, [resolve('../../scripts/qap-authorize-workspace.mjs'), root], {
-    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: app, QAP_MCP_WORKSPACE_HOST_DIR: host }, timeout: 12000, windowsHide: true,
+    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: app, QAP_MCP_WORKSPACE_HOST_DIR: host }, timeout: SCRIPT_TIMEOUT_MS, windowsHide: true,
   });
   helper(a); helper(b);
   const registry = join(host, 'authorized-roots.json');
@@ -736,7 +742,7 @@ it('preserves connected Knowledge, application tables and files for rejected com
   expect(snapshot()).toEqual(revoked);
   f.service.authority.grant({ project_id: f.pa, capability: 'access', scope: { root_path: f.a }, granted_by: 'host' });
   const admin = (...args: string[]) => execFileSync(process.execPath, [resolve('../../scripts/qap-authorize-workspace.mjs'), ...args], {
-    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_HOST_DIR: f.host }, timeout: 12000, windowsHide: true,
+    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_HOST_DIR: f.host }, timeout: SCRIPT_TIMEOUT_MS, windowsHide: true,
   }).toString();
   const sourceBefore = files(external);
   const grant = JSON.parse(admin('import-read-grant', external));
