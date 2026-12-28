@@ -8,7 +8,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ElicitRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { EphemeralCredentialProvider } from '@qap/auth';
-import type { ServiceTestCaseRecord } from '@qap/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
@@ -53,7 +52,7 @@ describe('nadie aprueba un caso que no ve entero', () => {
 
   async function approve(title: string, steps: Step[], outcome = 'Pago aplicado') {
     const [item] = service.proposeModuleCases({ projectId, moduleKey: 'pagos', proposals: [{ title, expected_outcome: outcome, oracle_source: 'user',
-      expectation_metadata: { decision_status: 'accredited' }, steps: steps }] }).proposed;
+      expectation_metadata: { decision_status: 'accredited' }, steps }] }).proposed;
     const result = await runConversationalCaseWorkflow(folder, 'pagos', { action: 'approve_batch', case_ids: [item.case_id] },
       { applicationService: service, ruleReviewGateway: new ClientElicitationHumanReviewGateway(() => server) });
     return { result, status: service.block3.getCase(projectId, item.case_id)!.conformity_status };
