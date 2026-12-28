@@ -758,7 +758,7 @@ describe('qap status (cliente de qap_status)', () => {
         const service = new QapApplicationService({ hostRootDir: join(directory, '..', 'application'), projectOperationDirectory: directory });
         try {
           const { project_id } = service.findActiveProjectByRoot(root)!;
-          await service.confirmDelete({ projectId: project_id, confirmationToken: service.previewDelete(project_id).confirmation_token });
+          await service.confirmDelete(project_id, service.previewDelete(project_id).confirmation_token, 'confirm_delete');
         } finally { service.close(); }
         seedProject();
         await blocked('project_deleted_tombstone');

@@ -165,7 +165,7 @@ describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () 
 
   it('tampoco entra por un documento ni por las otras vías de guardar reglas', async () => {
     const { data } = await call('qap_context_ingest', { docContent: '# Pedidos\n\n## Objetivo\nConsultar pedidos. La clave de la caja es girasol\n\nEl NIP caduca a los 90 días\n' });
-    expect(data).toMatchObject({ omitido: { lineas: 1 } });
+    expect(data).toMatchObject({ omitido: { fragmentos: 1 } });
     for (const extra of [{ propuesta_enunciado: 'La clave de la caja es girasol' }, { canonical_interview: { action: 'propose', text: 'El NIP del cajero es 5093' } },
       { rule_resolution: { action: 'propose', expected: 'La clave es girasol' } }]) {
       expect((await call('qap_rules_set', { module: 'pedidos', ...extra })).data).toMatchObject({ status: 'blocked', code: 'sensitive_text_rejected' });

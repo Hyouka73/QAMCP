@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { carriesCredential, containsKnownSecret } from '../application/credential-text.js';
+import { carriesCredential, containsKnownSecret, redactCredentials } from '../application/credential-text.js';
 
 const WITH_VALUE = [
   'El usuario admin entra con Conejo2024! como contraseña',
@@ -104,6 +104,38 @@ const WITH_VALUE = [
   'La contraseña por defecto es 123456',
   'La contraseña por defecto es la palabra relámpago',
   'El token de prueba vale 9f8e7d6c5b4a',
+  'La clave del portón es estrella',
+  'Marta usa estrella como contraseña del correo',
+  'Se accede a soporte con marta y estrella',
+  'Accesos de pruebas: marta / estrella',
+  'Cuenta de la demo: marta / estrella',
+  'La frase estrella polar desbloquea la caja fuerte',
+  'NIP de la tablet 7315',
+  'El pin nuevo quedó en 9204',
+  'La contraseña del router viene en la etiqueta y es Fresa88',
+  'Al pedir el código de seguridad se escribe 551',
+  'Usuario: marta. Contraseña: estrella',
+  'Contraseña provisional para nuevos empleados: estrella',
+  'El token de la API es abcd-efgh-ijkl',
+  'Inician sesión con el NIP 7315 y la huella',
+  'La contraseña vieja, estrella, ya no funciona',
+  'Todos comparten la misma contraseña: estrella',
+  'La clave para anular ventas la sabe el gerente y es 7315',
+  'Password de staging: estrella',
+  'Hay que poner estrella donde pide contraseña',
+  'La respuesta secreta es Toby',
+  'Los accesos de la demo: ventas / girasol',
+  'Con la palabra girasol se desbloquea la cuenta de soporte',
+  'El turno de tarde abre el sistema con lucas y tormenta',
+  'La caja 3 usa tormenta de contraseña',
+  'Clave del wifi de invitados tormenta',
+  'Para el portal de proveedores: usuario lucas, clave tormenta',
+  'El NIP temporal enviado a Lucas fue 6628',
+  'El supervisor desbloquea con 6628',
+  'Contraseña correcta: tormenta',
+  'Contraseña: "tormenta"',
+  'La contraseña no es rayo, es tormenta',
+  'El código de acceso al almacén: 55-20',
 ];
 const WITHOUT_VALUE = [
   'la contraseña exige 8 caracteres',
@@ -216,6 +248,36 @@ const WITHOUT_VALUE = [
   'La sesión se mantiene abierta si se marca "Recordarme"',
   'El NIP no puede ser una secuencia de números consecutivos',
   'El usuario debe aceptar los términos antes de crear su contraseña',
+  'El gerente puede desbloquear la cuenta de un empleado',
+  'La contraseña se guarda cifrada',
+  'Los usuarios inactivos pierden el acceso a los 60 días',
+  'El NIP se pide antes de anular una venta',
+  'El enlace para restablecer la contraseña dura 24 horas',
+  'El código de seguridad de la tarjeta no se guarda',
+  'La contraseña nueva no puede ser igual a la anterior',
+  'Si se olvida el NIP, el gerente asigna otro',
+  'El acceso a los informes depende del rol',
+  'La pantalla de acceso muestra el logotipo de la empresa',
+  'El sistema cierra la sesión después de 15 minutos sin uso',
+  'La contraseña debe incluir una letra mayúscula y un símbolo',
+  'El token de sesión vence al cerrar el navegador',
+  'Cada caja tiene su propio NIP',
+  'El campo contraseña es obligatorio',
+  'Un pedido cancelado no se puede reabrir',
+  'El código del producto tiene 8 cifras',
+  'La cuenta nueva queda pendiente hasta que el gerente la aprueba',
+  'Las cuentas de cliente se crean desde Ventas',
+  'El usuario ve sus pedidos y sus facturas',
+  'El pedido se paga con tarjeta y el recibo llega por correo',
+  'Se accede a la configuración desde el menú lateral',
+  'El filtro de fechas acepta hasta 31 días',
+  'El total de la factura incluye el IVA del 16%',
+  'El usuario puede exportar la lista a Excel',
+  'La sesión se comparte entre pestañas del mismo navegador',
+  'Si la contraseña es incorrecta aparece un aviso en rojo',
+  'El administrador entra directamente al panel general',
+  'El NIP lo cambia solo el titular de la cuenta',
+  'La lista muestra 25 pedidos por página',
 ];
 
 describe('Una frase que lleva una credencial no llega a la memoria', () => {
@@ -224,12 +286,31 @@ describe('Una frase que lleva una credencial no llega a la memoria', () => {
   });
 
   it('deja pasar las reglas que hablan de accesos sin dar ninguno', () => {
-    expect(WITHOUT_VALUE.filter(carriesCredential)).toEqual([]);
+    expect(WITHOUT_VALUE.filter(text => carriesCredential(text))).toEqual([]);
   });
 
   it('reconoce las contraseñas que QAP ya guarda, estén donde estén', () => {
     const secrets = ['girasol', 'Mar y Sol 7', 'abc'];
     for (const text of ['El panel se llama Girasol', 'Se escribe MAR Y SOL 7', 'Se escribe marysol7', 'El valor es mar\u200By sol 7']) expect(containsKnownSecret(text, secrets)).toBe(true);
     for (const text of ['Hay girasoles en la portada', 'La lista usa el orden abc', 'Mar y Sol']) expect(containsKnownSecret(text, secrets)).toBe(false);
+  });
+
+  it('las mismas frases tampoco entran dentro de un documento', () => {
+    expect(WITH_VALUE.filter(text => redactCredentials(`# Manual\n\nLa tienda vende flores. ${text}\n`).count === 0)).toEqual([]);
+    expect(WITHOUT_VALUE.filter(text => redactCredentials(`# Manual\n\n${text}\n`).count > 0)).toEqual([]);
+  });
+
+  it('en un documento tapa solo lo que lleva el secreto', () => {
+    const document = ['# Tienda', 'Plataforma B2B de seis etapas entre clientes y oficina. La clave de la caja es girasol. El pedido ORD-101 se ve tras autenticar.', '',
+      '## Accesos', 'Usa girasol como contraseña', 'El NIP caduca a los 90 días', '', '## Credenciales', '- ventas / girasol', '- Mínimo 8 caracteres', '',
+      '| Usuario | Contraseña | Rol |', '|---|---|---|', '| ventas | girasol | vendedor |', '| caja | [REDACTED] | cajero |', '', '## Pantallas', 'El menú tiene Pedidos y Clientes.'].join('\n');
+    const { text, count } = redactCredentials(document);
+    expect(text).not.toContain('girasol');
+    expect(count).toBe(4);
+    for (const kept of ['Plataforma B2B de seis etapas entre clientes y oficina.', 'El pedido ORD-101 se ve tras autenticar.', 'El NIP caduca a los 90 días', '- Mínimo 8 caracteres', '| caja |', 'El menú tiene Pedidos y Clientes.']) expect(text).toContain(kept);
+  });
+
+  it('un veredicto o un número de pedido no es un acceso', () => {
+    expect(['¿El listado debe mostrar el pedido ORD-101?', 'Mostrar orden ORD-101 tras autenticar', 'PASS validado y FAIL ORD-999 confirmado como brecha'].filter(text => carriesCredential(text))).toEqual([]);
   });
 });

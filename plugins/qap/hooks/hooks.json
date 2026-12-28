@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_qap_(orquestador|explorador|ejecutor|documentador)__.*",
+        "matcher": "mcp__.*__qap_.*|mcp__plugin_qap_(orquestador|explorador|ejecutor|documentador)__.*",
         "hooks": [
           {
             "type": "command",

@@ -1,7 +1,7 @@
 // Recorrido con los cuatro roles del plugin contra una aplicación local de ejemplo. No abre ventanas ni usa los
 // datos de QAP del equipo. La respuesta de la persona al formulario se simula; Claude Code no interviene.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ const requerir = createRequire(join(PLUGIN, '../../packages/mcp/package.json'));
 const sdk = ruta => import(pathToFileURL(requerir.resolve(`@modelcontextprotocol/sdk/${ruta}`)).href);
 const { Client } = await sdk('client/index.js');
 const { StdioClientTransport } = await sdk('client/stdio.js');
-const { ElicitRequestSchema } = await sdk('types.js');
+const { ElicitRequestSchema, ListRootsRequestSchema } = await sdk('types.js');
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'qap-plugin-')));
 const proyecto = join(base, 'tienda');
@@ -40,13 +40,15 @@ let borrado = { action: 'decline' };
 const mensajes = [];
 const clientes = {};
 async function conectar(rol, conFormularios = true) {
-  const { command, args, env } = servidores[rol];
+  // «sin rol» es la conexión antigua: el mismo programa, registrado sin el plugin.
+  const { command, args, env } = servidores[rol] ?? { command: process.execPath, args: [process.env.QAP_CLI_ENTRYPOINT || join(PLUGIN, '../../packages/cli/dist/entrypoint.js'), 'mcp'], env: { QAP_USE_CLIENT_ELICITATION: '1' } };
   const t = new StdioClientTransport({
     command, args: args.map(a => a.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN)), cwd: proyecto, stderr: 'ignore',
     env: { ...process.env, ...env, QAP_CLI_ENTRYPOINT: process.env.QAP_CLI_ENTRYPOINT ?? '', NODE_NO_WARNINGS: '1', QAP_MCP_HOST_DATA_DIR: join(base, 'datos'),
       NODE_OPTIONS: `--import=${pathToFileURL(guarda).href}` },
   });
-  const c = new Client({ name: 'recorrido-roles', version: '1' }, { capabilities: conFormularios ? { elicitation: { form: {} } } : {} });
+  const c = new Client({ name: 'recorrido-roles', version: '1' }, { capabilities: { roots: {}, ...(conFormularios ? { elicitation: { form: {} } } : {}) } });
+  c.setRequestHandler(ListRootsRequestSchema, () => ({ roots: [{ uri: pathToFileURL(proyecto).href }] }));
   if (conFormularios) c.setRequestHandler(ElicitRequestSchema, peticion => {
     const campos = Object.keys(peticion.params.requestedSchema?.properties ?? {});
     console.log(`  ??  [${rol}] pregunta en el chat: ${peticion.params.message.split('\n')[0]}`);
@@ -92,6 +94,19 @@ try {
   const memoria = bien(await orquestador('qap_rules_set', { module: 'pedidos', rule_resolution: { action: 'list' } }), 'Orquestador: lee la memoria del módulo');
   assert.deepEqual(memoria.observed_knowledge.map(x => [x.texto, x.estado]), [[texto, 'observado, por confirmar']]);
   assert.deepEqual(memoria.scoped_rules, [], 'Lo observado se convirtió en regla');
+  const secretos = ['El usuario admin entra con Conejo2024! como contraseña', 'Las credenciales son admin y Conejo2024!', 'El NIP del cajero es 4821',
+    'Para entrar a la caja se teclea girasol como clave', 'La contraseña del turno de noche pasó a ser Girasol', 'Los accesos de la demo: ventas / girasol',
+    'El CVV de la tarjeta de prueba es 737', 'El código que abre la bodega es 60417', 'Con la palabra girasol se desbloquea la cuenta de soporte'];
+  const legitimas = ['La contraseña exige 8 caracteres', 'El NIP caduca a los 90 días', 'La cuenta se bloquea tras 5 intentos con contraseña incorrecta'];
+  const regla = (description, i) => ({ id: `s${i}`, description, category: 'dato', status: 'inferred', source: 'dom' });
+  const mezcla = bien(await documentador('qap_rules_set', { module: 'pedidos', rules: [...secretos, ...legitimas].map(regla) }), 'Documentador: con contraseñas de por medio, sigue sin detenerse');
+  assert.deepEqual(mezcla.omitido?.reglas, secretos.map((_, i) => i), JSON.stringify(mezcla));
+  const trasMezcla = (await orquestador('qap_rules_set', { module: 'pedidos', rule_resolution: { action: 'list' } })).observed_knowledge.map(x => x.texto);
+  assert.deepEqual([...trasMezcla].sort(), [texto, ...legitimas].sort());
+  const enDisco = readdirSync(base, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
+    .filter(f => /Conejo2024|girasol/i.test(readFileSync(join(f.parentPath, f.name), 'latin1'))).map(f => f.name);
+  assert.deepEqual(enDisco, []);
+  ok(`${secretos.length} frases con un secreto: ninguna en la memoria ni en el disco. ${legitimas.length} reglas sin valor: guardadas`);
   const ficha = bien(await orquestador('qap_project', { action: 'discovery_dossier', project_id, module_key: 'pedidos' }), 'Orquestador: lee la ficha de lo explorado');
   assert.match(JSON.stringify(ficha), /pedidos/i, 'La ficha no contiene lo que vio el explorador');
 
@@ -128,15 +143,24 @@ try {
   ok('El ejecutor lo pierde al instante');
   assert.equal(formularios, 2);
 
-  const borrar = async () => {
-    const vista = bien(await orquestador('qap_project', { action: 'delete_preview', project_id, purge_workspace_qa: true }), 'Orquestador: prepara el borrado del proyecto');
+  const borrar = async (conexion = orquestador, quien = 'Orquestador') => {
+    const vista = bien(await conexion('qap_project', { action: 'delete_preview', project_id, purge_workspace_qa: true }), `${quien}: prepara el borrado del proyecto`);
     const confirmation_token = vista.preview.confirmation_token;
     assert.ok(confirmation_token);
-    return orquestador('qap_project', { action: 'delete_confirm', project_id, confirmation_token, decision: 'confirm_delete', purge_workspace_qa: true });
+    return conexion('qap_project', { action: 'delete_confirm', project_id, confirmation_token, decision: 'confirm_delete', purge_workspace_qa: true });
   };
   assert.equal((await borrar()).code, 'project_delete_declined');
   assert.ok(existsSync(join(proyecto, '.qa')));
   ok('La IA no puede borrar el proyecto con su propio código: la persona dijo que no');
+  const antigua = await conectar('sin rol');
+  const preguntas = mensajes.length;
+  assert.equal((await borrar(antigua, 'Conexión sin rol')).code, 'project_delete_declined');
+  assert.equal(mensajes.length, preguntas + 1);
+  assert.ok(existsSync(join(proyecto, '.qa')));
+  ok('La conexión sin rol también pregunta, y con un no el proyecto sigue');
+  assert.equal((await borrar(await conectar('sin rol', false), 'Conexión sin rol ni formularios')).code, 'chat_form_unavailable');
+  assert.ok(existsSync(join(proyecto, '.qa')));
+  ok('Sin rol y sin poder preguntar, tampoco se borra');
   bien(await orquestador('qap_permisos', pedir), 'La persona vuelve a autorizar crear');
   borrado = { action: 'accept', content: { borrar: true } };
   const final = bien(await borrar(), 'La persona sí lo autoriza en el chat');

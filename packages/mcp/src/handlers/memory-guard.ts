@@ -1,7 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { QapApplicationService } from '../application/application-service.js';
-import { carriesCredential, containsKnownSecret } from '../application/credential-text.js';
+import { carriesCredential, containsKnownSecret, redactCredentials } from '../application/credential-text.js';
 
 type Args = Record<string, unknown>;
 
@@ -45,18 +45,14 @@ export async function withoutCredentials(name: 'qap_rules_set' | 'qap_context_in
 
   if (name === 'qap_context_ingest') {
     const { docContent, ...rest } = args;
-    if (carries(rest.propuesta)) return { refused: { status: 'blocked', code: 'sensitive_text_rejected', persistence: 'not_attempted', mensaje: WARNING }, isError: true };
+    if ([...texts(rest.propuesta)].some(value => redactCredentials(value, secrets).count > 0)) return { refused: { status: 'blocked', code: 'sensitive_text_rejected', persistence: 'not_attempted', mensaje: WARNING }, isError: true };
     if (typeof docContent !== 'string') return { args };
-    let lines = 0;
-    const clean = docContent.split('\n').map(line => {
-      if (!secret(line)) return line;
-      lines += 1;
-      return '[REDACTED]';
-    }).join('\n');
-    return lines === 0 ? { args } : { args: { ...args, docContent: clean }, notice: { omitido: { lineas: lines }, aviso: WARNING } };
+    const { text, count } = redactCredentials(docContent, secrets);
+    return count === 0 ? { args } : { args: { ...args, docContent: text }, notice: { omitido: { fragmentos: count }, aviso: WARNING } };
   }
 
-  const { rules, targetPath: _root, module: _module, ...others } = args;
+  const { rules } = args;
+  const others = Object.entries(args).filter(([key]) => !['rules', 'targetPath', 'module'].includes(key)).map(([, value]) => value);
   if (carries(others)) return { refused: { status: 'blocked', code: 'sensitive_text_rejected', persistence: 'not_attempted', mensaje: WARNING }, isError: true };
   if (!Array.isArray(rules)) return { args };
   const rejected = rules.flatMap((rule, index) => carries(rule) ? [index] : []);

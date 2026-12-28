@@ -11,7 +11,15 @@ pnpm install; pnpm build
 claude --plugin-dir .\plugins\qap
 ```
 
-Antes, quita el registro anterior de QAP (`claude mcp remove qap -s user`): ese servidor no tiene rol y no aplica estos límites.
+## Si ya tenías QAP registrado
+
+Ese registro no tiene rol. El plugin rechaza sus herramientas, pero conviene quitarlo. Este programa enseña los pasos sin cambiar nada:
+
+```powershell
+node .\plugins\qap\instalacion\cambiar-conexion.mjs --qap .\packages\cli\dist\entrypoint.js
+```
+
+Con `--aplicar` copia tu configuración, instala el plugin y retira el registro antiguo. Al terminar muestra la orden para volver atrás, que se ejecuta en una terminal fuera de Claude Code.
 
 ## Una conversación de prueba
 

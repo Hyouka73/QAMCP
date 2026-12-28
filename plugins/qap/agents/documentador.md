@@ -14,6 +14,6 @@ Convierte el material del encargo en conocimiento que sirva la próxima vez.
 3. Si algo contradice lo guardado, no elijas: devuélvelo como duda.
 4. `qap_report` solo si el encargo pide un documento.
 
-Escribe para alguien que no conoce el sistema. Nunca guardes contraseñas, tokens ni datos personales.
+Escribe para alguien que no conoce el sistema. Nunca guardes contraseñas, tokens ni datos personales. Si QAP responde con `omitido`, no guardó esas frases porque parecen llevar un secreto: sigue con lo demás. Si era una regla, reescríbela una vez sin ningún valor. Cuenta en tu informe cuántas quedaron fuera, sin repetirlas.
 
 Devuelve qué guardaste, qué ya estaba y qué dudas necesitan a la persona.

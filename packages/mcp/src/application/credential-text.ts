@@ -5,14 +5,14 @@
 const word = (alternatives: string) => new RegExp(`(?<![\\p{L}\\d])(?:${alternatives})(?![\\p{L}\\d])`, 'iu');
 
 /** Aquí una palabra normal ya puede ser el secreto. */
-const SECRET_NOUN = 'contrase(?:ñ|n)as?|claves?|passwords?|passwd|pass|pwd|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secretos?|secrets?|' +
+const SECRET_NOUN = 'contrase(?:ñ|n)as?|claves?|passwords?|passwd|pass|pwd|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secret[oa]s?|secrets?|' +
   'preguntas? (?:secretas?|de seguridad)|credencial(?:es)?|credentials?|api[ _-]?keys?|llaves?|palabras? (?:clave|secreta)|frases? (?:de paso|semilla|secreta)|semillas?|' +
   '(?:c[oó]digos?|codes?) (?:de |del )?(?:un solo uso|verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|autorizaci[oó]n|activaci[oó]n|recuperaci[oó]n|sms|respaldo|desbloqueo|entrada)|' +
   '(?:verification|security|access|backup|recovery) codes?';
 const STRONG = word(SECRET_NOUN);
 /** Aquí solo cuenta algo con forma de valor: una cifra larga o una mezcla de signos. */
-const WEAK = word('c[oó]digos?|codes?|accesos?|access|acced\\p{L}*|entra|entran|entrar|entras|entre|ingres[ao]\\p{L}*|log[ -]?in|sign[ -]?in|logue\\p{L}*|' +
-  'inicia\\p{L}* (?:de )?sesi[oó]n|sesi[oó]n|autentic\\p{L}*|usuarios?|users?|usernames?|cuentas?|2fa|mfa');
+const WEAK = word('abr[eai]\\p{L}* (?:el|la|su) (?:sistema|aplicaci[oó]n|app|programa|portal)|c[oó]digos?|codes?|accesos?|access|acced\\p{L}*|entra|entran|entrar|entras|ingres[ao]\\p{L}*|log[ -]?in|sign[ -]?in|logue\\p{L}*|' +
+  'inicia\\p{L}* (?:de )?sesi[oó]n|sesi[oó]n|autentic\\p{L}*|usuarios?|users?|usernames?|cuentas?|desbloque\\p{L}*|unlock\\p{L}*|2fa|mfa');
 /** Códigos que no abren nada. */
 const PUBLIC_CODE = /(?<!\p{L})(?:c[oó]digos?|codes?|estados?|status|errores|error|http)\s+(?:(?:de|del|http|error|errores|estado|respuesta|status)\s+)*[1-5]\d\d(?!\d)|(?<!\p{L})c[oó]digos? (?:postal(?:es)?|de (?:barras|producto|pa[ií]s|moneda|[aá]rea|cliente|art[ií]culo))(?!\p{L})(?:\s+(?:es\s+)?[\d-]{1,14}(?![\p{L}\d]))?/giu;
 const TECH = /(?<![\p{L}\d])(?:sha|aes|rsa|md|tls|ssl|oauth|utf|base|bcrypt|argon|http|ipv)[ -]?\d{1,4}(?:\.\d)?(?:id)?(?![\p{L}\d])|(?<![\p{L}\d])(?:2fa|2sv|24\/7|3ds?)(?![\p{L}\d])/giu;
@@ -53,6 +53,7 @@ const PLAIN = new Set((
   'pone poner puesto da dan dar dado sale salen salir viene vuelve vuelven volver elige elegir escrito abierto roto impreso resuelto ' +
   'must should has have can cannot at least characters character digits letters numbers symbols case required mandatory optional hidden masked valid invalid wrong correct incorrect sensitive empty missing expired expires ' +
   'unique encrypted stored sent user users username email account field form screen page message button link login reset change changed shown shows show long short minimum maximum contain contains include includes ' +
+  'foránea primaria bearer jwt csrf refresh hash hasheada saml ldap openid oauth api rest backend frontend cookie cabecera header variable entorno ' +
   'uppercase lowercase never always after before when if only every days hours minutes attempts times new old same different one two be are was were may will that this it they field via per more less than'
 ).split(/\s+/).flatMap(item => [item, item.replace(/o$/, 'a')]).map(bare));
 const DETERMINERS = 'el la los las lo un una unos unas del al su sus este esta estos estas ese esa esos esas cada otro otra otros otras cualquier ningún ninguna algún alguna dicho dicha the his her its their any each'.split(' ').map(bare);
@@ -81,13 +82,14 @@ const plain = (token: string) => {
 };
 
 /** Letras, cifras y signos juntos: tiene forma de contraseña aunque la frase no la nombre. */
-const looksGenerated = (token: string) => token.length >= 6 && /\p{L}/u.test(token) && /\d/.test(token) && /[!@#$%^&*+=~?¿¡|\\]/.test(token);
+const looksGenerated = (raw: string, token = raw.replace(/^[¿¡(]+|[?),.;:]+$/gu, '')) => token.length >= 6 && /\p{L}/u.test(token) && /\d/.test(token) && /[!@#$%^&*+=~?¿¡|\\]/.test(token) && !/^[\p{L}.\d]+\+\d+$/u.test(token);
 
 /** Un valor escrito entero: con cifras, con signos dentro o con mayúsculas en medio. */
 function looksLikeValue(raw: string, strong: boolean): boolean {
   const token = raw.replace(/^[("'«“‘`¿¡[{]+|[)"'»”’`.,;:?\]}]+$/gu, '');
   if (!token || /^(?:\d{1,2}:\d\d|y\/o|and\/or)$/i.test(token)) return false;
-  if (/\d/.test(token)) return strong || token.replace(/\D/g, '').length >= 3 || /\p{L}/u.test(token);
+  // «ORD-101» o «B2B» no abren nada si la frase no nombra un secreto.
+  if (/\d/.test(token)) return strong || (!/^\p{Lu}{1,6}-?\d{1,6}$/u.test(token) && (token.replace(/\D/g, '').length >= 3 || (/\p{L}/u.test(token) && token.length >= 6)));
   const inner = token.replace(/^¡/, '').replace(/!$/, '');
   if (/\p{L}/u.test(inner) && /[!@#$%^&*+=~|\\<>]/.test(inner)) return true;
   if (!/\p{L}/u.test(inner)) return strong && inner.length >= 4 && /[!@#$%^&*+=~|]/.test(inner);
@@ -104,10 +106,14 @@ function nextWord(text: string, at: number): string | undefined {
   return undefined;
 }
 
-const COPULA = '(?:es|son|era|fue|ser[aá]n?|ser[ií]a|sea|is|are|was)';
+const COPULA = '(?:siendo|se llama|cambi[oó] a|es|son|era|fue|ser[aá]n?|ser[ií]a|sea|is|are|was)';
 const AFTER_NOUN = new RegExp(`(?<![\\p{L}\\d])(?:${SECRET_NOUN})(?![\\p{L}\\d])(?:[^.;:=\\n]{0,60}?(?<![\\p{L}\\d])${COPULA}(?![\\p{L}\\d])\\s*[:=]?|[^.;:=\\n]{0,40}?(?:[:=]|->|→))`, 'giu');
 /** «entra con ana y girasol»: usuario y contraseña sin nombrarlos. */
-const LOGIN_PAIR = /(?<!\p{L})(?:entr[ae]\p{L}*|acced\p{L}*|ingres\p{L}*|logue\p{L}*|autentic\p{L}*|sesión|log in|sign in|login|accesos?|access)\s*(?:\s(?:con|with|as)\s|:)\s*(\S+?)\s*(?:,|\/|:|\s(?:y|e|and|con|with)\s)\s*(\S+)/giu;
+const LOGIN_PAIR = /(?<!\p{L})(?:entr[ae]\p{L}*|abr[eai]\p{L}* (?:el|la|su) (?:sistema|aplicaci[oó]n|app|programa|portal)|acced\p{L}*|ingres\p{L}*|logue\p{L}*|autentic\p{L}*|sesión|log in|sign in|login|accesos?|access)(?:[^.;:,\n]{0,40}?\s(?:con|with|as)\s|\s*:)\s*(\S+?)\s*(?:,|\/|:|\s(?:y|e|and|con|with)\s)\s*(\S+)/giu;
+/** «los accesos de la demo: ventas / girasol». */
+const LOGIN_LIST = /(?<!\p{L})(?:accesos?|access|login|sesi[oó]n|usuarios?|users?|cuentas?|accounts?)(?!\p{L})[^.;:\n]{1,60}:\s*\S+?\s*(?:\/|:|\s(?:y|e|and|con|with)\s)\s*(\S+)/giu;
+/** «con la palabra girasol se desbloquea la cuenta». */
+const SPOKEN_WORD = /(?<!\p{L})(?:palabra|frase|word|phrase)\s+(\S+)/giu;
 
 function plainWordSecret(text: string): boolean {
   for (const match of text.matchAll(AFTER_NOUN)) {
@@ -123,12 +129,35 @@ function plainWordSecret(text: string): boolean {
   });
 }
 
-export function carriesCredential(value: string): boolean {
-  const original = value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/gu, ' ')
+/** En un documento largo no basta una palabra desconocida: tiene que estar en el sitio del secreto. */
+const BEFORE_NOUN = new RegExp(`(\\S+)\\s+(?:como|de|as)\\s+(?:la\\s+|su\\s+|the\\s+)?(?:${SECRET_NOUN})(?![\\p{L}\\d])`, 'giu');
+const NEXT_TO_NOUN = new RegExp(`(?<![\\p{L}\\d])(?:${SECRET_NOUN})\\s+["«“'\`]?([\\p{L}\\d]\\S*)`, 'giu');
+const TYPED = /(?<!\p{L})(?:pon|poner|escrib[ea]|escribir|tecle[ae]|teclear|us[ae]|usar|ingres[ae]|ingresar|type|enter|use)\s+["«“'`]?([\p{L}\d]\S*)/giu;
+
+function namedSecret(text: string): boolean {
+  if ([BEFORE_NOUN, NEXT_TO_NOUN, TYPED].some(pattern => [...text.matchAll(pattern)].some(match => !plain(match[1])))) return true;
+  return [...text.matchAll(AFTER_NOUN)].some(match => {
+    const next = nextWord(text, match.index + match[0].length);
+    return next !== undefined && !plain(next);
+  });
+}
+
+/** Quita de la frase lo que se parece a un valor y no lo es: correos, códigos públicos y cantidades. */
+function withoutNoise(value: string): { readonly original: string; readonly text: string } {
+  // PASS y FAIL son veredictos de una prueba.
+  const original = value.replace(/(?<![\p{L}\d])PASS(?!\s*[:=]|[\p{L}\d])/gu, 'OK').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/gu, ' ')
     .replace(/[^\s:=,;<>()"']+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu, 'correo').replace(/\[(?:DATO PERSONAL|REDACTED\w*)\]/g, 'dato');
-  const text = QUANTITIES.reduce((rest, pattern) => rest.replace(pattern, ' '), original.replace(PUBLIC_CODE, ' ').replace(TECH, ' '));
+  return { original, text: QUANTITIES.reduce((rest, pattern) => rest.replace(pattern, ' '), original.replace(PUBLIC_CODE, ' ').replace(TECH, ' ')) };
+}
+
+const LOGINS: ReadonlyArray<readonly [RegExp, number]> = [[LOGIN_PAIR, 2], [LOGIN_LIST, 1], [SPOKEN_WORD, 1]];
+const givesLogin = (text: string) => LOGINS.some(([pattern, group]) => [...text.matchAll(pattern)].some(match => !plain(match[group])));
+
+/** Para una frase corta: una regla, un dato, una respuesta. */
+export function carriesCredential(value: string): boolean {
+  const { original, text } = withoutNoise(value);
   const tokens = text.split(/[\s,;]+/u);
-  if (tokens.some(token => looksGenerated(trim(token) === '' ? '' : token))) return true;
+  if (tokens.some(token => looksGenerated(token))) return true;
   const strong = STRONG.test(original);
   if (!strong && !WEAK.test(original)) return false;
   // Una lista de signos permitidos no es una contraseña.
@@ -136,7 +165,7 @@ export function carriesCredential(value: string): boolean {
   if (tokens.some(token => !(signs && !/[\p{L}\d]/u.test(token)) && looksLikeValue(token, strong))) return true;
   // Cifras separadas: «48 21», «4-8-2-1».
   if (/(?<!\d)\d(?:[\s.-]*\d){3,}(?!\d)/.test(text)) return true;
-  if ([...text.matchAll(LOGIN_PAIR)].some(match => !plain(match[2]))) return true;
+  if (givesLogin(text)) return true;
   if (!strong) return false;
   let unquoted = text;
   for (const match of original.matchAll(/["«“'`‘]([^"»”'`’]{3,60})["»”'`’]/gu)) {
@@ -144,6 +173,61 @@ export function carriesCredential(value: string): boolean {
     unquoted = unquoted.replace(match[0], ' ');
   }
   return plainWordSecret(unquoted);
+}
+
+const NEAR_NOUN = new RegExp(`(\\S+\\s+\\S+\\s+\\S+\\s+)?(?<![\\p{L}\\d_-])(?:${SECRET_NOUN})(?![\\p{L}\\d_-])((?:\\s*[:=]?\\s*\\S+){0,8})`, 'giu');
+/** Identificadores, fechas, rutas y nombres de código, corrientes en un documento técnico. */
+const REFERENCE = /^(?:[\p{Lu}\d]+(?:[-.][\p{Lu}\d]+)*-\d[\d.\p{L}]*|\d{4}-\d\d(?:-\d\d)?|v?\d+(?:\.\d+)+\S*|[0-9a-f]{7,64}|§\S+)$/u;
+const SHORT = 90;
+
+/** Una frase de un documento: hay mucho texto que nombra accesos sin dar ninguno, así que importa dónde está el valor. */
+function sentenceCarriesCredential(value: string): boolean {
+  const prose = value.replace(/\]\([^)]*\)/g, ']').replace(/(?!\d+\/\d+\/\d+(?!\d))\S*(?::\/\/|[\\/]\S*[\\/]|@[\w-]+\/)\S*/gu, ' ').replace(/[*]{2}|^#+\s/g, '');
+  if (prose.length <= SHORT && !/[{}();]|=>/.test(prose)) {
+    const strong = STRONG.test(prose);
+    if (!strong && !WEAK.test(prose)) return carriesCredential(prose);
+    const reference = strong ? /^\p{Lu}{1,6}\d*(?:-[\p{Lu}\d.]+)+$/u : REFERENCE;
+    return carriesCredential(prose.split(/(\s+)/u).map(item => reference.test(item.replace(/^[«"“]+|[,.;:»"”]+$/gu, '')) ? ' ' : item).join(''));
+  }
+  const { text } = withoutNoise(prose);
+  const token = (raw: string) => raw.replace(/^[("'«“`[|]+|[)"'»”`\],.;:|]+$/gu, '');
+  if (text.split(/\s+/u).map(token).some(item => item.length <= 40 && !/[=/()[\]{}<>|\\&$`]/.test(item) && looksGenerated(item))) return true;
+  if (givesLogin(text) && prose.length <= SHORT) return true;
+  if (!STRONG.test(text)) return false;
+  const near = [...text.matchAll(NEAR_NOUN)].flatMap(match => `${match[1] ?? ''} ${match[2]}`.split(/\s+/u).map(token));
+  return near.some(item => /[\d!@#$%^&*+]/.test(item) && !REFERENCE.test(item) && !/[()[\]{}<>\\/]|_\w|\w\.\w/.test(item) && looksLikeValue(item, true)) || namedSecret(text);
+}
+
+const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+
+/** Tapa en un documento solo las frases que llevan una credencial, también bajo un título o en una tabla. */
+export function redactCredentials(document: string, secrets: readonly string[] = []): { readonly text: string; readonly count: number } {
+  let count = 0;
+  let context = '';
+  let columns: string[] | undefined;
+  const hit = (text: string) => containsKnownSecret(text, secrets) || sentenceCarriesCredential(text);
+  const text = document.split('\n').map(line => {
+    const content = line.trim();
+    if (!content) { columns = undefined; return line; }
+    if (content.includes('|')) {
+      if (!columns) { columns = cells(line); if (!hit(line)) return line; }
+      else if (/^[\s|:-]+$/.test(line)) return line;
+      const header = columns;
+      if (!hit(content.replace(/\|/g, ' ')) && !cells(line).some((cell, index) => STRONG.test(header[index] ?? '') && !/tokens/i.test(header[index]) && cell !== header[index] && hit(`${header[index]}: ${cell}`))) return line;
+      count += 1;
+      return '[REDACTED]';
+    }
+    columns = undefined;
+    const item = content.replace(/^(?:[-*+>]|\d+[.)])\s+/, '');
+    if (context && item.length < 60 && !/^#/.test(content) && hit(`${context}: ${item}`)) { count += 1; return '[REDACTED]'; }
+    if (/^#/.test(content) || /:$/.test(content)) context = STRONG.test(content) ? content.replace(/^#+\s*|:$/g, '') : '';
+    return line.split(/(?<=[.?;!])(\s+)(?=[\p{Lu}¿¡"«#-])/u).map(sentence => {
+      if (!hit(sentence)) return sentence;
+      count += 1;
+      return '[REDACTED]';
+    }).join('');
+  }).join('\n');
+  return { text, count };
 }
 
 const fold = (value: string) => value.normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase();
