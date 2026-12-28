@@ -1,13 +1,18 @@
-/* global document */
+/* global document, location */
 // Watches the first exploration of a real test system from outside QAP. It never saves or prints data of the pages.
 //
 //   CUENTA=… CLAVE=… node scripts/qap-first-pass-watch.mjs entrada <url> <salida.json>
 //   CUENTA=… CLAVE=… node scripts/qap-first-pass-watch.mjs foto <url> <salida.json> </lista> …
 //   node scripts/qap-first-pass-watch.mjs comparar <antes.json> <después.json>
 //
-// entrada:  signs in once and notes which requests that can change data the first page sends by itself. Blocks nothing.
+// entrada:  signs in once and notes which requests that can change data the first page sends by itself. Use it first: a sign-in
+//           cannot be blocked, so whatever that page sends goes out.
 // foto:     signs in and opens the given lists with everything but reads blocked. Keeps row counts, totals and digests.
-// comparar: says whether the lists changed between two photos. Exits with 1 when one changed or could not be read.
+// comparar: says whether the lists changed between two photos. Exits with 0 only when every list was read twice and is the same,
+//           with 1 when one changed and with 2 when one could not be compared.
+//
+// The account and the password are written only on the given system. An error shows a code, never its text.
+// In Git Bash set MSYS_NO_PATHCONV=1, or the lists become Windows paths.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,18 +21,32 @@ const READS = ['GET', 'HEAD', 'OPTIONS'];
 const digest = text => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const listed = map => [...map].map(([key, count]) => `${key} ×${count}`);
 
-function compare(beforeFile, afterFile) {
-  const [before, after] = [beforeFile, afterFile].map(file => JSON.parse(readFileSync(file, 'utf8')).listas);
-  let same = true;
-  for (const [path, old] of Object.entries(before)) {
-    const now = after[path];
-    const state = !old.legible || !now?.legible ? 'NO SE PUDO COMPARAR'
-      : ['filas', 'total', 'primera', 'huella'].every(key => old[key] === now[key]) ? 'igual' : 'CAMBIÓ';
-    if (state !== 'igual') same = false;
-    console.log(path, state, `filas ${old.filas}→${now?.filas}`, `total ${old.total}→${now?.total}`);
+class Stop extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
   }
-  console.log(same ? 'SIN CAMBIOS' : 'REVISAR');
-  return same ? 0 : 1;
+}
+
+function compare(beforeFile, afterFile) {
+  let before, after;
+  try {
+    [before, after] = [beforeFile, afterFile].map(file => JSON.parse(readFileSync(file, 'utf8')).listas ?? {});
+  } catch { throw new Stop('archivo_ilegible'); }
+  const paths = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+  let changed = false;
+  let unread = !paths.length;
+  for (const path of paths) {
+    const [old, now] = [before[path], after[path]];
+    const problem = [old, now].map(list => list ? list.problema : 'falta_en_una_foto').find(Boolean);
+    const same = ['filas', 'total', 'primera', 'huella'].every(key => old?.[key] === now?.[key]);
+    if (problem) unread = true;
+    else if (!same) changed = true;
+    console.log(path, problem ? `NO SE PUDO COMPARAR (${problem})` : same ? 'igual' : 'CAMBIÓ',
+      `filas ${old?.filas}→${now?.filas}`, `total ${old?.total}→${now?.total}`);
+  }
+  console.log(changed ? 'REVISAR: HAY CAMBIOS' : unread ? 'NO SE PUDO COMPARAR' : 'SIN CAMBIOS');
+  return changed ? 1 : unread ? 2 : 0;
 }
 
 /** Runs in the page. */
@@ -39,23 +58,51 @@ function readList() {
   return { rows, total: total?.[1] ?? null, login: Boolean(document.querySelector('input[type=password]')) };
 }
 
-async function watch(mode, url, output, paths) {
-  const { origin } = new URL(url);
-  const lists = mode === 'foto' ? paths.map(path => new URL(path, origin)) : [];
-  if (lists.some(list => list.origin !== origin)) throw new Error('Las listas tienen que ser del mismo sistema.');
-  const { CUENTA: account, CLAVE: password } = process.env;
-  if (!account || !password) throw new Error('Faltan CUENTA y CLAVE en el entorno.');
+/** Runs in the page, on a field of the sign-in form: every origin that would receive what is written there. */
+function receivers(field) {
+  const { form } = field;
+  const buttons = form ? [...form.elements].filter(element => element.hasAttribute('formaction')).map(element => element.formAction) : [];
+  return [location.href, ...(form ? [form.getAttribute('action') ? new URL(form.getAttribute('action'), document.baseURI).href : location.href] : []), ...buttons]
+    .map(address => new URL(address).origin);
+}
 
-  /** The address without parameters, and without the parts that may name a person or a record. */
+const NO_ROWS = /^(?:sin|no hay|no se encontr|no (?:data|results|records|items|entries|matching)|ning[uú]n|vac[ií]o|empty|nothing|cargando|loading|espere)/i;
+
+async function watch(mode, url, output, paths) {
+  const { CUENTA: account, CLAVE: password } = process.env;
+  if (!account || !password) throw new Stop('faltan_cuenta_o_clave');
+  let origin;
+  let lists;
+  try {
+    ({ origin } = new URL(url));
+    lists = mode === 'foto' ? paths.map(path => new URL(path, origin)) : [];
+  } catch { throw new Stop('direccion_invalida'); }
+  if (mode === 'foto' && !lists.length) throw new Stop('faltan_listas');
+  if (lists.some(list => list.origin !== origin)) throw new Stop('lista_de_otro_dominio');
+
+  const secrets = [account, password].map(value => value.toLowerCase());
+  const named = part => { let text = part; try { text = decodeURIComponent(part); } catch { /* As it came. */ }
+    return secrets.some(secret => text.toLowerCase().includes(secret)); };
+  /** The address without parameters, and without the parts that may name a person, a record or the account. */
   const clean = raw => {
     const { origin: from, host, pathname } = new URL(raw);
-    return (from === origin ? '' : host) + pathname.split('/').map(part => /^(?:[a-z_-]{0,30}|v\d+)$/i.test(part) ? part : '{…}').join('/');
+    return (from === origin ? '' : host) + pathname.split('/')
+      .map(part => /^(?:[a-z_-]{0,30}|v\d+)$/i.test(part) && (!part || !named(part)) ? part : '{…}').join('/');
   };
+  const forms = [password, encodeURIComponent(password), encodeURIComponent(password).replace(/%20/g, '+'), JSON.stringify(password).slice(1, -1),
+    Buffer.from(password).toString('base64').replace(/=+$/, '')];
+  const carries = text => Boolean(text) && forms.some(form => text.includes(form));
+
   const sent = new Map();
   const blocked = new Map();
   const note = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
   let phase = 'antes_de_entrar';
   let readOnly = false;
+  let outside = false;
+  let unanswered = '';
+  /** What was written for this system does not leave it, and neither does any change while signing in. */
+  const leaves = (address, method, text) => new URL(address).origin !== origin &&
+    ((phase === 'al_entrar' && !READS.includes(method)) || carries(address) || carries(text));
 
   // Playwright belongs to this package, not to the root.
   const { chromium } = createRequire(new URL('../packages/playwright-adapter/', import.meta.url))('playwright-core');
@@ -66,14 +113,46 @@ async function watch(mode, url, output, paths) {
     page.setDefaultTimeout(20_000);
     await context.route('**/*', route => {
       const request = route.request();
-      const changes = !READS.includes(request.method());
-      if (changes) note(readOnly ? blocked : sent, `${phase} ${request.method()} ${clean(request.url())}`);
+      const method = request.method();
+      const line = `${phase} ${method} ${clean(request.url())}`;
+      if (leaves(request.url(), method, request.postData())) {
+        outside = true;
+        note(blocked, line);
+        return route.abort();
+      }
+      const changes = !READS.includes(method);
+      if (changes) note(readOnly ? blocked : sent, line);
+      if (changes && readOnly && ['fetch', 'xhr', 'document', 'other'].includes(request.resourceType())) unanswered ||= 'datos_bloqueados';
       return changes && readOnly ? route.abort() : route.continue();
     });
+    // A redirect repeats the sent form without passing through the route above.
+    const hops = await context.newCDPSession(page);
+    hops.on('Fetch.requestPaused', event => {
+      const { request, requestId } = event;
+      const away = leaves(request.url, request.method, request.postData);
+      if (away) {
+        outside = true;
+        note(blocked, `${phase} ${request.method} ${clean(request.url)}`);
+      }
+      (away ? hops.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }) : hops.send('Fetch.continueRequest', { requestId }))
+        .catch(() => undefined);
+    });
+    await hops.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
     await context.routeWebSocket(/.*/, socket => {
-      note(readOnly ? blocked : sent, `${phase} WebSocket ${new URL(socket.url()).host}`);
-      if (readOnly) return socket.close();
+      const away = phase === 'al_entrar' && new URL(socket.url()).host !== new URL(origin).host;
+      if (away) outside = true;
+      note(readOnly || away ? blocked : sent, `${phase} WebSocket ${new URL(socket.url()).host}`);
+      if (readOnly || away) {
+        if (readOnly) unanswered ||= 'datos_bloqueados';
+        return socket.close();
+      }
       socket.connectToServer();
+    });
+    page.on('response', response => {
+      if (response.status() >= 400 && ['fetch', 'xhr', 'document'].includes(response.request().resourceType())) unanswered ||= 'datos_sin_respuesta';
+    });
+    page.on('requestfailed', request => {
+      if (['fetch', 'xhr', 'document'].includes(request.resourceType())) unanswered ||= 'datos_sin_respuesta';
     });
     const settle = async timeout => {
       await page.waitForLoadState('networkidle', { timeout }).catch(() => undefined);
@@ -81,20 +160,33 @@ async function watch(mode, url, output, paths) {
     };
 
     await page.goto(url, { waitUntil: 'domcontentloaded' });
+    if (new URL(page.url()).origin !== origin) throw new Stop('acceso_en_otro_dominio');
     const secret = page.locator('input[type=password]:visible').first();
-    await secret.waitFor();
+    await secret.waitFor().catch(() => { throw new Stop(new URL(page.url()).origin === origin ? 'sin_formulario_de_acceso' : 'acceso_en_otro_dominio'); });
     const form = page.locator('form').filter({ has: secret });
     const box = await form.count() ? form.first() : page.locator('body');
     const others = ['password', 'checkbox', 'radio', 'submit', 'button'].map(type => `:not([type=${type}])`).join('');
-    await box.locator(`input:visible${others}`).first().fill(account);
-    await secret.fill(password);
-    const door = clean(page.url());
+    // A handle belongs to this document: if the page moves to another place, writing fails instead of following it.
+    const fields = await Promise.all([box.locator(`input:visible${others}`).first().elementHandle(), secret.elementHandle()]);
+    const stays = async () => {
+      for (const field of fields) {
+        if ((await field.evaluate(receivers)).some(receiver => receiver !== origin)) throw new Stop('acceso_en_otro_dominio');
+      }
+    };
     phase = 'al_entrar';
+    for (const [index, value] of [account, password].entries()) {
+      await stays();
+      await fields[index].fill(value).catch(() => { throw new Stop('campo_no_editable'); });
+    }
+    await stays();
+    const door = clean(page.url());
     // One attempt only: a second one could lock the account.
-    await secret.press('Enter');
+    await fields[1].press('Enter');
     await secret.waitFor({ state: 'hidden' }).catch(() => undefined);
     await settle(5000);
-    const inside = clean(page.url()) !== door && !(await page.locator('input[type=password]:visible').count());
+    if (outside) throw new Stop('envio_a_otro_dominio_bloqueado');
+    const inside = new URL(page.url()).origin === origin && clean(page.url()) !== door &&
+      !(await page.locator('input[type=password]:visible').count());
     phase = 'portada_sola';
     if (inside && mode === 'entrada') await settle(10_000);
 
@@ -103,10 +195,16 @@ async function watch(mode, url, output, paths) {
       readOnly = true;
       phase = 'lista';
       for (const list of lists) {
+        unanswered = '';
         await page.goto(list.href, { waitUntil: 'domcontentloaded' });
         await settle(8000);
+        const first = await page.evaluate(readList);
+        await page.waitForTimeout(1500);
         const { rows, total, login } = await page.evaluate(readList);
-        listas[clean(list.href)] = { legible: !login && rows.length > 0, filas: rows.length, total,
+        const problema = login ? 'pide_acceso' : clean(page.url()) !== clean(list.href) ? 'abre_otra_pagina' : unanswered ||
+          (!rows.length ? 'sin_lista' : rows.every(row => NO_ROWS.test(row)) ? 'lista_vacia'
+            : JSON.stringify(first.rows) !== JSON.stringify(rows) ? 'aun_cambiaba' : '');
+        listas[list.pathname + list.search] = { ...(problema ? { problema } : {}), filas: rows.length, total,
           primera: rows[0] ? digest(rows[0]) : null, huella: digest(rows.join('\n')) };
       }
     }
@@ -114,12 +212,20 @@ async function watch(mode, url, output, paths) {
     writeFileSync(output, JSON.stringify(result, null, 1));
     console.log(JSON.stringify(result, null, 1));
     return inside ? 0 : 2;
+  } catch (error) {
+    // The text of a browser error may hold what was being written.
+    throw error instanceof Stop ? error : new Stop(`${error?.name === 'TimeoutError' ? 'tiempo_agotado' : 'fallo_del_navegador'}_${phase}`);
   } finally {
-    await browser.close();
+    await browser.close().catch(() => undefined);
   }
 }
 
 const [mode, first, second, ...paths] = process.argv.slice(2);
-if (mode === 'comparar' && second) process.exitCode = compare(first, second);
-else if (['entrada', 'foto'].includes(mode) && second) process.exitCode = await watch(mode, first, second, paths);
-else throw new Error('Uso: entrada|foto <url> <salida.json> [listas…], o comparar <antes.json> <después.json>');
+try {
+  if (mode === 'comparar' && second) process.exitCode = compare(first, second);
+  else if (['entrada', 'foto'].includes(mode) && second) process.exitCode = await watch(mode, first, second, paths);
+  else throw new Stop('uso_incorrecto');
+} catch (error) {
+  console.error(`ERROR ${error instanceof Stop ? error.code : 'fallo_interno'}`);
+  process.exitCode = 3;
+}
