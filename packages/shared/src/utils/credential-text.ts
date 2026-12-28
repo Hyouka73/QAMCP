@@ -1,7 +1,11 @@
 /**
  * Decide si un texto libre lleva una contraseña, un NIP, un código o un acceso con su valor. Ante la duda dice que sí:
  * perder una frase es barato y guardar un secreto no. Decir cómo debe ser una contraseña, sin dar ninguna, sí vale.
+ * Es el único detector de QAP: decide qué se guarda y qué se oculta al mostrarlo.
  */
+import { BUSINESS_CODE } from './business-code.js';
+import { secretMatches, type Range } from './secret-shapes.js';
+
 const word = (alternatives: string) => new RegExp(`(?<![\\p{L}\\d])(?:${alternatives})(?![\\p{L}\\d])`, 'iu');
 
 /** «la contra es volcan». «contra» es también una preposición y parte de «contra cuenta», «en su contra» o «la contra de la póliza». */
@@ -18,16 +22,6 @@ const WEAK = word('abr[eai]\\p{L}* (?:el|la|su) (?:sistema|aplicaci[oó]n|app|pr
   'inicia\\p{L}* (?:de )?sesi[oó]n|sesi[oó]n|autentic\\p{L}*|desbloque\\p{L}*|unlock\\p{L}*|2fa|mfa');
 /** Nombran a alguien o una cuenta del negocio: una cifra a su lado es un folio o un saldo, no un acceso. */
 const HOLDER = word('usuarios?|users?|usernames?|cuentas?');
-/** Claves y códigos de catálogo de un negocio: identifican algo, no abren nada. */
-const CATALOG = 'productos?|art[ií]culos?|pedidos?|cat[aá]logos?|materiales|material|facturas?|facturaci[oó]n|sku|inventarios?|pa[ií]s(?:es)?|monedas?|divisas?|categor[ií]as?|registros?|sucursal(?:es)?|m[oó]dulos?|' +
-  'rastreo|spei|sat|cfdi|rfc|curp|unidad(?:es)?|medidas?|tipos?|cr[eé]ditos?|pr[eé]stamos?|observaci[oó]n(?:es)?|conceptos?|movimientos?|operaci[oó]n(?:es)?|transacci[oó]n(?:es)?|instituci[oó]n(?:es)?|bancos?|plazas?|' +
-  'estados?|municipios?|entidad(?:es)?|localidad(?:es)?|colonias?|impuestos?|r[eé]gimen|reg[ií]menes|uso|formas?|m[eé]todos?|servicios?|actividad(?:es)?|giros?|sector(?:es)?|destinos?|l[ií]neas?|convenios?|contratos?|' +
-  'p[oó]lizas?|garant[ií]as?|carteras?|grupos?|zonas?|regi[oó]n(?:es)?|rutas?|centros?|departamentos?|[aá]reas?|puestos?|n[oó]minas?|referencias?|periodos?|tarifas?|planes|plan|seguros?|prevenci[oó]n|bur[oó]|' +
-  'otorgantes?|frecuencias?|estatus|status|errores|error|rechazos?|devoluci[oó]n(?:es)?|motivos?|causas?|documentos?|reportes?|comisi[oó]n(?:es)?|tasas?|cargos?|abonos?|asientos?|subcuentas?|cuentas? contables?|' +
-  'dispersi[oó]n(?:es)?|cobranzas?|cobros?|promesas?|pagos?|descuentos?|cupon(?:es)?|cup[oó]n|proyectos?|activos?|lotes?|embarques?|env[ií]os?|lada|barras|respuesta|resultado|clasificaci[oó]n|identificaci[oó]n fiscal|agrupador(?:es)?';
-/** «clave de sucursal: 0045», «clave de producto CR-101», «clave interbancaria». */
-const BUSINESS_CODE = new RegExp('(?<!\\p{L})(?:claves?|c[oó]digos?|codes?)\\s+(?:(?:[uú]nic[oa]s?|num[eé]ric[oa]s?|intern[oa]s?)\\s+)?(?:(?:del?|de la|de las|de los|para el|para la)\\s+)?(?:(?:' + CATALOG + ')|' +
-  'interbancari[oa]s?|bancari[oa]s?|catastral(?:es)?|contables?|presupuestal(?:es)?|fiscal(?:es)?|postal(?:es)?|swift|bic|for[aá]neas?|primarias?)(?![\\p{L}\\d])(?!\\s+(?:del?|de la|de los|para el|para la)?\\s*(?:accesos?|seguridad|usuarios?))', 'giu');
 /** Importes y números de negocio. */
 const MONEY = /\$\s?\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:[.,]\d+)?\s?(?:%|pesos?|d[oó]lares|euros?|mxn|usd|eur|udis?)(?!\p{L})/giu;
 /** Junto a un secreto con nombre no se descartan: «el NIP de la caja 7391». */
@@ -37,6 +31,16 @@ const BUSINESS_NUMBERS = [
 ];
 /** Códigos que no abren nada. */
 const PUBLIC_CODE = /(?<!\p{L})(?:c[oó]digos?|codes?|estados?|status|errores|error|http)\s+(?:(?:de|del|http|error|errores|estado|respuesta|status)\s+)*[1-5]\d\d(?!\d)|(?<!\p{L})c[oó]digos? (?:postal(?:es)?|de (?:barras|producto|pa[ií]s|moneda|[aá]rea|cliente|art[ií]culo))(?!\p{L})(?:\s+(?:es\s+)?[\d-]{1,14}(?![\p{L}\d]))?/giu;
+/** Las herramientas de QAP y sus sesiones de trabajo. */
+const QAP_NAME = /(?<![\p{L}\d_])(?:qap_[a-z_]{1,40}|session[_-][\da-z]{1,16})(?![\p{L}\d_-])/gu;
+/** Identificador de un caso o de una exploración con su versión, como aparecen en el formulario de aprobación. */
+const CASE_ID = /(?<![\da-z-])(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|drev-[\da-f]{6,64})(?:@v?\d{1,6})?(?![\da-z-])/giu;
+/** «más de 2000 claves»: las de un archivo. */
+const KEY_COUNT = /(?<![\p{L}\d])\d{1,9} claves(?!\p{L})/giu;
+/** Un aviso sobre el nombre de un campo: «palabra clave no soportada: format». */
+const UNKNOWN_KEYWORD = /(?<!\p{L})(?:palabras? )?claves? no (?:permitida|soportada|reconocida|admitida)s?:\s?[\w-]+/giu;
+/** `input[type="password"]`: señala un campo, no dice su valor. */
+const CSS_ATTRIBUTE = /\[(?:type|name|id|for|role|placeholder|autocomplete|data-[\w-]+|aria-[\w-]+)[~|^$*]?=(["']?)[^"'\]\n]{0,80}\1\](?::{1,2}[\w-]+)*/giu;
 const TECH = /(?<![\p{L}\d])(?:sha|aes|rsa|md|tls|ssl|oauth|utf|base|bcrypt|argon|http|ipv)[ -]?\d{1,4}(?:\.\d)?(?:id)?(?![\p{L}\d])|(?<![\p{L}\d])(?:2fa|2sv|24\/7|3ds?|pin[ -]?pads?)(?![\p{L}\d])/giu;
 
 const NUMBER = '(?:\\d{1,3}|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta)';
@@ -82,6 +86,9 @@ const PLAIN = new Set((
   'director jefe dueño representante notario proveedor tercero receptor emisor remitente destinatario horario laboral turno jornada oficina corte cierre arqueo comprobante recibo estado reporte informe consulta catálogo ' +
   'dispositivo aparato computadora tableta teclado cámara llamada llamar centro atención soporte mesa ayuda manera modo caso situación vía medio canal copia archivo documento papel sobre físicamente personalmente ' +
   'momento instante semanal mensual anual diario vigente vigencia activo inactivo pendiente vencido cancelado liquidado vencimiento proceso procedimiento flujo trámite firma electrónico token banca línea móvil ' +
+  // Con las que habla QAP en sus propios avisos.
+  'qap chat workspace carpeta proyecto host local global visor almacén json windows manager keychain vault operation failed diálogo acción orden ruta tamaño puro propuesta junto dos nada ahora ' +
+  'dio supo pudo fueron desconocido parece lee leas escribas auth ' +
   'uppercase lowercase never always after before when if only every days hours minutes attempts times new old same different one two be are was were may will that this it they field via per more less than'
 ).split(/\s+/).flatMap(item => [item, item.replace(/o$/, 'a')]).map(bare));
 const DETERMINERS = 'el la los las lo un una unos unas del al su sus este esta estos estas ese esa esos esas cada otro otra otros otras cualquier ningún ninguna algún alguna dicho dicha the his her its their any each'.split(' ').map(bare);
@@ -97,8 +104,8 @@ const VERB = new RegExp('^(?:re|des|in|pre)?(?:' +
   'indic|avis|notific|inform|devuelv|devolv|regres|redirig|llev|requier|requer|necesit|incluy|inclu|contien|conten|conteng|empiez|empez|comienz|acab|distingu|diferenci|compart|copi|peg|borr|elimin|modific|edit|' +
   'actualiz|renuev|renov|configur|activ|desactiv|habilit|intent|proteg|almacen|consult|revis|filtr|busc|seleccion|puls|aplic|compar|cumpl|super|exced|alcanz|lleg|entr|acced|qued|sigu|segu|exist|mantien|manten|' +
   'conserv|pierd|perd|limit|restring|denieg|deneg|autoriz|conced|revoc|identific|autentic|consider|corresp|corrig|anul|cancel|continu|complet|rellen|deposit|imprim|export|carg|toc|esper|supon|present|ofrec|' +
-  'avanz|detect|encuentr|encontr|consist|relacion|vincul|asoci|depend|reenvi|obtien|obten|entreg|comunic|registr|expon|transmit|viaj|pas|agot|sustitu|sustituy|asegur|garantiz|combin|bas|necesit|tard|ocurr|suced|sugier|suger|resalt|marc|copi|peg|coloc|adjunt|explic|recuerd|record|comport|trat|represent|gestion|administr|control|elig|escog|separ|corresp|inclu|admit|acumul|reinici|deleg|audit' +
-  ')(?:[aeo]|io|[ae]n|[aei]r|[aei]ra?n?|[aei]ria?n?|[aei]d[ao]s?|[ai]?e?ndo|[aei]mos|aron|ieron|ia?n?|ia?ba?n?|aba?n?|[aei](?:r|ndo|endo)(?:se)?(?:l[aoe]s?)?)(?:se)?$', 'u');
+  'avanz|detect|encuentr|encontr|consist|relacion|vincul|asoci|depend|reenvi|obtien|obten|entreg|comunic|registr|expon|transmit|viaj|pas|agot|sustitu|sustituy|asegur|garantiz|combin|bas|necesit|tard|ocurr|suced|sugier|suger|resalt|marc|copi|peg|coloc|adjunt|explic|recuerd|record|comport|trat|represent|gestion|administr|control|elig|escog|separ|corresp|inclu|admit|acumul|reinici|deleg|audit|respond|pregunt|permanec|vuelv|analiz|omit|aprovision' +
+  ')(?:[aeo]|io|[ae]n|[aei]r|[aei]ra?n?|[aei]ria?n?|[aei]d[ao]s?|[ai]?e?ndo|[aei]mos|aron|ieron|ia?n?|ia?ba?n?|aba?n?|[aei](?:r|ndo|endo)(?:se)?(?:l[aoe]s?)?|[ae]l[ao]s?)(?:se)?$', 'u');
 
 const NAMES_OF_SCREEN = /(?:bot[oó]n|mensaje|enlace|campo|pantalla|t[ií]tulo|texto|etiqueta|opci[oó]n|men[uú]|aviso|pestaña|secci[oó]n|llamad[oa]|dice|muestra|error|casilla|p[aá]gina|button|message|link|field|label|says|shows)\s*(?:de\s+\p{L}+\s*)?[:,]?\s*$/iu;
 const BRAND = /^(?:GitHub|GitLab|LinkedIn|YouTube|WhatsApp|PayPal|JavaScript|TypeScript|OAuth|OpenID|iCloud|iPhone|iPad|iOS|macOS|LastPass|OneDrive|SharePoint|eBay|McAfee|LocalStorage|SessionStorage)$/i;
@@ -112,7 +119,9 @@ const plain = (token: string) => {
 };
 
 /** Letras, cifras y signos juntos: tiene forma de contraseña aunque la frase no la nombre. */
-const looksGenerated = (raw: string, token = raw.replace(/^[¿¡(]+|[?),.;:]+$/gu, '')) => token.length >= 6 && /\p{L}/u.test(token) && /\d/.test(token) && /[!@#$%^&*+=~?¿¡|\\]/.test(token) && !/^[\p{L}.\d]+\+\d+$/u.test(token);
+const looksGenerated = (raw: string, token = raw.replace(/^[¿¡(]+|[?),.;:]+$/gu, '')) => token.length >= 6 && /\p{L}/u.test(token) && /\d/.test(token) && /[!@#$%^&*+=~?¿¡|\\]/.test(token) && !/^(?:[\p{L}.\d]+\+|[\p{L}_]+=)\d+$/u.test(token);
+/** Una etiqueta HTML entera, con sus atributos, no es una contraseña. */
+const TAG = /<[a-z][^<>\n]{0,200}>/giu;
 
 /** Un valor escrito entero: con cifras, con signos dentro o con mayúsculas en medio. */
 function looksLikeValue(raw: string, strong: boolean): boolean {
@@ -175,8 +184,8 @@ function namedSecret(text: string): boolean {
 /** Quita de la frase lo que se parece a un valor y no lo es: correos, códigos públicos y cantidades. */
 function withoutNoise(value: string): { readonly original: string; readonly text: string } {
   // PASS y FAIL son veredictos de una prueba.
-  const original = value.replace(/(?<![\p{L}\d])PASS(?!\s*[:=]|[\p{L}\d])/gu, 'OK').normalize('NFKC').replace(/[\p{Cf}\uE000]/gu, '').replace(/\s+/gu, ' ')
-    .replace(/[^\s:=,;<>()"']+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu, 'correo').replace(/\[(?:DATO PERSONAL|REDACTED\w*)\]/g, 'dato');
+  const original = value.replace(/(?<![\p{L}\d])PASS(?=\s*[:=]\s*\d{1,4}(?![\p{L}\d])|(?!\s*[:=]|[\p{L}\d]))/gu, 'OK').normalize('NFKC').replace(/[\p{Cf}\uE000]/gu, '').replace(/\s+/gu, ' ')
+    .replace(/[^\s:=,;<>()"']+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu, 'correo').replace(/\[DATO PERSONAL\]|\[?\bREDACTED\b\w*\]?/g, 'dato');
   const business = original.replace(BUSINESS_CODE, (found, at: number) => {
     // «la clave del banco es lluvia»: una palabra cualquiera en minúsculas no es un código de catálogo.
     const [, link, next = ''] = /^\s*(:|=|(?:es|son|era)(?!\p{L}))?\s*(\S+)?/u.exec(original.slice(at + found.length))!;
@@ -184,7 +193,7 @@ function withoutNoise(value: string): { readonly original: string; readonly text
     return link && !plain(next) ? found : ' ';
   }).replace(/\uE000\s*(?::|=|(?:es|son|era)(?!\p{L}))?\s*\S+/gu, ' ');
   const clean = (from: string, patterns: readonly RegExp[]) => patterns.reduce((rest, pattern) => rest.replace(pattern, ' '), from);
-  const text = clean(business, [PUBLIC_CODE, TECH, MONEY, ...QUANTITIES]);
+  const text = clean(business, [CASE_ID, QAP_NAME, KEY_COUNT, CSS_ATTRIBUTE, UNKNOWN_KEYWORD, PUBLIC_CODE, TECH, MONEY, ...QUANTITIES]);
   return { original, text: STRONG.test(text) ? text : clean(text, BUSINESS_NUMBERS) };
 }
 
@@ -208,6 +217,10 @@ function* chunks(value: string): Generator<string> {
 
 /** Para una frase corta: una regla, un dato, una respuesta. */
 export function carriesCredential(value: string): boolean {
+  return !secretMatches(value.normalize('NFC'), false).next().done || phrasesCarryCredential(value);
+}
+
+function phrasesCarryCredential(value: string): boolean {
   for (const chunk of chunks(value)) if (phraseCarriesCredential(chunk)) return true;
   return false;
 }
@@ -215,7 +228,7 @@ export function carriesCredential(value: string): boolean {
 function phraseCarriesCredential(value: string): boolean {
   const { original, text } = withoutNoise(value);
   const tokens = text.split(/[\s,;]+/u);
-  if (tokens.some(token => looksGenerated(token))) return true;
+  if (text.replace(TAG, ' ').split(/[\s,;]+/u).some(token => looksGenerated(token))) return true;
   const strong = STRONG.test(text);
   const opens = strong || WEAK.test(text);
   if (!opens && !HOLDER.test(original)) return false;
@@ -246,16 +259,16 @@ function sentenceCarriesCredential(value: string): boolean {
 }
 
 function chunkCarriesCredential(value: string): boolean {
-  const prose = value.replace(/\]\([^)]*\)/g, ']').replace(/(?!\d+\/\d+\/\d+(?!\d))\S*(?::\/\/|[\\/]\S*[\\/]|@[\w-]+\/)\S*/gu, ' ').replace(/[*]{2}|^#+\s/g, '');
+  const prose = value.replace(/<\/?\p{L}[\w:-]{0,40}>/gu, ' ').replace(/\]\([^)]*\)/g, ']').replace(/(?!\d+\/\d+\/\d+(?!\d))\S*(?::\/\/|[\\/]\S*[\\/]|@[\w-]+\/)\S*/gu, ' ').replace(/[*]{2}|^#+\s/g, '');
   if (prose.length <= SHORT && !/[{}();]|=>/.test(prose)) {
     const strong = STRONG.test(prose);
-    if (!strong && !WEAK.test(prose) && !HOLDER.test(prose)) return carriesCredential(prose);
+    if (!strong && !WEAK.test(prose) && !HOLDER.test(prose)) return phrasesCarryCredential(prose);
     const reference = strong ? /^\p{Lu}{1,6}\d*(?:-[\p{Lu}\d.]+)+$/u : REFERENCE;
-    return carriesCredential(prose.split(/(\s+)/u).map(item => reference.test(item.replace(/^[«"“]+|[,.;:»"”]+$/gu, '')) ? ' ' : item).join(''));
+    return phrasesCarryCredential(prose.split(/(\s+)/u).map(item => reference.test(item.replace(/^[«"“]+|[,.;:»"”]+$/gu, '')) ? ' ' : item).join(''));
   }
   const { text } = withoutNoise(prose);
-  const token = (raw: string) => raw.replace(/^[("'«“`[|]+|[)"'»”`\],.;:|]+$/gu, '');
-  if (text.split(/\s+/u).map(token).some(item => item.length <= 40 && !/[=/()[\]{}<>|\\&$`]/.test(item) && looksGenerated(item))) return true;
+  const token = (raw: string) => raw.replace(/^[({"'«“`[|]+|[)}"'»”`\],.;:|]+$/gu, '');
+  if (text.replace(TAG, ' ').split(/\s+/u).map(token).some(item => item.length <= 40 && !/[=/()[\]{}<>|\\&$`]/.test(item) && looksGenerated(item))) return true;
   if (givesLogin(text) && prose.length <= SHORT) return true;
   if (!STRONG.test(text)) return false;
   const near = [...text.matchAll(NEAR_NOUN)].flatMap(match => `${match[1] ?? ''} ${match[2]}`.split(/\s+/u).map(token));
@@ -264,34 +277,62 @@ function chunkCarriesCredential(value: string): boolean {
 
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
 
-/** Tapa en un documento solo las frases que llevan una credencial, también bajo un título o en una tabla. */
+/** Frases de una línea, cada una con el lugar donde empieza. */
+function* sentencesOf(line: string, from: number): Generator<readonly [text: string, start: number]> {
+  let at = from;
+  for (const [index, piece] of line.split(/(?<=[.?;!])(\s+)(?=[\p{Lu}¿¡"«#-]|[\p{L}_-]{1,40}[:=])/u).entries()) {
+    if (index % 2 === 0) yield [piece, at];
+    at += piece.length;
+  }
+}
+
+/**
+ * Tapa en un texto solo las frases que llevan una credencial, también bajo un título o en una tabla. Un secreto que
+ * ocupa varias líneas deja una sola marca. Sin nada que tapar, devuelve el mismo texto.
+ */
 export function redactCredentials(document: string, secrets: readonly string[] = []): { readonly text: string; readonly count: number } {
+  // La ñ y los acentos pueden llegar como dos caracteres, por ejemplo al copiar de un PDF.
+  const source = document.normalize('NFC');
+  const shapes = [...secretMatches(source, false)].sort((a, b) => a[0] - b[0]);
+  const hit = (text: string) => containsKnownSecret(text, secrets) || sentenceCarriesCredential(text);
   let count = 0;
+  let shown = 0;
+  let out = '';
+  let next = 0;
+  let reach = -1;
+  /** Mira el tramo y, si lleva un secreto, lo cambia por una marca. */
+  const check = (start: number, end: number, carries: () => boolean): boolean => {
+    const continues = reach > start;
+    for (let range: Range | undefined = shapes[next]; range !== undefined && range[0] < end; range = shapes[++next]) reach = Math.max(reach, range[1]);
+    if (reach <= start && !carries()) return false;
+    if (!continues) { out += `${source.slice(shown, start)}[REDACTED]`; count += 1; }
+    shown = end;
+    return true;
+  };
+
   let context = '';
   let columns: string[] | undefined;
-  const hit = (text: string) => containsKnownSecret(text, secrets) || sentenceCarriesCredential(text);
-  const text = document.split('\n').map(line => {
-    const content = line.trim();
-    if (!content) { columns = undefined; return line; }
+  let from = 0;
+  for (const raw of source.split('\n')) {
+    const start = from + raw.length - raw.trimStart().length;
+    const content = raw.trim();
+    const end = start + content.length;
+    from += raw.length + 1;
+    if (!content) { columns = undefined; continue; }
     if (content.includes('|')) {
-      if (!columns) { columns = cells(line); if (!hit(line)) return line; }
-      else if (/^[\s|:-]+$/.test(line)) return line;
       const header = columns;
-      if (!hit(content.replace(/\|/g, ' ')) && !cells(line).some((cell, index) => STRONG.test(header[index] ?? '') && !/tokens/i.test(header[index]) && cell !== header[index] && hit(`${header[index]}: ${cell}`))) return line;
-      count += 1;
-      return '[REDACTED]';
+      if (!header) columns = cells(content);
+      check(start, end, () => !header ? hit(content) || hit(content.replace(/\|/g, ' ')) : !/^[\s|:-]+$/.test(content) && (hit(content.replace(/\|/g, ' ')) ||
+        cells(content).some((cell, index) => STRONG.test(header[index] ?? '') && !/tokens/i.test(header[index]) && cell !== header[index] && hit(`${header[index]}: ${cell}`))));
+      continue;
     }
     columns = undefined;
     const item = content.replace(/^(?:[-*+>]|\d+[.)])\s+/, '');
-    if (context && item.length < 60 && !/^#/.test(content) && hit(`${context}: ${item}`)) { count += 1; return '[REDACTED]'; }
+    if (context && item.length < 60 && !/^#|^[\p{L} ]+:$/u.test(content) && check(start, end, () => hit(`${context}: ${item}`))) continue;
     if (/^#/.test(content) || /:$/.test(content)) context = STRONG.test(content) ? content.replace(/^#+\s*|:$/g, '') : '';
-    return line.split(/(?<=[.?;!])(\s+)(?=[\p{Lu}¿¡"«#-])/u).map(sentence => {
-      if (!hit(sentence)) return sentence;
-      count += 1;
-      return '[REDACTED]';
-    }).join('');
-  }).join('\n');
-  return { text, count };
+    for (const [sentence, at] of sentencesOf(content, start)) check(at, at + sentence.length, () => hit(sentence));
+  }
+  return count === 0 ? { text: document, count } : { text: out + source.slice(shown), count };
 }
 
 const fold = (value: string) => value.normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase();

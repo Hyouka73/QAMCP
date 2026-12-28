@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 
+import { redactCredentials } from '@qap/shared';
+
 import type { QapApplicationService } from '../application/application-service.js';
-import { redactCredentials } from '../application/credential-text.js';
 import { resolveContainedPath } from '../application/safe-storage.js';
 import type { SiguienteAccion } from '../guidance.js';
 

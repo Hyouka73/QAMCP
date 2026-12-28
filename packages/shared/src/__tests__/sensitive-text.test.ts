@@ -10,10 +10,12 @@ describe('redactSensitiveTexts', () => {
     'http://qa:Ficticio9x7@127.0.0.1/', 'usa ghp_FicticioFicticioFicticio9x7',
     // Como se escribe en un documento.
     '**Contraseña**: Ficticio', '**Contraseña:** Ficticio', '**Contraseña:**\nFicticio', '- **PIN:** `4821`', '(password: Ficticio)', 'user/password: Ficticio',
-    'NIP: 4821', 'NIP 48 21', 'código de acceso: 889912', 'usa --password Ficticio', '--password="Ficticio ficticio"', '<password>Ficticio</password>',
+    'NIP: 4821', 'NIP 48 21', 'código de acceso: 889912', 'usa --password Ficticio', '--password="Ficticio ficticio"', '<password>Ficticio</password>', '(password Ficticio9x7</password>',
     'contrasen\u0303a: Ficticio', '| Contraseña | Ficticio9x7 |',
     // Contado con palabras.
     'La contraseña es girasol', 'La clave del administrador: Ficticio! para entrar', 'usuario ventas y contraseña girasol', 'Conejo2024! es la contraseña', 'password is sunflower',
+    // Una clave de catálogo no tapa un secreto que se le parece.
+    'Clave del banco: girasol', 'clave_banco: girasol', 'pswd: girasol', 'Acceso de pruebas ana/girasol', 'Teclea girasol cuando pida la contraseña',
     // Claves de API ficticias.
     'usa sk-ant-ficticio9x7', 'usa sk-proj-ficticio9x7', 'usa AIzaFicticioFicticioFicticio9x7',
     // El valor sigue en otras líneas.
@@ -34,6 +36,13 @@ describe('redactSensitiveTexts', () => {
     'Contraseña incorrecta: muestra un aviso', 'La contraseña se guarda cifrada con SHA-256', 'Palabra clave no soportada: format', 'Contraseña:\nUsuario:',
     // Textos de QAP y selectores.
     'Define los módulos con qap_session_plan: pedidos', 'exit code: 1', "code: 'ENOENT'", 'PASS=3, FAIL=0', 'Con auth.required: true se requiere un rol',
+    'credential_saved', 'API_KEY', 'cuenta-5a373e', 'gap:catalog-key:ui:unknown_applicability', "Sesión 'session_8f6b9b96' cerrada exitosamente.", 'ASSERTION_INVALID: cell debe ser una referencia A1 válida',
+    'contiene un objeto con más de 2000 claves', 'Las credenciales fueron rechazadas o el formulario permaneció en login.', '/pedidos?page=2', 'Modulo <img src=x onerror="window.__xss=1">', 'mod-"><svg onload=window.__xss=1>', '#row-12 .btn',
+    // Lo que la persona lee al aprobar un caso.
+    'dbdcc1dd-19f6-4188-9afc-1478773db082@v3: Panel de pedidos', 'Referencias: drev-cb08bbd17ae2@1',
+    'Ámbito: {"action":"approve_batch","module_key":"pedidos","role":"default","cases":[{"case_id":"447f9a11-4cb4-43e9-ba1d-6a04161509b6","version":2,"requirement_id":"REQ-PEDIDOS-b56af1","confirmation_digest":"c27af9c2883dded9cbbc9ca34512a2415b29d1bc53e6eaa7aa06e7885a94a8e9"}]}',
+    // Claves de catálogo de un negocio y plazos.
+    'Clave de banco: 012', 'Clave de concepto: 57', 'clave_banco: 012', 'Sesión: 15 minutos', 'Ticket: 4431', 'Firma: electrónica', 'Contraseña: incorrecta',
     'input[type="password"]:visible', '[data-key="pedidos"]', 'n\u0303u',
   ])('no oculta un texto corriente: %s', (text) => {
     expect(redactSensitiveTexts(text)).toBe(text);

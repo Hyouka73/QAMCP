@@ -282,7 +282,9 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
 
   it.each(['/unknown', '//127.0.0.1/', '/a/../', '/%2e/', '/?token=secret', '/#fragment', 'http://user:secret@127.0.0.1/', '/a\\b', ' /'])('rejects ambiguous or unauthorized target %s', async path => {
     const f = await fixture(); const client = await connect(f.options);
-    expect(await call(client, f.root, { path })).toMatchObject({ status: 'blocked', code: 'url_not_authorized' }); expect(f.hits).toEqual([]);
+    // Con una credencial en la dirección, la llamada se rechaza antes de llegar a la herramienta.
+    const code = /secret/.test(path) ? 'sensitive_text_rejected' : 'url_not_authorized';
+    expect(await call(client, f.root, { path })).toMatchObject({ status: 'blocked', code }); expect(f.hits).toEqual([]);
   });
 
   it.each(['ONBOARDING', 'SCOPING', 'WRAP_UP'])('retains phase gate %s without lifecycle writes', async phase => {

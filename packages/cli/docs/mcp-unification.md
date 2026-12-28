@@ -265,6 +265,7 @@ Fuera de este contrato quedan el propio host y la máquina: si el directorio de 
 | `no_executable_test_cases` | 65 | `plan` | El módulo no tiene casos con pasos |
 | `persistence_failed` | 65 | `plan` | No se pudo escribir `plan.json` |
 | `plan_not_persisted` | 65 | `plan` | `qap_plan` respondió sin guardar el plan ni dar un código de esta lista (no verificado) |
+| `sensitive_text_rejected` | 65 | Ambos | El texto enviado parece contener una contraseña, un código o un acceso. No se guarda nada |
 
 **Acceso a los archivos.** Salvo en `workspace_*`, el texto es el código del sistema (`EPERM`, `EISDIR`, `ENOTDIR`…) y la ruta respecto al proyecto, si se conoce.
 

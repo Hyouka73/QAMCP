@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { carriesCredential, containsKnownSecret, redactCredentials } from '../application/credential-text.js';
+import { carriesCredential, containsKnownSecret, redactCredentials } from '../utils/credential-text.js';
 
 const WITH_VALUE = [
   'El usuario admin entra con Conejo2024! como contraseña',
@@ -432,6 +432,11 @@ const BANKING_WITH_VALUE = [
 describe('Una frase que lleva una credencial no llega a la memoria', () => {
   it('reconoce el valor, también cuando es una palabra corriente', () => {
     expect(WITH_VALUE.filter(text => !carriesCredential(text))).toEqual([]);
+  });
+
+  it('reconoce también al entrar las claves de API y los datos con nombre', () => {
+    expect(['usa sk-ant-ficticio9x7', 'usa sk-proj-ficticio9x7', 'usa AIzaFicticioFicticioFicticio9x7', 'ghp_FicticioFicticioFicticio9x7', 'http://qa:ficticio@127.0.0.1/', '<password>ficticio</password>', 'usa --password ficticio', 'contrasen\u0303a: ficticio']
+      .filter(text => !carriesCredential(text) || redactCredentials(text).count === 0)).toEqual([]);
   });
 
   it('deja pasar las reglas que hablan de accesos sin dar ninguno', () => {

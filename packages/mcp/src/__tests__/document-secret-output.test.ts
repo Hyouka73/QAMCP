@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { renderCanonicalSessionReport } from '../handlers/canonical-session-report.js';
@@ -12,6 +12,12 @@ import { createMcpServer } from '../server.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 
 import { authorizeRoot } from './fixtures/authorized-host.js';
+
+/** Sin el filtro de entrada, como los datos que guardó una versión anterior: aquí se comprueba solo lo que sale. */
+vi.mock('../handlers/memory-guard.js', async (original) => ({
+  ...await original<typeof import('../handlers/memory-guard.js')>(),
+  withoutCredentials: (_name: string, args: Record<string, unknown>) => Promise.resolve({ args }),
+}));
 
 /** Secretos ficticios. Todos comparten esta marca, también cuando QAP los pasa a minúsculas al formar una clave. */
 const MARK = 'ficticio9x7';

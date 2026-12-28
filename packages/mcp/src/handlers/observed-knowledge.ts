@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { isSubstantiveRuleText, normalizeSlug, type ServiceRequirementRecord } from '@qap/shared';
+import { carriesCredential } from '@qap/shared';
 
 import type { QapApplicationService } from '../application/application-service.js';
-import { carriesCredential } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 
 /**

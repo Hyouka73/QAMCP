@@ -1,7 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { carriesCredential, containsKnownSecret, namesSecret, redactCredentials } from '@qap/shared';
 
 import type { QapApplicationService } from '../application/application-service.js';
-import { carriesCredential, containsKnownSecret, namesSecret, redactCredentials } from '../application/credential-text.js';
 
 type Args = Record<string, unknown>;
 
@@ -44,8 +44,9 @@ export const NOT_PROSE: ReadonlySet<string> = new Set([
 /** Lo que se manda a un dispositivo o a un servicio, o su contrato técnico: no es conocimiento del proyecto. */
 export const NOT_MEMORY: Readonly<Record<string, readonly string[]>> = {
   qap_mobile: ['selector', 'text', 'events', 'serialized_plan'], qap_utcp: ['source', 'contract', 'args', 'sensitive_args'],
-  // El único sitio donde la persona da una contraseña; quien la recibe la guarda en el almacén, no en la memoria.
-  qap_start: ['password'],
+  // El único sitio donde la persona da su cuenta y su contraseña. El servidor las aparta antes de llegar aquí y las guarda
+  // en el almacén cifrado, no en la memoria.
+  qap_start: ['username', 'password'],
 };
 const FOLDERS = new Set(['targetPath', 'source_targetPath', 'canonical_root', 'source_root', 'docPath']);
 /** Un selector o una ruta no son varias palabras seguidas; si lo parecen, se leen como una frase. */

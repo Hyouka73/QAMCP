@@ -49,7 +49,7 @@ describe('Todo texto pasa por el filtro antes de llegar a una herramienta', () =
     expect([...new Set(all.filter(free).map(item => (NOT_MEMORY[item.tool]?.includes(item.path[0]) ? `${item.tool}.${item.path[0]}` : item.path.find(name => NOT_PROSE.has(name))!)))].sort()).toEqual([
       'assert_selector', 'backup_id', 'candidate_id', 'canonical_root', 'confirmation_token', 'contract_id', 'conversation_id', 'cursor', 'delimiter', 'device_id', 'discovery_revision_id',
       'discrepancy_id', 'docPath', 'executionId', 'expected_sha256', 'form_selectors', 'grant_id', 'import_id', 'login_route', 'path', 'post_login_condition', 'project_id',
-      'qap_mobile.events', 'qap_mobile.selector', 'qap_mobile.serialized_plan', 'qap_mobile.text', 'qap_utcp.args', 'qap_utcp.contract', 'qap_utcp.sensitive_args', 'qap_utcp.source',
+      'qap_mobile.events', 'qap_mobile.selector', 'qap_mobile.serialized_plan', 'qap_mobile.text', 'qap_start.password', 'qap_start.username', 'qap_utcp.args', 'qap_utcp.contract', 'qap_utcp.sensitive_args', 'qap_utcp.source',
       'reset_id', 'revision_id', 'route_pathname', 'ruta_hint', 'source_root', 'source_targetPath', 'targetPath', 'verification_route',
     ]);
   });

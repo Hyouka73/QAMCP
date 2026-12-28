@@ -135,7 +135,8 @@ Al eliminar una ejecución se borran su archivo, sus reportes y su carpeta, y su
 El servidor MCP, los reportes y el visor sustituyen por `[REDACTED]` la frase que contiene una contraseña, un token u otro secreto, aunque proceda de un documento que cargaste.
 
 - **Solo afecta a lo que se muestra.** Los datos de `.qa` y de la base de QAP se guardan sin cifrar, con el texto original. Los reportes generados con una versión anterior tampoco cambian.
-- Reconoce el secreto por la palabra que lo acompaña (`contraseña: …`, «la contraseña es …», `--password …`) o por su forma (`Bearer …`, un JWT, una clave de API conocida). No reconoce un secreto suelto, ni frases indirectas como «escribe … cuando pida la contraseña».
+- Reconoce el secreto por la palabra que lo acompaña (`contraseña: …`, «la contraseña es …», `--password …`), por su forma (`Bearer …`, un JWT, una clave de API conocida) o por la columna de una tabla. No reconoce una palabra suelta que no dice qué es.
+- El mismo detector decide lo que se guarda: QAP no guarda una regla, un dato o la frase de un documento que lleve un secreto, y responde `sensitive_text_rejected` o lo avisa.
 - Puede ocultar alguna frase que no lleva ningún secreto.
 
 No pongas contraseñas reales en los documentos que cargues.

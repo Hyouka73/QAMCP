@@ -56,6 +56,15 @@ describe('callProjectTool', () => {
     expect(process.env.QAP_MCP_WORKSPACE_ROOT).toBe('/raiz/del/operador');
   });
 
+  it('explica a la persona que un texto con una contraseña no se ha guardado', async () => {
+    mcp.call.mockResolvedValue({ isError: true, payload: { status: 'blocked', code: 'sensitive_text_rejected', mensaje: 'Sigue con lo demás.' } });
+
+    const error: unknown = await callProjectTool('qap_plan', { module: 'checkout' }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(DataError);
+    expect(String(error)).toContain('sensitive_text_rejected: el texto parece contener una contraseña, un código o un acceso, y QAP no ha guardado nada; quítalo y repite el comando');
+    expect(String(error)).not.toContain('Sigue con lo demás');
+  });
+
   it('convierte un bloqueo sin isError en UNAVAILABLE e indica cómo desbloquearlo', async () => {
     mcp.call.mockResolvedValue({ isError: false, payload: {
       status: 'blocked', code: 'workspace_persistent_authority_required',
