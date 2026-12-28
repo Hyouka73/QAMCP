@@ -93,6 +93,141 @@ La especificación de MCP prohíbe pedir contraseñas con un formulario (`form`)
 - La forma alternativa sin pasar por el chat es una página local en `127.0.0.1` abierta con el modo `url`.
 - `userConfig` con `sensitive` sirve para una clave fija del plugin, no para una cuenta por sistema.
 
+## Bloque siguiente: acciones con efecto (diseño, sin activar)
+
+Fecha: 2026-12-28. Nada de esto está programado. Hoy QAP mira y comprueba; no crea, paga ni envía. Necesita la auditoría de este diseño antes de escribir código, y otra antes de activarlo.
+
+Objetivo: probar un flujo completo de un sistema financiero de pruebas (alta, pago, reversa, dispersión) con un solo permiso, sin parar en cada paso y con todo anotado.
+
+### Tipos de acción
+
+A los cuatro actuales se añaden tres: `pagar`, `revertir` y `dispersar` (pagar a varios destinatarios de una vez). Pagar no queda cubierto por «modificar» ni por «enviar»: se marca aparte.
+
+El tipo lo decide QAP, no la IA, con la etiqueta real del botón, el formulario que lo contiene y la petición que sale. Si las señales no coinciden, cuenta el tipo más delicado. Si no lo reconoce, es `unknown`: no se hace.
+
+### Dos permisos distintos
+
+| | Permiso general | Permiso de flujo |
+|---|---|---|
+| Dice | Qué tipos de acción se pueden pedir en este sistema, con esta cuenta y durante cuánto | Qué acciones exactas se harán en esta prueba |
+| Se marca | Una casilla por tipo y la duración, como hoy | Una sola respuesta para toda la lista |
+| Termina | Al caducar o al retirarlo | Al acabar el flujo, a las 2 horas o al retirarlo |
+
+Hacen falta los dos. El general nunca basta para borrar, enviar, pagar, revertir o dispersar. Si falta, ambos se piden en el mismo formulario, para preguntar una vez.
+
+El formulario de flujo lo escribe QAP a partir de los casos aprobados. Ejemplo:
+
+> Prueba: «Alta y pago de un crédito». Sistema: https://ejemplo.test. Cuenta: caja.
+> 1. Crear 1 crédito
+> 2. Pagar 1 vez, hasta 500.00 MXN, al crédito creado en el paso 1
+> 3. Revertir el pago del paso 2
+>
+> Lo que no esté en esta lista no se hará.
+
+Para `pagar` y `dispersar` se muestran además el importe máximo por operación, el total y el número de destinatarios. Hay una casilla obligatoria: «Es un sistema de pruebas y no mueve dinero real ni avisa a personas reales». QAP no puede comprobarlo por su cuenta.
+
+El permiso de flujo queda ligado a: proyecto, sistema, cuenta con la que se entró de verdad, rol, huella de los casos y sus pasos, y límites. Si un caso cambia después, el permiso deja de valer. Un paso puede apuntar a algo creado antes en el mismo flujo; QAP lo identifica por el dato que leyó en pantalla al crearlo.
+
+**Cambio respecto al contrato actual:** hoy `authorizeEffect` pregunta cada vez para borrar, enviar y lo desconocido. Con un permiso de flujo, la lista aceptada sustituye a esa pregunta solo para las acciones que contiene. Fuera de un flujo se mantiene la pregunta.
+
+### Antes de cada acción
+
+`authorizeEffect` sigue siendo la única puerta. Justo antes de pulsar:
+
+1. Lee de la pantalla el tipo, el objeto, el importe, la moneda, el destino y la cuenta.
+2. Los compara con la acción que toca en la lista. Tienen que coincidir todos y caber en los límites.
+3. En una misma transacción, vuelve a mirar que el permiso siga vigente, descuenta la cantidad y el importe, y anota la operación como `preparada`.
+4. Abre el paso a una sola petición de cambio, hacia el mismo sistema, y pulsa. Después lo cierra.
+
+El paso 4 es una segunda barrera en la red. Todo el flujo se ejecuta con las peticiones de cambio bloqueadas, como ya hace el modo de solo lectura, y se abre solo durante la acción autorizada. Así, una pantalla que guarde sola o un botón mal clasificado no cambia nada. Límite: un sistema que cambie datos con una petición de lectura (`GET`) no se detiene aquí; lo frena la protección de enlaces.
+
+Algunos sistemas hacen varias peticiones de cambio por acción. Se enumeran al preparar el caso y salen en el registro; no se aceptan sobre la marcha.
+
+### Lo que queda fuera de la lista
+
+No se hace, no se pregunta a mitad del flujo y se anota como `rechazada` con el motivo. Los pasos que dependían de ella quedan `sin ejecutar`; los independientes siguen. Al final, el orquestador cuenta en una sola tanda qué quedó fuera y ofrece pedir permiso para una segunda prueba.
+
+Un paso rechazado no es un fallo del sistema probado: el caso termina `indeterminado`, nunca aprobado ni fallido.
+
+### Registro de operaciones
+
+Tabla nueva `effect_operations`, en la base de QAP. Cada operación se escribe **antes** de pulsar y se completa después.
+
+| Dato | Contenido |
+|---|---|
+| Qué | tipo, caso, paso, etiqueta del botón, elemento |
+| Dónde | proyecto, sistema, pantalla, cuenta |
+| Con qué datos | importe, moneda, referencia, campos enviados; cuentas bancarias y tarjetas solo con los últimos 4 dígitos |
+| Con qué permiso | permiso de flujo y número de acción en la lista |
+| Resultado | estado, respuesta, folio que dio el sistema, imágenes de antes y después |
+| Relación | operación que revierte o que la revirtió |
+
+Nunca se guardan contraseñas, códigos ni el contenido completo de la petición. Las imágenes pasan por el mismo tapado que las actuales. El registro solo crece: una corrección es una línea nueva. Se consulta por conversación y sale en el informe si se pide.
+
+Estados: `preparada`, `enviada`, `confirmada`, `rechazada`, `fallida` e `incierta`. `Fallida` exige que el sistema haya dicho que no la hizo.
+
+### Si no se sabe si un pago llegó
+
+Una operación `enviada` sin respuesta clara pasa a `incierta`: se agotó el tiempo, se cortó la conexión, se cerró el navegador, se apagó el equipo o la pantalla mostró un error genérico. Al arrancar, QAP pasa a `incierta` toda operación que quedó `enviada`; una `preparada` se trata igual, porque pudo llegar a pulsarse.
+
+- **No se repite sola.** Cada operación tiene un identificador único por flujo, caso y paso. La base impide registrar una segunda mientras exista la primera, también desde otro proceso u otra conversación.
+- **Descuenta del límite** como si se hubiera hecho.
+- **QAP la busca sin cambiar nada:** en la lista de movimientos, por la referencia que puso (`QAP-` y un código, si el sistema tiene un campo para ello), o por importe, destino y hora. Si aparece una sola coincidencia, pasa a `confirmada`.
+- **Si no aparece, sigue `incierta`.** No encontrarla no prueba que no llegara. Se detienen los pasos que dependen de ella y se cuenta a la persona, que decide. Repetirla exige un permiso de flujo nuevo, que avisa: «Puede que este pago ya se hiciera».
+
+### Revertir
+
+Una reversa es otra acción con efecto: necesita estar en la lista y deja su propia operación, enlazada con la original. QAP no revierte por su cuenta, tampoco si la prueba falla. Al final muestra lo que quedó hecho y qué se puede revertir. No todo se puede: un correo enviado o una dispersión aceptada pueden ser definitivos, y el formulario lo dice antes.
+
+En una dispersión se anota el resultado de cada destinatario. Si unos llegan y otros no, no se reenvía el lote.
+
+### Retirar un permiso
+
+Vale entre una acción y la siguiente, en todos los procesos, y anula los formularios abiertos y el permiso de flujo. Una acción ya enviada no se puede detener: se espera su resultado y se anota.
+
+### Que una copia antigua no devuelva un permiso retirado
+
+Hoy, un proceso nuevo acepta los dos archivos de permisos si alguien repone a la vez una copia antigua. Los dos viven en la misma carpeta y con la misma clave.
+
+Propuesta: una clave propia para los permisos, guardada en el almacén de credenciales del sistema operativo y no en un archivo. Cada retirada:
+
+1. Genera una clave nueva y la guarda en el almacén. En ese momento, todas las copias anteriores dejan de tener una firma válida.
+2. Vuelve a firmar los permisos que siguen vigentes.
+
+Si el proceso se corta entre los dos pasos, no queda ningún permiso y se vuelven a pedir. Es el lado seguro. Los permisos de flujo y sus límites gastados llevan la misma firma, para que reponer la base tampoco devuelva saldo.
+
+La caducidad, por sí sola, no cambia la clave: la fecha va firmada dentro del permiso. Para que atrasar el reloj del equipo no lo reviva, se guarda en el almacén la última hora vista y nunca se acepta una anterior.
+
+Sin almacén del sistema disponible no hay acciones con efecto. No se recurre a un archivo.
+
+**Lo que no resuelve:** un programa malicioso con el usuario de la persona puede leer y escribir también ese almacén. Esto cubre copias de seguridad, sincronizaciones y restauraciones, y a una IA que solo reponga archivos.
+
+### Orden de trabajo
+
+1. Clave de permisos en el almacén del sistema.
+2. Tabla de operaciones, estados y recuperación al arrancar.
+3. Tipos nuevos, lectura de la pantalla y permiso de flujo.
+4. Barrera de red de una sola petición.
+5. Ejecución contra una aplicación local de ejemplo con pagos, reversas y dispersión.
+6. Auditoría. Solo con su GO se conecta el ejecutor a un sistema de pruebas real.
+
+### Pruebas que debe pasar antes de activarse
+
+- Lo que no está en la lista no llega al servidor de ejemplo. Se cuenta en el servidor, no en QAP. Incluye: un importe un céntimo mayor, otro destino, otra cuenta, una acción de más, y un botón que cambia de texto o de destino entre la lectura y el clic.
+- Un permiso retirado no vuelve al reponer los archivos, la base o ambos, con QAP abierto y cerrado.
+- Retirar a mitad del flujo impide la acción siguiente.
+- El servidor recibe el pago y corta la respuesta: queda `incierta` y el servidor cuenta un solo pago, también tras reiniciar QAP, repetir la petición y lanzarla desde dos procesos a la vez.
+- Cortar el proceso antes de pulsar, justo después y antes de anotar el resultado.
+- Una dispersión con parte de los destinatarios rechazados.
+- El registro no contiene contraseñas ni números completos de cuenta o tarjeta.
+- Un flujo completo pregunta una sola vez.
+
+### Decisiones que son de la persona
+
+1. **Un solo permiso para pagos.** Este diseño cambia la regla actual de preguntar cada vez al borrar y enviar. Recomendación: aceptarlo solo con la lista exacta y sus límites.
+2. **Importe máximo.** Recomendación: que lo escriba la persona en el formulario, sin un valor puesto por QAP.
+3. **Avisos a personas reales.** Antes de la primera prueba, el sistema de pruebas debe desviar o apagar correos, mensajes y transferencias reales. QAP no puede garantizarlo.
+
 ## Límites conocidos
 
 1. **Hooks que contestan solos.** Claude Code permite que un hook `Elicitation` acepte formularios sin la persona. El servidor no puede distinguir esa respuesta de la suya. Lo que hay:
