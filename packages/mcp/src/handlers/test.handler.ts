@@ -26,6 +26,7 @@ import {
   type McpInvocationContext,
 } from '../dispatcher.js';
 import { atomicRecordTestAuthorization, type ITestAuthorizer } from '../test-authorizer.js';
+import { ACTION_ADDRESS_MESSAGE, notedActionPathnames, refusesAddress } from '../application/action-addresses.js';
 import { canonicalizeCaseId } from '../application/block3-execution-repo.js';
 import { LineagedCaseError } from '../application/lineaged-case.js';
 
@@ -525,6 +526,14 @@ export class TestHandler implements IMcpToolHandler {
       }, true);
     }
 
+    // A confirmed case does not make an action address safe to open.
+    const actionPathnames = appProject && appService && envOrigin
+      ? notedActionPathnames(appService, appProject.project_id, appProject.active_env_id ?? undefined, envOrigin) : [];
+    if ([...snapshotMap.values()].some(tc => tc.steps.some(step => step.type === 'navigate' && step.url && refusesAddress(step.url, actionPathnames)))) {
+      return result({ status: 'blocked', code: 'action_address_not_opened', reason: 'ACTION_LINK_NOT_VISITED', module: moduleName, environment,
+        functional_verdict: 'blocked', message: `${ACTION_ADDRESS_MESSAGE}. QAP no la abre aunque el caso esté confirmado.`, desbloquear_con: 'qap_plan' }, true);
+    }
+
     let canonicalRoot: string;
     try {
       canonicalRoot = realpathSync(rootDir);
@@ -964,6 +973,7 @@ export class TestHandler implements IMcpToolHandler {
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
+      actionPathnames,
     };
 
     let executionResult: ExecutionResult;

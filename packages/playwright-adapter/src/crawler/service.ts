@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { IKnowledgeStore, KnowledgeTrace, KnowledgeWrite } from '@qap/engine';
-import { isAuthPath, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
+import { addressKey, assetNameAllowed, isAuthPath, linkRisk, textRisk, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
 import type { Browser, BrowserContext } from 'playwright-core';
 
 import { parseUrl, ReconScope } from '../reconnaissance/network.js';
@@ -12,7 +12,6 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
-import { assetNameAllowed, linkRisk, textRisk } from './link-safety.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView } from './types.js';
 
@@ -124,9 +123,10 @@ export class BlackBoxCrawler {
     const discoveredNavigation = new Set<string>();
     const entryRedirects = new Set<string>();
     const unsafeLinks = new Set<string>();
-    const linkKey = (url: URL) => url.pathname.replace(/(?<=.)\/+$/, '').toLowerCase();
+    const linkKey = (url: URL) => addressKey(url.pathname);
+    const knownActions = new Set((inventory?.actionPathnames ?? []).map(addressKey));
     const authorize = (url: URL) => {
-      if (url.href !== target.href && unsafeLinks.has(linkKey(url))) throw new ReconnaissanceError('SCOPE_BLOCKED');
+      if (knownActions.has(linkKey(url)) || (url.href !== target.href && unsafeLinks.has(linkKey(url)))) throw new ReconnaissanceError('SCOPE_BLOCKED');
       if (!entryRedirects.has(url.href) && !discoveredNavigation.has(url.href)) scope.authorize(url);
       if ((input.authenticated_session && url.origin !== input.authenticated_session.origin) || !safeNavigation(url)) {
         throw new ReconnaissanceError('SCOPE_BLOCKED');
@@ -400,6 +400,8 @@ export class BlackBoxCrawler {
             const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
             if (risk && candidate.state === 'candidate') {
               candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;
+              // Later visits need the address to refuse it, also outside the initial inventory.
+              if (publicPath(linked)) candidate.observed_public_pathname = linked.pathname;
             }
             let permitted = true;
             try { authorize(linked); if (link.download) throw new ReconnaissanceError('SCOPE_BLOCKED'); }

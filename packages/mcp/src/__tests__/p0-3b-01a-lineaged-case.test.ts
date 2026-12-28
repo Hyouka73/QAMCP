@@ -2303,8 +2303,8 @@ describe('R1 — aislamiento entre proyectos y preflight sin efectos secundarios
 
       // 4) Control positivo 1: raíz legacy sin proyecto con caso legacy legítimo funciona normalmente
       const legitLegacyId = 'TC-UNREG-LEGIT-1';
-      seedWorkspaceFiles(wsLegacyUnreg, 'clean-legacy', 'local', origin, [legitLegacyId]);
-      await createSignedPlan(wsLegacyUnreg, 'clean-legacy', 'local');
+      seedWorkspaceFiles(wsLegacyUnreg, 'sound-legacy', 'local', origin, [legitLegacyId]);
+      await createSignedPlan(wsLegacyUnreg, 'sound-legacy', 'local');
 
       expect(requests).toBe(0);
       const okLegacyHandler = new TestHandler(
@@ -2313,7 +2313,7 @@ describe('R1 — aislamiento entre proyectos y preflight sin efectos secundarios
       );
       const okLegacyOut = await callTest(okLegacyHandler, {
         targetPath: wsLegacyUnreg,
-        module: 'clean-legacy',
+        module: 'sound-legacy',
         environment: 'local',
       });
       expect(okLegacyOut.status, JSON.stringify(okLegacyOut)).toBe('success');
@@ -2322,7 +2322,7 @@ describe('R1 — aislamiento entre proyectos y preflight sin efectos secundarios
       const afterLegacy = requests;
 
       // 5) Control positivo 2: proyecto registrado B con caso legacy aprobado + autorización explícita ejecuta con PASS
-      const cleanModKey = 'clean-b';
+      const cleanModKey = 'sound-b';
       const cleanLegacyCaseId = randomUUID();
       service.upsertModule({ projectId: projectB.project_id, key: cleanModKey, title: 'Clean B' });
       service.proposeModuleCases({
@@ -2334,7 +2334,7 @@ describe('R1 — aislamiento entre proyectos y preflight sin efectos secundarios
             title: 'Caso limpio legacy en B',
             oracle_source: 'user',
             expected_outcome: 'Checkout operativo',
-            steps: [{ type: 'navigate', url: origin + '/clean-b' }],
+            steps: [{ type: 'navigate', url: origin + '/sound-b' }],
           },
         ],
       });

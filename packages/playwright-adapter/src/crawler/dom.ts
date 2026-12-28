@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
+import type { ObservedLinkName } from '@qap/shared';
 
-import type { ObservedLinkName } from './link-safety.js';
 import type { ObservedControl, ObservedView } from './types.js';
 
 /**
@@ -64,10 +64,17 @@ export async function extractDom(page: Page, limit: number) {
             .concat(el.textContent, (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
               .map(id => document.getElementById(id)?.textContent ?? '').join(' '))
             .map(text => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 600)).filter(Boolean),
-          icons: Array.from(el.querySelectorAll('i,svg,[class*="icon" i]')).map(node => node.getAttribute('class') ?? '').join(' ').slice(0, 600),
+          icons: [
+            ...Array.from(el.querySelectorAll('i,svg,use,img,[class*="icon" i],[class*="fa-"],[class*="bi-"]')).flatMap(node => [
+              node.getAttribute('class'), node.getAttribute('data-icon'), node.getAttribute('data-lucide'), node.getAttribute('data-feather'),
+              (node.getAttribute('href') ?? node.getAttribute('xlink:href') ?? node.getAttribute('src') ?? '').replace(/^data:.*|[?].*$/s, '').split(/[/#]/).pop()]),
+            // The link's own classes usually describe layout, so only a clearly destructive one counts.
+            ...Array.from(el.classList).filter(name => /delete|remove|trash|destroy|borrar|eliminar/i.test(name)),
+          ].filter(Boolean).join(' ').slice(0, 600),
+          ...(el.hasAttribute('data-action') ? { behavior: (el.getAttribute('data-action') ?? '').slice(0, 200) } : {}),
           unclear: /(?:^|[-_\s])(?:danger|destructive)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '') || role === 'button' ||
             el.getAttributeNames().some(attribute =>
-              /^(?:on|hx-|ng-click|x-on|v-on|@|jsaction|data-(?:method|confirm|remote|action|ajax|dismiss|turbo-(?:method|confirm|stream)))/i.test(attribute)),
+              /^(?:on|hx-|ng-click|x-on|v-on|@|jsaction|data-(?:method|confirm|remote|ajax|dismiss|turbo-(?:method|confirm|stream)))/i.test(attribute)),
         },
         navigation: visibility !== 'visible' || control.disabled || el.closest('form,[hidden],[inert],[aria-hidden="true"]') ||
           role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ? 0

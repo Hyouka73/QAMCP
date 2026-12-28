@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { addressKey, isActionAddress, linkRisk, textRisk } from '@qap/shared';
 
 import { SqliteKnowledgeAdapter } from '../../../knowledge/dist/index.js';
-import { linkRisk, textRisk } from '../crawler/link-safety.js';
 import { BlackBoxCrawler } from '../crawler/service.js';
 
 const named = (name: string) => ({ names: [name], icons: '', unclear: false });
@@ -26,6 +26,57 @@ describe('link classification', () => {
       expect(textRisk(path)).toBeUndefined();
     });
 
+  it.each(['Actividades del mes', 'Estado del pedido', 'Órdenes de trabajo', 'Préstamos', 'Fuerza de ventas', 'Notas de crédito', 'Tipos de cambio', 'Pagos recibidos',
+    'Release notes', 'Call center', 'Payment methods', 'Mapa del sitio', 'Adjuntos', 'Multas', 'Reclamos', 'Leer más', 'Terminales', 'Solicitudes pendientes'])(
+    'does not mistake the section "%s" for an action', name => {
+      expect(textRisk(name)).toBeUndefined();
+    });
+
+  // One line per family of actions: base form, order, subjunctive, gerund, glued and disguised.
+  it.each([
+    'mandar-correo suprimir purgar depurar timbrar-factura dispersar correr-proceso truncar formatear cleanup flush notify shutdown',
+    'elimina borre suprime purgue depura vacien limpie destruye descarte quite anule excluye tritura',
+    'envia reenvie manda mandalo notifique avise emite expide despacha publique difunda invite',
+    'paga pague cobre reembolse devuelve compre vende liquide disperse transfiere transfiera deposite',
+    'aprueba apruebe autorice rechace deniega otorgue confirme valide firme active desactive bloquee desbloquee suspenda cancele revoque revierte',
+    'restaura restablezca renueve archive asigne libere finalice concluye cierra-caja suscribase vota',
+    'ejecute corre procese lance dispare inicie reinicie arranque detiene deten apague enciende sincronice actualice guarde registre genere',
+    'recalcule migre instale desinstale sube-archivo mueve fusione desconecte despliega sal-ahora',
+    'forzar convierte congelar pide encarga despide perdone castigue embargar abortar imprimir verifica encolar inscribe reabrir cortar poweroff turn-off abrir-caja leer-todo',
+    'closecase payinvoice clearcache cacheclear restartserver dropdb emptytrash reopen reprocess enqueue halt abort exec sudo recalc',
+    'eliminando borrando enviando purgando transfiriendo ejecutando deleting sending purging flushing notifying wiping resetting',
+    'pedidoeliminar clienteelimina usuariosborrar facturatimbrar correoenviar datospurgar purgardatos flushall sendmail cerrarsesion',
+    'erase wipe drop dispatch broadcast forward resend refund withdraw settle void suspend terminate kill reboot restart rollback overwrite import publish',
+  ].flatMap(line => line.split(' ')))('recognizes the action word %s', word => {
+    expect(textRisk(`/${word}`)).toBe('ACTION_LINK_NOT_VISITED');
+    expect(linkRisk('/a', named(word))).toBe('ACTION_LINK_NOT_VISITED');
+  });
+
+  it.each(['Suprimir registro', 'Purgar datos', 'Mandar correo', 'Timbrar factura', 'Bor\u00adrar', 'Bor\u200brar todo', 'E\u2060liminar', 'Ｂｏｒｒａｒ', 'B\u043errar'])(
+    'does not open a neutral address named %j', name => {
+      expect(linkRisk('/a', named(name))).toBeDefined();
+    });
+
+  it('keeps icons and data-action as hints: they never outweigh a clear name and address', () => {
+    const menu = (path: string, name: string, extra: object) => linkRisk(path, { ...named(name), ...extra });
+    expect(menu('/clientes', 'Clientes', { behavior: 'click->nav#open' })).toBeUndefined();
+    expect(menu('/clientes', 'Clientes', { icons: 'icon-save' })).toBeUndefined();
+    expect(menu('/papelera', 'Papelera', { icons: 'fa fa-trash' })).toBeUndefined();
+    expect(menu('/a', 'Ver', { behavior: 'open' })).toBe('UNCLEAR_LINK_NOT_VISITED');
+    expect(menu('/a', 'Ver', { icons: 'icon-save' })).toBe('ACTION_LINK_NOT_VISITED');
+    expect(menu('/clientes/ana', 'Ana López', { behavior: 'delete' })).toBe('ACTION_LINK_NOT_VISITED');
+    expect(menu('/clientes', 'Borrar clientes', { behavior: 'nav' })).toBe('ACTION_LINK_NOT_VISITED');
+    for (const icons of ['bi bi-x-lg', 'trash', 'borrar.png']) expect(menu('/a', 'Ver', { icons })).toBe('ACTION_LINK_NOT_VISITED');
+    expect(menu('/a', 'Ver 🗑️', {})).toBe('ACTION_LINK_NOT_VISITED');
+  });
+
+  it('compares addresses by what they open, not by how they are written', () => {
+    expect(new Set(['/eta', '/ETA/', '/%65ta', '/%2565ta', '//eta//'].map(addressKey)).size).toBe(1);
+    expect(isActionAddress('http://localhost/%62orrar-todo')).toBe(true);
+    expect(isActionAddress('http://localhost/pedidos?accion=borrar')).toBe(true);
+    expect(isActionAddress('http://localhost/pedidos')).toBe(false);
+  });
+
   it('treats creation forms, unnamed links and links with behavior attributes as doubtful', () => {
     expect(linkRisk('/pedidos/nuevo', named('Pedido'))).toBe('FORM_LINK_NOT_VISITED');
     expect(linkRisk('/a', { names: [], icons: '', unclear: false })).toBe('UNCLEAR_LINK_NOT_VISITED');
@@ -42,7 +93,7 @@ afterEach(async () => {
   stores.splice(0).forEach(store => store.close());
 });
 
-async function explore(pages: (path: string) => string | { redirect: string }, entry = '/') {
+async function explore(pages: (path: string) => string | { redirect: string }, entry = '/', actionPathnames: string[] = []) {
   const hits: string[] = [];
   const server = createServer((req, res) => {
     hits.push(`${req.method} ${req.url}`);
@@ -62,9 +113,9 @@ async function explore(pages: (path: string) => string | { redirect: string }, e
   await store.commit('links', [
     { kind: 'application', entity: { application_id: 'links', name: 'Links', base_url: origin, created_at: trace.recorded_at }, expected_revision: 0, trace },
     { kind: 'environment', entity: environment, expected_revision: 0, trace }]);
-  const result = await new BlackBoxCrawler(store, { followEntryRedirects: true, inventory: { followObservedNavigation: true, inspectedPathnames: [] } }).run({
+  const result = await new BlackBoxCrawler(store, { followEntryRedirects: true, inventory: { followObservedNavigation: true, inspectedPathnames: [], actionPathnames } }).run({
     application_id: 'links', environment, target_url: origin + entry, isolation: 'fresh_anonymous_spa_readonly',
-    limits: { max_pages: 32, max_requests: 64, total_timeout_ms: 60000 },
+    limits: { max_pages: 32, max_requests: 128, total_timeout_ms: 60000 },
     authorization: { read_only_acknowledged: true, navigation_urls: [origin + entry], allowed_ips: ['127.0.0.1'] } });
   const reasons = Object.fromEntries(result.routes.flatMap(route => route.observed_public_pathname ? [[route.observed_public_pathname, route.reason]] : []));
   return { hits, reasons, result };
@@ -110,4 +161,42 @@ describe('initial inventory over an application whose links act on GET', () => {
     expect(hits).toEqual(['GET /', 'GET /aaa']);
     expect(reasons['/zzz']).toBe('ACTION_LINK_NOT_VISITED');
   }, 60000);
+
+  it('never opens an address that an earlier exploration noted as an action, in any spelling', async () => {
+    const { hits } = await explore(() => '<nav><a href="/A/">Panel</a><a href="/%61">Resumen</a><a href="/pedidos">Pedidos</a></nav>', '/', ['/a']);
+    expect(hits).toEqual(['GET /', 'GET /pedidos']);
+    expect((await explore(() => 'Hecho', '/a', ['/a'])).hits).toEqual([]);
+  }, 60000);
+
+  it('matches two spellings of one address on the same page', async () => {
+    const { hits } = await explore(() => '<nav><a href="/eta">Panel</a><a href="/%65ta">Borrar</a></nav>');
+    expect(hits).toEqual(['GET /']);
+  }, 60000);
+
+  it('reads icons from classes, sprites, image files and emoji', async () => {
+    const { hits } = await explore(() => `<nav><a href="/a">Ver 🗑️</a><a href="/b">Ver<i class="bi bi-x-lg"></i></a>
+      <a href="/c">Ver<svg><use href="#trash"></use></svg></a><a href="/d">Ver<img src="/img/borrar.png"></a></nav>`);
+    expect(hits.filter(hit => /^GET \/[a-d]$/.test(hit))).toEqual([]);
+  }, 60000);
+
+  const sections = ('Inicio|Tablero|Clientes|Proveedores|Productos|Inventario|Almacenes|Sucursales|Pedidos|Cotizaciones|Ventas|Compras|Facturas|Notas de crédito|' +
+    'Pagos|Cobranza|Bancos|Cuentas|Movimientos|Pólizas|Contabilidad|Impuestos|Nómina|Empleados|Departamentos|Asistencia|Vacaciones|Préstamos|Contratos|Documentos|' +
+    'Archivos|Reportes|Estadísticas|Auditoría|Bitácora|Usuarios|Roles|Permisos|Configuración|Notificaciones|Mensajes|Correo|Calendario|Tareas|Proyectos|Rutas|' +
+    'Vehículos|Envíos|Devoluciones|Garantías|Ayuda|Nuevo pedido|Importar datos|Cerrar caja|Sincronizar|Salir').split('|');
+  const slug = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll(' ', '-');
+
+  it.each([['plain', ''], ['data-action', ' data-action="click->menu#select"'], ['icons', '']])(
+    'opens at least 44 of the 56 sections of an ordinary menu: %s', async (kind, attribute) => {
+      expect(sections).toHaveLength(56);
+      const icon = kind === 'icons' ? '<i class="icon-save"></i>' : '';
+      const opened = new Set<string>();
+      // Two halves, because one run visits at most 32 pages.
+      for (const half of [sections.slice(0, 28), sections.slice(28)]) {
+        const { hits } = await explore(() => `<nav>${half.map(name => `<a href="/${slug(name)}"${attribute}>${icon}${name}</a>`).join('')}</nav>`);
+        hits.forEach(hit => opened.add(hit.slice(5)));
+      }
+      opened.delete('');
+      expect(opened.size).toBeGreaterThanOrEqual(44);
+      for (const action of ['importar-datos', 'cerrar-caja', 'sincronizar', 'salir', 'nuevo-pedido']) expect(opened).not.toContain(action);
+    }, 120000);
 });

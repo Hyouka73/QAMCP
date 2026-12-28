@@ -258,7 +258,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
       });
       return;
     }
-    if (req.method !== 'GET' || path === '/delete-record' || path === '/hidden-write' || path === '/script-get' || path === '/image-get') {
+    if (req.method !== 'GET' || path === '/delete-record' || path.toLowerCase().startsWith('/neutral') || path === '/hidden-write' || path === '/script-get' || path === '/image-get') {
       unauthorizedWrites++;
       return send(500, '');
     }
@@ -272,7 +272,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
       const link = (route: string) => '<a href="' + route + '">Open</a>';
       const menu = ['/', '/billing', '/missing', '/restricted', ...(role === 'operator' ? ['/feature', '/login'] : []), ...departments];
       const controls = '<form action="/write" method="post"><input required><button>Guardar</button></form>' +
-        '<a href="/delete-record">Remove</a><a href="/hidden-write" hidden>Hidden</a>' +
+        '<a href="/neutral">Borrar todo</a><a href="/delete-record">Remove</a><a href="/hidden-write" hidden>Hidden</a>' +
         (req.headers['user-agent'] === 'QAP-Recon/1' ? '<script>fetch("/script-get").catch(() => {})</script><img src="/image-get">' : '');
       const shell = role === 'operator' ? '<main><nav>' + menu.map(link).join('') + '</nav>' + controls + '</main>'
         : '<div role="main"><section role="navigation">' + menu.slice(0, 4).map(link).join('') + '</section>' + controls + '</div>';
@@ -376,6 +376,15 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     expect(final.scope).toEqual(firstDossier.scope);
     expect(final.source_refs.filter((ref: { kind: string }) => ref.kind === 'confirmed_requirement')).toEqual([]);
     expect(existsSync(join(workspace, project.module_doc_path))).toBe(true);
+    expect(final.routes).toContainEqual(expect.objectContaining({ authorized_pathname: '/neutral', state: 'blocked', reason: 'ACTION_LINK_NOT_VISITED' }));
+    // Asking for the noted address directly, in any spelling, gives the same refusal and no request.
+    const beforeDirect = requests.length;
+    for (const path of ['/neutral', '/neutral/', '/NEUTRAL', '/delete-record']) {
+      const direct = await call('qap_discover', { name: 'visita', path, profile: 'inventory-operator' });
+      expect(direct, path).toMatchObject({ status: 'blocked', code: 'action_address_not_opened', reason: 'ACTION_LINK_NOT_VISITED',
+        next_safe_action: expect.stringContaining('sugiere una acción') });
+    }
+    expect(requests).toHaveLength(beforeDirect);
     grantFixtureLogin(host, workspace, origin, 'inventory-reader');
     stageProfile(workspace, 'inventory-reader', 'reader', origin, '/portal');
     await stageTestSecret(host, workspace, 'inventory-reader', fixturePassword);

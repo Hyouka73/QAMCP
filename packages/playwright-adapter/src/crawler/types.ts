@@ -56,6 +56,8 @@ export interface CrawlerDependencies {
     followObservedNavigation: boolean;
     frontier?: ReadonlyArray<{ pathname: string; depth: number }>;
     inspectedPathnames: readonly string[];
+    /** Pathnames that an earlier exploration noted as actions. No spelling of them is opened. */
+    actionPathnames?: readonly string[];
   };
 }
 export interface ObservedControl {

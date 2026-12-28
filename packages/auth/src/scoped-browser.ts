@@ -2,9 +2,10 @@ import type { Page } from 'playwright-core';
 
 /** Restrict an isolated Chromium context to a single page and exact HTTP origin. */
 export async function restrictChromiumPage(page: Page, origin: string, readOnly = false,
-  allowedUrls?: ReadonlySet<string>): Promise<void> {
+  allowedUrls?: ReadonlySet<string>, refusesPage?: (url: string) => boolean): Promise<void> {
   const context = page.context();
-  const allowed = (value: string, method: string): boolean => {
+  const allowed = (value: string, method: string, page: boolean): boolean => {
+    if (page && refusesPage?.(value)) return false;
     if (readOnly && method !== 'GET' && method !== 'HEAD') return false;
     if (allowedUrls && !allowedUrls.has(value)) return false;
     try {
@@ -19,7 +20,7 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
     const request = route.request();
     let owned = false;
     try { owned = request.frame().page() === page; } catch { /* Deny unowned requests. */ }
-    if (owned && allowed(request.url(), request.method())) await route.continue();
+    if (owned && allowed(request.url(), request.method(), request.isNavigationRequest())) await route.continue();
     else await route.abort('blockedbyclient');
   });
   context.on('page', popup => { void popup.close().catch(() => undefined); });
@@ -27,8 +28,8 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
   // Playwright only routes the first request of a redirect chain.
   // Chromium Fetch checks every hop before the request goes to the network.
   const network = await context.newCDPSession(page);
-  network.on('Fetch.requestPaused', ({ requestId, request }) => {
-    const command = allowed(request.url, request.method)
+  network.on('Fetch.requestPaused', ({ requestId, request, resourceType }) => {
+    const command = allowed(request.url, request.method, resourceType === 'Document')
       ? network.send('Fetch.continueRequest', { requestId })
       : network.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
     void command.catch(() => { void context.close().catch(() => undefined); });
