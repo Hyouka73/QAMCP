@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
 import { hasReviewedInventoryVisibility } from '../application/discovery-case-evidence.js';
@@ -20,6 +20,7 @@ type Data = Record<string, any>;
 
 describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () => {
   const cleanup: Array<() => unknown> = [];
+  const questions: string[] = [];
   let root: string, call: (name: string, args: Data) => Promise<{ isError: boolean; data: Data }>;
   let operator: QapApplicationService, projectId: string;
   const rule = (extra: Data = {}) => ({ id: 'estado', description: 'La pantalla de pedidos muestra el estado de cada pedido',
@@ -46,7 +47,7 @@ describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () 
     const composition = await loadHostComposition({ VITEST: '1', NODE_ENV: 'test', QAP_MCP_HOST_DATA_DIR: join(base, 'host') });
     const server = createMcpServer({ ...composition.options, configuredWorkspaceRoot: root, multiProjectRuntime: false });
     const client = new Client({ name: 'observed-journey', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-    client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept', content: { decision: 'confirm' } }));
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => { questions.push(params.message); return { action: 'accept', content: { decision: 'confirm' } }; });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b);
     await client.connect(a);
@@ -89,14 +90,23 @@ describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () 
     expect(operator.listServiceRequirements(projectId, 'pedidos')).toEqual(before);
   });
 
-  it.each(['La contraseña de la cuenta de pruebas es Abc12345', 'El acceso usa token: abc123def456 en la cabecera', 'La clave del administrador: S3creta! para entrar'])(
-    'no guarda un secreto: %s', async description => {
-      const before = operator.listServiceRequirements(projectId, 'pedidos');
-      const { data } = await save(rule({ id: 'secreto', description }));
-      expect(data).toMatchObject({ status: 'blocked', code: 'sensitive_text_rejected' });
-      expect(JSON.stringify(data)).not.toContain(description);
-      expect(operator.listServiceRequirements(projectId, 'pedidos')).toEqual(before);
-    });
+  it('un secreto no se guarda, se avisa y el resto de las reglas sí', async () => {
+    const before = operator.listServiceRequirements(projectId, 'pedidos').length;
+    const { isError, data } = await save(rule({ id: 'secreto', description: 'La clave de la caja es girasol' }),
+      rule({ id: 'limite', description: 'La contraseña caduca a los 45 días' }), rule({ id: 'nip', description: 'El cajero abre con el NIP 5093' }));
+    expect(isError, JSON.stringify(data)).toBe(false);
+    expect(data).toMatchObject({ status: 'success', omitido: { reglas: [0, 2] }, aviso: expect.stringContaining('Sigue con lo demás') });
+    expect(JSON.stringify(data)).not.toMatch(/girasol|5093/);
+    expect(operator.listServiceRequirements(projectId, 'pedidos')).toHaveLength(before + 1);
+    expect(JSON.stringify(await observed())).not.toMatch(/girasol|5093/);
+  });
+
+  it('si solo hay secretos no guarda nada, pero no es un fallo que detenga la exploración', async () => {
+    const before = operator.listServiceRequirements(projectId, 'pedidos');
+    const { isError, data } = await save(rule({ id: 'secreto', description: 'Las credenciales de la demo son demo y girasol' }));
+    expect({ isError, ...data }).toMatchObject({ isError: false, status: 'partial', code: 'sensitive_text_rejected', persistence: 'not_attempted' });
+    expect(operator.listServiceRequirements(projectId, 'pedidos')).toEqual(before);
+  });
 
   it('guarda una regla sobre contraseñas y tapa los datos personales', async () => {
     const { data } = await save(rule({ id: 'acceso', description: 'La contraseña es obligatoria y el aviso llega a ana@example.test' }));
@@ -127,6 +137,13 @@ describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () 
 
     const testCase = operator.listServiceCases(projectId, 'pedidos').find(item => item.case_id === case_id)!;
     expect(hasReviewedInventoryVisibility(operator, testCase)).toBe(true);
+    // Es una comprobación de pantalla: la persona no ha confirmado ninguna regla del negocio.
+    expect(questions.at(-1)).toContain('No es una regla del negocio');
+    expect(questions.at(-1)).not.toMatch(/business_rule|resultado de negocio/);
+    expect(operator.listScopedBusinessRules(projectId)).toEqual([]);
+    const checks = operator.listServiceRequirements(projectId, 'pedidos').filter(item => item.description === expected_outcome);
+    expect(checks.map(item => item.category)).toContain('ui');
+    expect(checks.map(item => item.category)).not.toContain('business_rule');
     // Un selector que la exploración no vio, u otra pantalla, siguen sin poder aprobarse.
     expect(hasReviewedInventoryVisibility(operator, { ...testCase, steps: testCase.steps.map(step => step.type === 'assert' ? { ...step, selector: '#inventado' } : step) })).toBe(false);
     expect(hasReviewedInventoryVisibility(operator, { ...testCase, observation: { ...testCase.observation, route: '/otra' } })).toBe(false);
@@ -135,4 +152,26 @@ describe('Lo explorado a fondo en un módulo se recuerda y se puede probar', () 
     expect(approved, JSON.stringify(approved)).toMatchObject({ status: 'approved' });
     expect((await plan()).isError).toBe(false);
   }, 30_000);
+
+  it('reconoce una contraseña que QAP ya guarda aunque la frase no hable de accesos', async () => {
+    const saved = vi.spyOn(QapApplicationService.prototype, 'readProfileSecret').mockResolvedValue({ password: 'mariposa' });
+    const { environment } = operator.resumeProject(projectId, { readOnly: true });
+    operator.upsertProfile({ projectId, envId: environment!.env_id, label: 'ventas' });
+    const { data } = await save(rule({ id: 'pista', description: 'El panel de pedidos se llama Mariposa' }));
+    saved.mockRestore();
+    expect(data).toMatchObject({ status: 'partial', code: 'sensitive_text_rejected' });
+    expect(JSON.stringify(data)).not.toMatch(/mariposa/i);
+  });
+
+  it('tampoco entra por un documento ni por las otras vías de guardar reglas', async () => {
+    const { data } = await call('qap_context_ingest', { docContent: '# Pedidos\n\n## Objetivo\nConsultar pedidos. La clave de la caja es girasol\n\nEl NIP caduca a los 90 días\n' });
+    expect(data).toMatchObject({ omitido: { lineas: 1 } });
+    for (const extra of [{ propuesta_enunciado: 'La clave de la caja es girasol' }, { canonical_interview: { action: 'propose', text: 'El NIP del cajero es 5093' } },
+      { rule_resolution: { action: 'propose', expected: 'La clave es girasol' } }]) {
+      expect((await call('qap_rules_set', { module: 'pedidos', ...extra })).data).toMatchObject({ status: 'blocked', code: 'sensitive_text_rejected' });
+    }
+    const stored = readdirSync(join(root, '..'), { recursive: true, withFileTypes: true }).filter(item => item.isFile())
+      .filter(item => /girasol/.test(readFileSync(join(item.parentPath, item.name), 'latin1'))).map(item => item.name);
+    expect(stored).toEqual([]);
+  });
 });

@@ -19,6 +19,7 @@ import { createMcpServer } from '../server.js';
 import { atomicRecordTestAuthorization, loadTestAuthorizationsFromDisk } from '../test-authorizer.js';
 import { authorizeRoot } from './fixtures/authorized-host.js';
 import { toolText } from './helpers/tool-result.js';
+import { answersDeletion } from './helpers/deletion-answer.js';
 
 const ORIGIN = 'https://revival.example';
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -31,6 +32,7 @@ async function openHost(base: string, key: string) {
   const server = createMcpServer({ ...composition.options, sessionPersistenceKey: key,
     projectResetAuthorizer: () => Promise.resolve('approved') });
   const client = new Client({ name: 'root-deletion-revival', version: '1' }, { capabilities: {} });
+  answersDeletion(client);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   await client.connect(clientTransport);

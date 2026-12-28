@@ -8,6 +8,7 @@ import type { IKnowledgeStore, KnowledgeKind } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { HostReviewQueue } from '../host-review.js';
+import type { ConfirmProjectDeletion } from '../person-confirmation.js';
 import type { VerifiableRuleReviewGateway } from '../client-elicitation-authorizers.js';
 import { TOOLS } from '../tool-catalog.js';
 import { McpToolError } from '../dispatcher.js';
@@ -48,6 +49,8 @@ export interface StateDependencies {
   readonly applicationService?: QapApplicationService;
   /** Read-only host registry lookup for persistent root authorization. */
   readonly isRegisteredProjectRoot?: (root: string) => boolean;
+  /** Pregunta a la persona antes de borrar un proyecto. Sin esto no se borra ninguno. */
+  readonly confirmProjectDeletion?: ConfirmProjectDeletion;
   /** Verifiable human review gateway (MCP client elicitation or host gateway). */
   readonly ruleReviewGateway?: VerifiableRuleReviewGateway;
   readonly provisionalInventory?: boolean;

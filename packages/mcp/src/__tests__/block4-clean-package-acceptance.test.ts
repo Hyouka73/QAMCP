@@ -33,6 +33,7 @@ import { type IWorkspaceAuthorizer, WindowsInteractiveWorkspaceAuthorizer } from
 import { startProtectedSpaStaging } from './fixtures/protected-spa-staging.js';
 import { toolText } from './helpers/tool-result.js';
 import { runUserJourney, startPublicOrdersPage } from './helpers/user-journey.js';
+import { answersDeletion } from './helpers/deletion-answer.js';
 
 class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
@@ -340,6 +341,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
           env: cleanEnv,
         });
         const client = new Client({ name: 'qap-block4-stdio-acceptance', version: '1.0.0' });
+        answersDeletion(client);
         await client.connect(transport);
 
         try {
@@ -485,6 +487,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         applicationService: env.service,
       });
       const client = new Client({ name: 'qap-b4-matrix', version: '1.0.0' });
+      answersDeletion(client);
       const [cTrans, sTrans] = InMemoryTransport.createLinkedPair();
       await Promise.all([client.connect(cTrans), server.connect(sTrans)]);
       return {

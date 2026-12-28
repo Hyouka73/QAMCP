@@ -13,8 +13,6 @@ export interface RegisteredProject {
 
 export interface ProjectDirectory {
   byFolder(folder: string): RegisteredProject | undefined;
-  /** Carpeta de un proyecto vivo, para nombrarlo antes de borrarlo. */
-  folderOf(projectId: string): string | undefined;
 }
 
 /** Una cuenta es un nombre corto, no una frase: así no cabe un mensaje disfrazado ni una clave conocida. */
@@ -34,9 +32,6 @@ export function projectDirectory(service: QapApplicationService): ProjectDirecto
         accounts: profiles.filter(profile => profile.env_id === environment.env_id && !profile.revoked_at &&
           ACCOUNT.test(profile.label) && sanitizeDossierText(profile.label) === profile.label).map(profile => profile.label),
       };
-    },
-    folderOf(projectId) {
-      return service.listProjects().projects.find(project => project.project_id === projectId)?.canonical_root;
     },
   };
 }

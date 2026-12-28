@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { isSubstantiveRuleText, normalizeSlug, type ServiceRequirementRecord } from '@qap/shared';
 
 import type { QapApplicationService } from '../application/application-service.js';
+import { carriesCredential } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 
 /**
@@ -25,9 +26,6 @@ const ORIGIN: Readonly<Record<ServiceRequirementRecord['source'], string>> = {
   observed_dom: 'pantalla', spa_dom: 'pantalla', ingested_doc: 'documento', agent_inferred: 'deducción', user: 'persona',
 };
 
-/** «La clave es Abc123» o «PIN: 4821»: un secreto con su valor. Decir que la contraseña es obligatoria sí vale. */
-const SECRET_VALUE =
-  /(?:contraseñ[ao]|clave|password|passwd|pwd|pin|secreto?|token|api[ _-]?key)\b[^.;\n]{0,40}?(?:\bes\b|\bis\b|[:=])\s*["'«“]?(?=[^\s]*[\d!@#$%^&*])[^\s]{4,}/iu;
 const PERSONAL_DATA = /[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+|\b(?:\d[ -]?){10,}\b/gu;
 
 type Rule = Record<string, unknown>;
@@ -69,7 +67,7 @@ export function saveObservedKnowledge(service: QapApplicationService, root: stri
     const text = typeof rule.description === 'string' && rule.description.length <= MAX_TEXT
       ? sanitizeDossierText(rule.description, MAX_TEXT)?.replace(PERSONAL_DATA, '[DATO PERSONAL]') : undefined;
     const category = own(CATEGORIES, rule.category);
-    if (text && (text === '[REDACTED]' || SECRET_VALUE.test(text))) {
+    if (text && (text === '[REDACTED]' || carriesCredential(text))) {
       return blocked('sensitive_text_rejected', 'El texto parece contener un secreto. No se ha guardado nada.', { rule_index: index });
     }
     if (!text || !isSubstantiveRuleText(text) || !category) {

@@ -26,7 +26,6 @@ let store: PermissionStore;
 let project: RegisteredProject;
 const projects: ProjectDirectory = {
   byFolder: folder => folder === dir ? project : undefined,
-  folderOf: id => id === project.projectId ? dir : undefined,
 };
 const closers: Array<() => Promise<void>> = [];
 const scope = (account: string | null = null, extra: Partial<PermissionScope> = {}): PermissionScope => ({ projectId: 'proj-1', origin: SYSTEM, account, ...extra });
@@ -362,21 +361,6 @@ describe('conexión con rol', () => {
   it('no concede si el proyecto cambia de sistema mientras pregunta', async () => {
     const { call } = await connect('orquestador', () => { project = { ...project, origin: 'https://otro.test' }; return { action: 'accept', content: { crear: true, duracion: '8 horas' } }; });
     expect(await call('qap_permisos', ask({ sistema: undefined }))).toMatchObject({ isError: true, code: 'permission_context_changed' });
-  });
-
-  it.each<[string, ElicitResult, boolean]>([
-    ['acepta', { action: 'accept', content: { borrar: true } }, true], ['no marca', { action: 'accept', content: { borrar: false } }, false],
-    ['rechaza', { action: 'decline' }, false], ['cancela', { action: 'cancel' }, false],
-  ])('borrar un proyecto siempre pregunta: la persona %s', async (_name, answer, reaches) => {
-    const forms: string[] = [];
-    const { call, reached } = await connect('orquestador', ({ message }) => { forms.push(message); return answer; });
-    const result = await call('qap_project', { action: 'delete_confirm', project_id: 'proj-1', confirmation_token: 'x', decision: 'confirm_delete', purge_workspace_qa: true });
-    expect(forms).toHaveLength(1);
-    expect(forms[0]).toContain(dir);
-    expect(forms[0]).toContain('También borrará la carpeta .qa');
-    expect(reached).toEqual(reaches ? ['qap_project'] : []);
-    if (!reaches) expect(result).toMatchObject({ isError: true, code: 'project_delete_declined' });
-    expect(await call('qap_project', { action: 'delete_confirm', project_id: 'inventado' })).toMatchObject({ code: 'project_not_found' });
   });
 
   it('exige una versión de Claude Code que haga cumplir la segunda barrera', async () => {

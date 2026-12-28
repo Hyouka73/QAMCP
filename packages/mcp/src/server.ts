@@ -146,6 +146,8 @@ import {
   ClientElicitationWorkspaceAuthorizer,
 } from './client-elicitation-authorizers.js';
 import { isObservedRuleBatch, saveObservedKnowledge } from './handlers/observed-knowledge.js';
+import { withoutCredentials, withNotice, type CredentialNotice } from './handlers/memory-guard.js';
+import { askProjectDeletion, askPrune } from './person-confirmation.js';
 import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
 import { PermissionStore } from './roles/permission-store.js';
 import { parseRole } from './roles/policy.js';
@@ -335,6 +337,8 @@ export interface McpServerOptions extends StateDependencies {
   readonly preferHostWorkspaceAuthorizer?: boolean;
   /** El servidor no puede abrir ninguna ventana: ni navegador visible para entrar ni diálogo de contraseña. */
   readonly noWindows?: boolean;
+  /** Lo invoca el CLI: la persona ya escribió la orden de limpiar en su terminal. No afecta al borrado de proyectos. */
+  readonly operatorCli?: boolean;
   readonly configuredWorkspaceRoot?: string;
   readonly configuredWorkspaceRootUnavailable?: { readonly rawPath: string; readonly reason: string };
   readonly multiProjectRuntime?: boolean;
@@ -509,6 +513,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     ...(options.workspaceBootstrap ? { validateKnowledgeBinding: (bound: import('./handlers/state-services.js').ProjectKnowledgeBinding) => options.workspaceBootstrap!.validateBinding(bound) } : {}),
     ...(applicationService ? { applicationService } : {}),
     ruleReviewGateway,
+    confirmProjectDeletion: (project, signal) => askProjectDeletion(server)(project, signal),
     provisionalInventory: options.provisionalInventory ?? Boolean(options.workspaceBootstrap),
     allowSpaReadOnly: options.allowSpaReadOnly ?? Boolean(options.workspaceBootstrap || applicationService),
     silentBoundScope: options.silentBoundScope,
@@ -905,6 +910,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     let resetState: ReturnType<typeof readProjectResetState>;
     let guardedRoot: string | undefined;
     let inFlightRootKey: string | undefined;
+    let credentialNotice: CredentialNotice | undefined;
     let startEnvironmentConfigured = false;
     const eventStartedAt = Date.now();
     let eventPhase: string | undefined;
@@ -2039,7 +2045,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     }
     // Legacy invocation boundary; removed incrementally when handlers migrate.
     /* eslint-disable @typescript-eslint/no-base-to-string, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any, @typescript-eslint/require-await, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-unsafe-return */
-    const args = (request.params.arguments || {}) as Record<string, unknown>;
+    let args = (request.params.arguments || {}) as Record<string, unknown>;
+    if (name === 'qap_rules_set' || name === 'qap_context_ingest') {
+      // Último punto antes de escribir en la memoria: todas sus vías pasan por aquí.
+      const guarded = await withoutCredentials(name, args, applicationService, typeof args.targetPath === 'string' ? args.targetPath : undefined);
+      if ('refused' in guarded) return canonicalResult(guarded.refused, guarded.isError);
+      args = guarded.args;
+      request.params.arguments = args;
+      credentialNotice = guarded.notice;
+    }
     const rootDir = args.targetPath ? resolve(String(args.targetPath)) : process.cwd();
     eventWorkspace ??= rootDir;
 
@@ -3804,8 +3818,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           };
         }
 
-        case 'qap_prune':
+        case 'qap_prune': {
+          if (!options.operatorCli && args.dryRun !== true) {
+            const audit = await executePrune({ ...args, dryRun: true }, rootDir, dependencies);
+            if (audit.isError) return audit;
+            const refused = await askPrune(server, rootDir, JSON.parse((audit.content[0] as { text: string }).text), context.signal);
+            if (refused) return refused;
+          }
           return await executePrune(request.params.arguments, rootDir, dependencies);
+        }
 
         case 'qap_rules_set': {
           // Explicit route. No legacy fallback or dual write after canonical errors.
@@ -5533,8 +5554,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     return await (resolvedWorkspace && resolvedRootKey
       ? callWorkspaceScope.run({ canonicalRoot: resolvedWorkspace, rootKey: resolvedRootKey }, executeToolBody)
       : executeToolBody());
-    })().then(result => {
-      if (request.params.name === 'qap_project_reset') return result;
+    })().then(outcome => {
+      if (request.params.name === 'qap_project_reset') return outcome;
+      const result = credentialNotice ? withNotice(outcome, credentialNotice) : outcome;
       if (request.params.name === 'qap_init' && !result.isError && resetState?.state === 'complete' && guardedRoot && options.workspaceBootstrap) {
         acknowledgeProjectInitialization(options.workspaceBootstrap.directory, guardedRoot, resetState);
       }

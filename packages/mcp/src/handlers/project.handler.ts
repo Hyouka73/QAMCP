@@ -18,7 +18,7 @@ import {
 } from '../application/discovery-dossier.js';
 import { assertSafeHostPath, isPathWithin, normalizePathKey } from '../application/safe-storage.js';
 import { ApplicationServiceError, type ImportReadReference, type QapApplicationService } from '../application/application-service.js';
-import type { IMcpToolHandler } from '../dispatcher.js';
+import type { IMcpToolHandler, McpInvocationContext } from '../dispatcher.js';
 
 import { MODULE_ACTIONS, runModuleAction } from './module-operations.js';
 import { withAuthorizedRoot } from './root-operation.js';
@@ -507,7 +507,7 @@ export class ProjectHandler implements IMcpToolHandler {
     return { ok: true, project: fallbackProject };
   }
 
-  async execute(rawArgs: unknown): Promise<CallToolResult> {
+  async execute(rawArgs: unknown, invocation?: Pick<McpInvocationContext, 'signal'>): Promise<CallToolResult> {
     if (!this.validateArguments(rawArgs)) {
       return result({ status: 'error', code: 'invalid_arguments', message: 'Argumentos inválidos para qap_project.' }, true);
     }
@@ -657,6 +657,17 @@ export class ProjectHandler implements IMcpToolHandler {
         }
 
         case 'delete_confirm': {
+          const project = this.withAuthorizedProject(service, String(args.project_id), () =>
+            service.listProjects({ includeDeleted: true }).projects.find(item => item.project_id === String(args.project_id)), workspaceCandidate);
+          if (!project) return this.unavailableProject();
+          if (args.decision === 'confirm_delete') {
+            // La persona contesta fuera del bloqueo del proyecto; después se vuelve a comprobar todo.
+            const ask = this.dependencies.confirmProjectDeletion;
+            if (!ask) return blocked('project_delete_unconfirmed', 'QAP no puede preguntar a la persona, así que no ha borrado nada.', 'Usa un programa que muestre preguntas en el chat.');
+            const refused = await ask({ folder: project.canonical_root, purgeFiles: args.purge_workspace_qa === true },
+              invocation?.signal ?? new AbortController().signal);
+            if (refused) return refused;
+          }
           const operation = this.withAuthorizedProject(service, String(args.project_id), (context, binding) =>
             service.confirmDelete(String(args.project_id), String(args.confirmation_token), String(args.decision), {
               context, binding: { ...binding, purge_workspace_qa: args.purge_workspace_qa === true },

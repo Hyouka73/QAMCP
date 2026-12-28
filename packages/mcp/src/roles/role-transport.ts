@@ -159,25 +159,6 @@ async function handlePermissions(
   return reply({ status: 'ok', ...current() });
 }
 
-/** Borrar un proyecto lo decide la persona en el chat, sea cual sea el rol. `undefined`: ha dicho que sí. */
-async function askProjectDeletion({ server, projects }: Session, args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult | undefined> {
-  const no = (code: string, mensaje: string) => blocked(code, `${mensaje} No se ha borrado nada.`);
-  let folder: string | undefined;
-  try { folder = typeof args.project_id === 'string' ? projects.folderOf(args.project_id) : undefined; } catch { /* Sin carpeta no hay qué preguntar. */ }
-  if (!folder) return no('project_not_found', 'QAP no encuentra ese proyecto.');
-  try {
-    const answer = await server.elicitInput({
-      mode: 'form',
-      message: `QAP va a borrar lo que sabe de este proyecto: su memoria, sus reglas, sus pruebas y sus permisos.\nCarpeta: ${folder}\n` +
-        (args.purge_workspace_qa === true ? 'También borrará la carpeta .qa, con las imágenes y los informes.' : 'La carpeta .qa con sus archivos se conserva.') +
-        '\nTu sistema y tu código no se tocan.',
-      requestedSchema: { type: 'object', properties: { borrar: { type: 'boolean', title: 'Sí, borrar este proyecto de QAP', default: false } }, required: ['borrar'] },
-    }, { signal, timeout: ANSWER_TIMEOUT_MS });
-    if (signal.aborted || answer.action !== 'accept' || answer.content?.borrar !== true) return no('project_delete_declined', 'La persona no autorizó el borrado.');
-    return undefined;
-  } catch { return no('project_delete_not_answered', 'La pregunta se cerró sin respuesta.'); }
-}
-
 /** Sin preguntas en el chat, solo queda mirar el estado y quitar permisos. */
 const worksWithoutForms = (name: string, args: Record<string, unknown>) =>
   name === 'qap_status' || (name === PERMISSIONS_TOOL && (args.accion === 'consultar' || args.accion === 'revocar'));
@@ -209,15 +190,14 @@ export class RoleTransport implements Transport {
   private abortPending(): void { for (const entry of this.pending.values()) { entry.cancelled = true; entry.controller.abort(); } }
 
   /** Atiende la llamada fuera del servidor mientras la persona contesta. */
-  private hold(id: RequestId, work: (signal: AbortSignal, entry: PendingForm) => Promise<CallToolResult | undefined>, onAllowed?: () => void): void {
+  private hold(id: RequestId, work: (signal: AbortSignal, entry: PendingForm) => Promise<CallToolResult>): void {
     const entry: PendingForm = { controller: new AbortController() };
     this.pending.set(id, entry);
     void work(entry.controller.signal, entry)
       .catch(() => blocked('permission_failed', 'QAP no pudo completar la operación. No se ha concedido ni borrado nada.'))
       .then(outcome => {
         this.pending.delete(id);
-        if (entry.cancelled) return;
-        if (outcome) this.answer(id, outcome); else onAllowed?.();
+        if (!entry.cancelled) this.answer(id, outcome);
       });
   }
 
@@ -255,10 +235,6 @@ export class RoleTransport implements Transport {
             return;
           }
           this.calling.add(message.id);
-          if (name === 'qap_project' && args.action === 'delete_confirm') {
-            this.hold(message.id, signal => askProjectDeletion(this.session, args, signal), () => this.onmessage?.(message, extra));
-            return;
-          }
         }
       } else if (message.method === 'notifications/cancelled') {
         const id = (message.params as { requestId?: RequestId } | undefined)?.requestId;

@@ -72,6 +72,7 @@ import {
   type DiscoveryDossierScope,
   type DiscoveryRevisionRecord,
 } from './discovery-dossier.js';
+import { visibilityCheckNote } from './discovery-case-evidence.js';
 import { LegacyQaImporter } from './legacy-qa-importer.js';
 import {
   LINEAGED_CASE_SCHEMA,
@@ -3585,6 +3586,8 @@ export class QapApplicationService {
     };
     readonly assertSelector?: string | null;
     readonly assertType?: RuleAssertType | null;
+    /** La persona confirma que algo se ve en pantalla. Se guarda como comprobación: no crea una regla de negocio. */
+    readonly structural?: boolean;
   }): {
     readonly decision: RuleConfirmationDecisionRecord;
     readonly requirement: ServiceRequirementRecord | null;
@@ -3637,10 +3640,11 @@ export class QapApplicationService {
           requirementId: deterministicReqId,
           title: params.title.trim(),
           description: params.expectedOutcome.trim(),
-          category: 'business_rule',
+          category: params.structural ? 'ui' : 'business_rule',
           source: 'user',
           validationStatus: 'confirmed',
           acceptanceCriteria: [params.expectedOutcome.trim()],
+          ...(params.structural ? { riskNote: visibilityCheckNote(params.assertSelector ?? '') } : {}),
         });
         if (priorReq && req.revision === priorReq.revision) {
           this.#store.run(
@@ -3652,7 +3656,7 @@ export class QapApplicationService {
           req = this.block3.getRequirement(params.projectId, req.requirement_id)!;
         }
         revision = req.revision;
-        rule = this.writeScopedBusinessRuleRow({
+        if (!params.structural) rule = this.writeScopedBusinessRuleRow({
           ruleId,
           projectId: params.projectId,
           sourceKind: 'confirmed_requirement',

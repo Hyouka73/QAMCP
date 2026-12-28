@@ -5,6 +5,9 @@ import type { DiscoveryDossierCanonical } from './discovery-dossier.js';
 
 export const inventoryVisibilityExpectation = 'El control observado debe estar visible al abrir la vista.';
 
+/** Qué control confirmó la persona. Va en la nota del requisito, porque una comprobación de pantalla no crea regla. */
+export const visibilityCheckNote = (selector: string) => `Comprobación de pantalla: ${selector}`;
+
 /** Inventory revisions add this optional marker. Legacy module dossiers keep their existing semantics. */
 export function isInitialInventory(dossier?: DiscoveryDossierCanonical): boolean {
   return Boolean(dossier && 'inventory' in dossier && dossier.inventory);
@@ -53,6 +56,10 @@ export function hasReviewedInventoryVisibility(service: QapApplicationService, t
   const observed = visibleInventoryControl(revision.dossier, route, assertion.selector);
   if (!observed || !decision.evidence_refs.includes(observed.view.evidence_id) ||
       !testCase.observation.evidence_refs.includes(observed.view.evidence_id)) return false;
+  if (service.listServiceRequirements(projectId, moduleKey).some(item => item.requirement_id === decision.requirement_id &&
+    item.validation_status === 'confirmed' && item.category === 'ui' && item.source === 'user' && item.revision >= decision.revision &&
+    item.risk_note === visibilityCheckNote(String(assertion.selector)))) return true;
+  // Confirmadas antes de separar las comprobaciones de pantalla de las reglas de negocio.
   return service.listScopedBusinessRules(projectId, { moduleKey, sourceId: decision.requirement_id }).some(rule =>
     rule.rule_id === decision.rule_id && rule.source_digest === decision.request_digest &&
     rule.authority_status === 'accredited' && rule.assert_type === 'visible' && rule.assert_selector === assertion.selector);
