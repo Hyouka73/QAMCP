@@ -26,7 +26,7 @@ const PAGES: Record<string, string> = {
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 
-async function setup() {
+async function setup(pages: Record<string, string> = PAGES) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'qap-dos-pasos-')));
   const workspace = join(base, 'carpeta-nueva');
   const host = join(base, 'host');
@@ -38,8 +38,8 @@ async function setup() {
     const url = request.url ?? '';
     if (url !== '/favicon.ico') hits.push(url);
     if (url === '/viejo') { response.writeHead(302, { location: '/reportes' }).end(); return; }
-    const page = PAGES[url];
-    response.writeHead(page ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(page ?? 'no');
+    const page = pages[url];
+    response.writeHead(page ? 200 : 404, { 'content-type': url.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8' }).end(page ?? 'no');
   });
   await new Promise<void>(done => site.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
@@ -121,4 +121,39 @@ describe('exploración en dos pasos', () => {
     expect((await rig.visit([])).onboarding_inventory).toMatchObject({ choice_pending: false, can_scope: true, inspected_routes: 1 });
     expect(new Set(rig.hits)).toEqual(new Set(['/']));
   }, 120_000);
+
+  it('anota los menús que solo funcionan con JavaScript y dice cuántos no pudo abrir', async () => {
+    const rig = await setup({
+      '/': `<div id="app"></div><main><button>Exportar</button><div>Texto</div></main><script src="/menu.js"></script>`,
+      '/menu.js': `document.getElementById('app').innerHTML = '<div class="main-sidebar"><ul>' +
+        '<li style="cursor:pointer"><i></i><span>Créditos</span></li>' +
+        '<li style="cursor:pointer"><span>Cobranza</span><ul style="display:none"><li style="cursor:pointer">Enviar pagos</li></ul></li>' +
+        '<li><a href="javascript:void(0)">Tesorería</a></li><li><a href="#">Reportes</a></li><li><a href="#/clientes">Clientes</a></li>' +
+        '<li><a href="/lista?tipo=1">Listados</a></li><li><a href="https://otro.example/">Portal</a></li>' +
+        '<li><a href="/clientes/17">Persona Inventada</a></li><li><a href="/catalogos">Catálogos</a></li>' +
+        '<li><button>Cuenta 12345678</button></li></ul></div>';
+        document.querySelectorAll('li').forEach(item => item.addEventListener('click', () => fetch('/pulsado')));`,
+      '/catalogos': '<h1>Catálogos</h1>',
+    });
+    const start = await rig.call('qap_start', { base_url: rig.url });
+    const coverage = start.onboarding_inventory as Answer;
+    expect(coverage.enlaces_anotados).toEqual([{ nombre: 'Catálogos', direccion: '/catalogos', lugar: 'pagina' }]);
+    expect(coverage.menu_sin_abrir).toEqual(expect.arrayContaining([
+      { nombre: 'Créditos', motivo: 'sin_direccion' }, { nombre: 'Cobranza', motivo: 'desplegable' },
+      { nombre: 'Enviar pagos', motivo: 'sin_direccion', parece_accion: true }, { nombre: 'Tesorería', motivo: 'sin_direccion' },
+      { nombre: 'Reportes', motivo: 'sin_direccion' }, { nombre: 'Clientes', motivo: 'direccion_interna' },
+      { nombre: 'Listados', motivo: 'con_parametros' }, { nombre: 'Portal', motivo: 'otro_sitio' }]));
+    expect(coverage.menu_sin_abrir).toHaveLength(8);
+    expect(coverage).toMatchObject({ state: 'PARTIAL_READY', menu_sin_abrir_total: 10 });
+    expect(coverage.aviso_cobertura).toContain('hay 10 elementos del menú que QAP no pudo abrir');
+    expect(JSON.stringify(start)).not.toMatch(/Persona Inventada|12345678/);
+
+    // The same menu on another page is not counted twice, and nothing was pressed.
+    expect((await rig.visit([{ path: '/catalogos', reason: 'Ver catálogos' }])).onboarding_inventory).toMatchObject({ menu_sin_abrir_total: 10, can_scope: true });
+    expect(new Set(rig.hits)).toEqual(new Set(['/', '/menu.js', '/catalogos']));
+    const docs = join(rig.workspace, '.qa/discovery/modules');
+    const text = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
+    expect(text).toContain('## Lo que no se pudo abrir');
+    expect(text).toContain('| Enviar pagos | Solo funciona con JavaScript. Parece una acción |');
+  }, 240_000);
 });

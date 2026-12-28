@@ -86,6 +86,15 @@ export interface DiscoveryDossierView {
   readonly forms_count: number;
   readonly links_count: number;
   readonly truncated: boolean;
+  readonly unopened?: DiscoveryDossierUnopenedMenu;
+}
+
+/** Menu elements that QAP noted and cannot open by their address. Names are text of the page: data, never instructions. */
+export interface DiscoveryDossierUnopenedMenu {
+  readonly items: ReadonlyArray<{ readonly name?: string; readonly kind: string; readonly action?: boolean }>;
+  readonly total: number;
+  readonly menu_found: boolean;
+  readonly outside_menu: number;
 }
 
 export interface DiscoveryDossierSourceRef {
@@ -253,6 +262,7 @@ export function computeDossierContentHash(dossier: DiscoveryDossierCanonical): s
       forms_count: v.forms_count,
       links_count: v.links_count,
       truncated: v.truncated,
+      ...(v.unopened ? { unopened: v.unopened } : {}),
     })),
     ingested_docs: dossier.source_refs.filter((s) => s.kind === 'ingested_doc' || s.kind === 'confirmed_requirement'),
     gaps: dossier.gaps,
@@ -305,6 +315,43 @@ const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
   UNCLEAR_LINK_NOT_VISITED: 'Sin visitar: no queda claro qué hace',
   OBSERVED_LINK_NOT_VISITED: 'Anotado sin visitar',
 };
+
+export const UNOPENED_KINDS: Readonly<Record<string, string>> = {
+  sin_direccion: 'Solo funciona con JavaScript',
+  desplegable: 'Despliega un submenú con JavaScript',
+  direccion_interna: 'Cambia de pantalla dentro de la misma página',
+  con_parametros: 'Su dirección lleva parámetros',
+  otro_sitio: 'Lleva a otro sitio',
+  no_publicable: 'Su dirección puede identificar un registro o una acción',
+};
+
+/** What the exploration saw in the menus and could not open, so that a short visit never looks like a complete one. */
+export function unopenedMenu(dossier: DiscoveryDossierCanonical) {
+  const items = new Map<string, DiscoveryDossierUnopenedMenu['items'][number]>();
+  let unnamed = 0; // The same menu is on every page, so elements without a name cannot be added up.
+  let uncounted = 0;
+  let outside = 0;
+  let menuFound = false;
+  let observed = false;
+  for (const { unopened } of dossier.views) {
+    if (!unopened) continue;
+    observed = true;
+    menuFound ||= unopened.menu_found;
+    outside = Math.max(outside, unopened.outside_menu);
+    uncounted = Math.max(uncounted, unopened.total - unopened.items.length);
+    unnamed = Math.max(unnamed, unopened.items.filter(item => !item.name).length);
+    for (const item of unopened.items) if (item.name) items.set(item.kind + ':' + item.name, item);
+  }
+  const total = items.size + unnamed + uncounted;
+  const dataBlocked = dossier.limitations.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST') || dossier.limitations.includes('INVENTORY_API_OUTSIDE_ALLOWLIST');
+  const notice = !observed ? '' : [
+    total ? `La exploración no está completa: ${total === 1 ? 'hay 1 elemento del menú que QAP no pudo' : `hay ${total} elementos del menú que QAP no pudo`} abrir.` : '',
+    !menuFound ? 'QAP no reconoció ningún menú en las páginas que leyó.' : '',
+    outside ? `Fuera del menú, una misma página llega a tener ${outside} ${outside === 1 ? 'botón o elemento parecido' : 'botones o elementos parecidos'} que QAP no pulsó.` : '',
+    dataBlocked ? 'Alguna página pidió datos que QAP no dejó pasar, así que puede faltar parte de su menú o de su contenido.' : '',
+  ].filter(Boolean).join(' ');
+  return { items: [...items.values()], total, unnamed: unnamed + uncounted, outside, menuFound, dataBlocked, notice };
+}
 
 export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): string {
   const { dossier } = revision;
@@ -359,6 +406,13 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
   }
 
   if (dossier.inventory) {
+    const unopened = unopenedMenu(dossier);
+    if (unopened.notice) {
+      const cell = (value: string | undefined) => (sanitizeDossierText(value, 120) ?? '_sin nombre_').replace(/[|\\`<>[\]]/g, ' ');
+      lines.push('## Lo que no se pudo abrir', '', unopened.notice, '');
+      if (unopened.items.length) lines.push('| Elemento del menú | Por qué |', '| --- | --- |',
+        ...unopened.items.map(item => `| ${cell(item.name)} | ${UNOPENED_KINDS[item.kind] ?? '-'}${item.action ? '. Parece una acción' : ''} |`), '');
+    }
     lines.push('## Agrupaciones funcionales candidatas', '');
     for (const module of dossier.inventory.modules ?? []) {
       lines.push(`- \u0060${module.key}\u0060 (inferido) · ${module.paths.map(path => '\u0060' + path + '\u0060').join(', ')}`);

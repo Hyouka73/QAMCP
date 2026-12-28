@@ -66,6 +66,20 @@ export interface CrawlerDependencies {
 }
 /** Where a link was seen. Links inside forms, disabled ones or those that run code have no place: they cannot be chosen. */
 export type ObservedLinkPlace = 'menu' | 'menu_plegado' | 'contenido' | 'pagina' | 'redireccion';
+/** Something in the menu that looks like it leads somewhere and that QAP cannot open by its address. */
+export interface UnopenedMenuItem {
+  name?: string;
+  kind: 'sin_direccion' | 'desplegable' | 'direccion_interna' | 'con_parametros' | 'otro_sitio' | 'no_publicable';
+  /** Its name suggests an action. */
+  action?: boolean;
+}
+export interface UnopenedMenu {
+  items: UnopenedMenuItem[];
+  total: number;
+  menu_found: boolean;
+  /** Buttons and similar elements outside the menu and the forms. Only counted. */
+  outside_menu: number;
+}
 export interface ObservedControl {
   index: number;
   tag: string;
@@ -103,6 +117,7 @@ export interface ObservedView {
   controls: ObservedControl[];
   links: Array<{ target: string; control_index: number; authorized: boolean; label?: string }>;
   menus: number;
+  unopened?: UnopenedMenu;
   headings: number;
   forms: Array<{ index: number; field_indices: number[]; submit_indices: number[]; method: 'get' | 'post' | 'other' }>;
   truncated: boolean;

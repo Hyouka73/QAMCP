@@ -901,6 +901,10 @@ export class DiscoveryHandler implements IMcpToolHandler {
             forms_count: v.forms.length,
             links_count: v.links.length,
             truncated: v.truncated,
+            ...(initialInventory && v.unopened ? { unopened: { ...v.unopened, items: v.unopened.items.map(item => {
+              const name = sanitizeDossierText(item.name, 120);
+              return { kind: item.kind, ...(name ? { name } : {}), ...(item.action ? { action: true } : {}) };
+            }) } } : {}),
           });
         }
 

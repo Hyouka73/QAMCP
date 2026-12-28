@@ -1,6 +1,6 @@
 import { isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
 
-import type { DiscoveryDossierCanonical, DiscoveryRevisionRecord } from './discovery-dossier.js';
+import { unopenedMenu, type DiscoveryDossierCanonical, type DiscoveryRevisionRecord } from './discovery-dossier.js';
 
 export const inventoryName = 'inventario-provisional';
 
@@ -114,7 +114,8 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
   const choosable = routes.filter(isChoosable);
   const excluded = routes.filter(isExcluded);
   const choicePending = !authRequired && visited > 0 && choosable.length > 0 && !dossier?.inventory?.selection_done;
-  const incomplete = Boolean(dossier?.inventory?.truncated || dossier?.inventory?.restricted_routes ||
+  const unopened = dossier && unopenedMenu(dossier);
+  const incomplete = Boolean(dossier?.inventory?.truncated || unopened?.total || dossier?.inventory?.restricted_routes ||
     routes.some(route => route.state !== 'visited' && route.state !== 'redirected') ||
     dossier?.views.some(view => view.truncated || view.state === 'loading_or_script_dependent') ||
     dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' ||
@@ -126,6 +127,9 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
     ...(choosable.length ? { enlaces_anotados: choosable.slice(0, maxListedLinks).map(listed), enlaces_anotados_total: choosable.length } : {}),
     ...(excluded.length ? { enlaces_descartados: excluded.slice(0, maxListedLinks).map(route => ({ ...listed(route), motivo: route.reason })),
       enlaces_descartados_total: excluded.length } : {}),
+    ...(unopened?.total ? { menu_sin_abrir: unopened.items.slice(0, maxListedLinks).map(item => ({ nombre: item.name, motivo: item.kind,
+      ...(item.action ? { parece_accion: true } : {}) })), menu_sin_abrir_total: unopened.total } : {}),
+    ...(unopened?.notice ? { aviso_cobertura: unopened.notice } : {}),
     auth_required: authRequired,
     resumable_routes: pending,
     inspected_routes: visited,

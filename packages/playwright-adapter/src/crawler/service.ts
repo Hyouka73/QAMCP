@@ -13,7 +13,9 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
-  type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView } from './types.js';
+  type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
+
+const MAX_UNOPENED_ITEMS = 100;
 
 const defaults: CrawlerLimits = { max_pages: 10, max_depth: 3, total_timeout_ms: 30000,
   navigation_timeout_ms: 5000, max_requests: 20, max_bytes: 524288, max_redirects: 3, max_elements: 250 };
@@ -410,6 +412,15 @@ export class BlackBoxCrawler {
             if (risks.get(key) !== 'ACTION_LINK_NOT_VISITED') risks.set(key, risk);
             unsafeLinks.add(key);
           }
+          const unopened: UnopenedMenu = { ...dom.unopened, items: [] };
+          const leaveOut = (name: string | undefined, kind: UnopenedMenuItem['kind'], isNew = true) => {
+            if (isNew) unopened.total++;
+            if (unopened.items.length >= MAX_UNOPENED_ITEMS) return;
+            // Long numbers and addresses usually are accounts or people.
+            const shown = name && !/\d{4}|@/.test(name) ? redact(name).slice(0, 120) : undefined;
+            unopened.items.push({ kind, ...(shown ? { name: shown } : {}), ...(name && addressRisk(name) === 'ACTION_LINK_NOT_VISITED' ? { action: true } : {}) });
+          };
+          if (inventory) for (const item of dom.unopened.items) leaveOut(item.name, item.kind, false);
           for (const link of dom.links) {
             let linked: URL;
             try { linked = new URL(link.href); linked.hash = ''; linked = parseUrl(linked.href); }
@@ -421,6 +432,8 @@ export class BlackBoxCrawler {
               continue;
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
+            const samePage = linked.href === current.href;
+            if (inventory && link.menu && samePage && link.hash) leaveOut(link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
             const candidate = recordNavigation(linked, item.depth + 1);
             if (inventory && linked.origin === target.origin && printable(linked)) {
               const name = link.text || link.name.names[0];
@@ -455,6 +468,12 @@ export class BlackBoxCrawler {
               permitted = false;
               if (candidate.state === 'candidate') candidate.reason = 'OBSERVED_LINK_NOT_VISITED';
             }
+            const offered = candidate.state !== 'candidate' ? candidate.observed_public_pathname !== undefined || candidate.authorized_index !== undefined
+              : candidate.observed_public_pathname !== undefined && (candidate.link_place !== undefined || permitted);
+            if (inventory && link.menu && !samePage && !offered) {
+              const kind = linked.origin !== target.origin ? 'otro_sitio' : linked.search ? 'con_parametros' : 'no_publicable';
+              leaveOut(kind === 'no_publicable' ? undefined : link.text || link.name.names[0], kind);
+            }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });
             if (!result.relations.some(r => r.from === route.route && r.to === candidate.route && r.kind === 'link_candidate')) {
@@ -464,6 +483,7 @@ export class BlackBoxCrawler {
               candidates.set(linked.href, Math.max(candidates.get(linked.href) ?? 0, link.navigation));
             }
           }
+          if (inventory) view.unopened = unopened;
           for (const [value] of [...candidates].sort(([left, main], [right, other]) =>
             (inventory ? other - main : 0) || left.localeCompare(right))) {
             enqueued.add(value);
