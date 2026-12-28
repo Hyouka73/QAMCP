@@ -71,7 +71,7 @@ export async function extractDom(page: Page, limit: number) {
       // A folded submenu hides its sections, and they can still be chosen.
       // The rows of a data table lead to records, and their text may be the name of a person.
       const row = !inMenu && !menuOf(el) && el.closest('table:has(th),[role="table"],[role="grid"],[role="row"]') !== null;
-      const place: ObservedLinkPlace | undefined = acts || row ? undefined : visibility !== 'visible' ? inMenu ? 'menu_plegado' : undefined
+      const place: ObservedLinkPlace | undefined = acts || row ? undefined : visibility !== 'visible' ? inMenu || menuOf(el) ? 'menu_plegado' : undefined
         : inMenu ? 'menu' : el.closest('main,[role="main"]') ? 'contenido' : 'pagina';
       const hash = el.getAttribute('href')?.includes('#') ? el.hash : '';
       links.push({ href: el.href, control_index: control.index, row, menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,

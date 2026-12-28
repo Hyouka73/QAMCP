@@ -160,6 +160,24 @@ describe('exploración en dos pasos', () => {
     expect(text).toContain('| Enviar pagos | Solo funciona con JavaScript. Parece una acción |');
   }, 240_000);
 
+  it('ofrece las secciones de un submenú plegado también cuando solo la clase dice que es un menú', async () => {
+    const rig = await setup({
+      '/': `<div class="main-sidebar"><ul><li><a href="#">Créditos</a><ul style="display:none"><li><a href="/contratos">Préstamos</a></li>
+        <li><a href="/creditos/desembolsar">Desembolso</a></li><li><a href="/clientes/17">Persona Inventada</a></li>
+        <li><a href="/avisos" onclick="return false">Avisos</a></li></ul></li></ul></div>
+        <div style="display:none"><a href="/oculta">Fuera del menú</a></div><h1>Inicio</h1>`,
+      '/contratos': '<h1>Préstamos</h1><table><tr><th>Número</th></tr></table>',
+    });
+    const start = await rig.call('qap_start', { base_url: rig.url });
+    expect(start.onboarding_inventory).toMatchObject({ choice_pending: true,
+      enlaces_anotados: [{ nombre: 'Préstamos', direccion: '/contratos', lugar: 'menu_plegado' }] });
+    expect(JSON.stringify(start)).not.toContain('Persona Inventada');
+    rig.hits.length = 0;
+    const visit = await rig.visit(['/contratos', '/creditos/desembolsar', '/oculta', '/avisos'].map(path => ({ path, reason: 'Lo pidió' })));
+    expect((visit.seleccion as Answer[]).map(item => item.estado)).toEqual(['elegida', 'descartada', 'no_se_puede_abrir', 'descartada']);
+    expect(new Set(rig.hits)).toEqual(new Set(['/contratos']));
+  }, 240_000);
+
   it('deja leer a la página los datos de su mismo sistema y bloquea lo demás', async () => {
     const other = createServer((_request, response) => { otherHits++; response.end('{}'); });
     let otherHits = 0;
