@@ -188,7 +188,7 @@ describe('initial inventory over an application whose links act on GET', () => {
         fetch('/api/eliminar'); fetch('/api/neutro'); fetch('/api/x', { method: 'POST' }); navigator.sendBeacon('/api/aviso', 'x');
         window.open('/borrar-ventana');
       </script>`);
-    expect(hits.sort()).toEqual(['GET /', 'GET /reportes']);
+    expect(hits.sort()).toEqual(['GET /', 'GET /api/neutro', 'GET /reportes']);
   }, 60000);
 
   it.each(["<script>location.href = '/salir'</script>", '<meta http-equiv="refresh" content="0;url=/salir">'])(

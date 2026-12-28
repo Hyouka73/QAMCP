@@ -12,6 +12,7 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
+import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
 
@@ -168,6 +169,9 @@ export class BlackBoxCrawler {
     const transportLimits: ReconLimits = { max_requests: limits.max_requests, max_received_bytes: limits.max_bytes,
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
+    const refused = new BlockedPageRequests(target.origin, redact);
+    const assetBudget = emptyBudget();
+    const dataBudget = emptyBudget();
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
     let proxy: Awaited<ReturnType<typeof startDenyProxy>> | undefined;
@@ -200,10 +204,24 @@ export class BlackBoxCrawler {
       });
       signal.addEventListener('abort', closeOnAbort, { once: true });
       if (signal.aborted) closeOnAbort();
-      await context.routeWebSocket('**/*', socket => socket.close());
+      await context.routeWebSocket('**/*', socket => { if (inventory) refused.add('GET', socket.url(), 'conexion_permanente'); return socket.close(); });
       let document: { url: string; body: string; status: number } | undefined;
       let spaAuthFailed = false;
       const page = await context.newPage();
+      if (inventory && spaMode) {
+        // The policy of the page stops other domains before they become requests. It stays; the browser only says what it stopped.
+        const audits = await context.newCDPSession(page);
+        audits.on('Audits.issueAdded', ({ issue }) => {
+          const detail = issue.details.contentSecurityPolicyIssueDetails;
+          if (!detail?.blockedURL || detail.isReportOnly || !/^(?:connect|script|style|frame|worker)-src/.test(detail.violatedDirective)) return;
+          let address: URL;
+          try { address = new URL(detail.blockedURL); } catch { return; }
+          if (address.origin === target.origin || !/^(?:https?|wss?):$/.test(address.protocol)) return;
+          refused.add('?', address.href, 'otro_dominio');
+          if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
+        });
+        await audits.send('Audits.enable');
+      }
       context.on('page', extra => { if (extra !== page) void extra.close().catch(() => undefined); });
       page.on('download', download => { void download.cancel().catch(() => undefined); });
       await context.route('**/*', route => {
@@ -218,19 +236,44 @@ export class BlackBoxCrawler {
                   : { 'content-security-policy': "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'" }) } });
             return;
           }
-          if (inventory && spaMode && req.method() === 'GET' && !req.isNavigationRequest() && !allowed.includes(req.url())) {
-            // Only allow conventional script and stylesheet assets without an exact host grant.
+          if (inventory && spaMode && !req.isNavigationRequest() && !(req.method() === 'GET' && allowed.includes(req.url()))) {
+            // Without an exact host grant: conventional script and stylesheet assets, and the reads of the page to its own system.
             const resource = req.resourceType();
             const pathname = new URL(req.url()).pathname;
-            const staticAsset = (resource === 'script' && /\.(?:js|mjs)$/i.test(pathname)) ||
-              (resource === 'stylesheet' && /\.css$/i.test(pathname));
+            const staticAsset = req.method() === 'GET' && new URL(req.url()).origin === target.origin && ((resource === 'script' && /\.(?:js|mjs)$/i.test(pathname)) ||
+              (resource === 'stylesheet' && /\.css$/i.test(pathname)));
             if (!staticAsset) {
-              if (['fetch', 'xhr', 'script', 'stylesheet'].includes(resource) &&
-                !result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) {
-                result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
+              const refuse = async (reason: Parameters<typeof refused.add>[2]) => {
+                // Images and fonts do not hold data, so leaving them out is not worth a notice.
+                if (!['image', 'font', 'media'].includes(resource) || req.method() !== 'GET') {
+                  refused.add(req.method(), req.url(), reason);
+                  if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
+                }
+                result.budget.blocked_browser_requests++;
+                await route.abort('blockedbyclient');
+              };
+              const reason = pageRequestRefusal({ method: req.method(), url: req.url(), resource }, target.origin);
+              if (reason) { await refuse(reason); return; }
+              let data: Awaited<ReturnType<typeof acquire>>;
+              try {
+                data = await acquire(new URL(req.url()), scope, recon, requestLimits(transportLimits, 'data'), dataBudget, signal, undefined,
+                  input.authenticated_session, target.origin, { method: req.method() as 'GET' | 'HEAD', headers: readHeaders(req.headers()) });
+                if (data.issue) throw new ReconnaissanceError(data.issue);
+              } catch (error) {
+                await refuse(error instanceof ReconnaissanceError && ['REQUEST_LIMIT', 'BODY_LIMIT'].includes(error.code) ? 'limite' : 'sin_respuesta');
+                return;
               }
-              result.budget.blocked_browser_requests++;
-              await route.abort('blockedbyclient');
+              if (data.status >= 300 && data.status < 400) {
+                // An expired session sends its data requests to the login page.
+                try { if (isAuthPath(new URL(data.headers.location ?? '', req.url()).pathname)) spaAuthFailed = true; } catch { /* Not an address. */ }
+                await refuse('redireccion');
+                return;
+              }
+              if (data.status === 401) spaAuthFailed = true;
+              // One forbidden list is a missing permission, not a lost session.
+              if (data.status === 403) refused.add(req.method(), req.url(), 'sin_permiso');
+              await route.fulfill({ status: data.status, body: data.body,
+                headers: { 'content-type': data.headers['content-type'] ?? 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
               return;
             }
           }
@@ -244,13 +287,17 @@ export class BlackBoxCrawler {
                   reqUrl,
                   scope,
                   recon,
-                  transportLimits,
-                  result.budget,
+                  inventory ? requestLimits(transportLimits, 'asset') : transportLimits,
+                  inventory ? assetBudget : result.budget,
                   signal,
                   target.origin,
                   input.authenticated_session,
                   target.origin,
                 );
+                if (inventory && subCapture.issue) {
+                  refused.add('GET', req.url(), subCapture.issue === 'BODY_LIMIT' ? 'limite' : 'sin_respuesta');
+                  if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
+                }
                 if (subCapture.status === 401 || subCapture.status === 403) {
                   spaAuthFailed = true;
                 }
@@ -360,7 +407,7 @@ export class BlackBoxCrawler {
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
           await page.goto(current.href, { waitUntil: 'domcontentloaded', timeout: limits.navigation_timeout_ms });
           if (spaMode) {
-            await page.waitForLoadState('networkidle', { timeout: Math.min(1500, limits.navigation_timeout_ms) }).catch(() => undefined);
+            await page.waitForLoadState('networkidle', { timeout: inventory ? Math.min(5000, limits.navigation_timeout_ms / 3) : Math.min(1500, limits.navigation_timeout_ms) }).catch(() => undefined);
           }
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
           const navigatedUrl = page.url();
@@ -434,8 +481,8 @@ export class BlackBoxCrawler {
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const samePage = linked.href === current.href;
             if (inventory && link.menu && samePage && link.hash) leaveOut(link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
-            const candidate = recordNavigation(linked, item.depth + 1);
-            if (inventory && linked.origin === target.origin && printable(linked)) {
+            const candidate = inventory && link.row ? record(linked.href, item.depth + 1) : recordNavigation(linked, item.depth + 1);
+            if (inventory && !link.row && linked.origin === target.origin && printable(linked)) {
               const name = link.text || link.name.names[0];
               // "/clientes/17" is one record: its name may belong to a person.
               if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
@@ -447,7 +494,7 @@ export class BlackBoxCrawler {
             if (risk && candidate.state === 'candidate') {
               candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;
               // Later visits need the address to refuse it, also outside the initial inventory.
-              if (publicPath(linked) && printable(linked)) candidate.observed_public_pathname = linked.pathname;
+              if (publicPath(linked) && printable(linked) && !(inventory && link.row)) candidate.observed_public_pathname = linked.pathname;
             }
             let permitted = true;
             try { authorize(linked); if (link.download) throw new ReconnaissanceError('SCOPE_BLOCKED'); }
@@ -455,7 +502,7 @@ export class BlackBoxCrawler {
               permitted = false;
               if (candidate.state === 'candidate') {
                 const publicLink = (inventory || this.dependencies.followEntryRedirects) && linked.origin === target.origin &&
-                  !link.download && /^\/[a-z\d/_.~-]*$/i.test(linked.pathname) && safeNavigation(linked) && printable(linked);
+                  !link.download && /^\/[a-z\d/_.~-]*$/i.test(linked.pathname) && safeNavigation(linked) && printable(linked) && !(inventory && link.row);
                 if (publicLink && (!inventory || inventoryPath(linked))) {
                   candidate.observed_public_pathname = linked.pathname;
                   candidate.reason = 'OBSERVED_LINK_NOT_VISITED';
@@ -510,6 +557,7 @@ export class BlackBoxCrawler {
       }
       if (signal.aborted) result.warnings.push('CANCELLED_OR_DEADLINE');
       if (inventory) {
+        if (refused.total) result.blocked_requests = { total: refused.total, items: refused.list() };
         for (const item of queue) {
           const pendingRoute = records.get(item.url);
           if (pendingRoute?.state === 'candidate' && !attempted.has(item.url)) pendingRoute.resumable = true;

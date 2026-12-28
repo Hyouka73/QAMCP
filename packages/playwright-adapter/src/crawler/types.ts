@@ -2,6 +2,8 @@ import type { ApplicationObservation, EnvironmentPolicy, MultimodalEvidenceRef }
 
 import type { ReconBudget, ReconResolver } from '../reconnaissance/types.js';
 
+import type { BlockedPageRequest } from './page-requests.js';
+
 export interface CrawlerLimits {
   max_pages: number;
   max_depth: number;
@@ -136,6 +138,8 @@ export interface BlackBoxCrawlerResult {
   observations: ApplicationObservation[];
   evidence: MultimodalEvidenceRef[];
   warnings: string[];
+  /** Only for an inventory: what the pages asked for and did not get. */
+  blocked_requests?: { total: number; items: BlockedPageRequest[] };
   derived_entities_deferred: true;
   budget: ReconBudget & { pages: number; blocked_browser_requests: number; deny_proxy_connections: number };
   limits: CrawlerLimits;

@@ -66,7 +66,16 @@ export function mergeInitialInventory(
     paths.push(route.authorized_pathname);
     groups.set(key, paths);
   }
+  const blocked = new Map<string, { method: string; address: string; reason: string; count: number }>();
+  for (const { items } of [previous?.inventory?.blocked_requests, batch.inventory?.blocked_requests].flatMap(item => item ?? [])) {
+    for (const item of items) {
+      const key = [item.method, item.address, item.reason].join(' ');
+      if (blocked.has(key) || blocked.size < 120) blocked.set(key, { ...item, count: item.count + (blocked.get(key)?.count ?? 0) });
+    }
+  }
+  const blockedTotal = (previous?.inventory?.blocked_requests?.total ?? 0) + (batch.inventory?.blocked_requests?.total ?? 0);
   const inventory = { truncated,
+    ...(blockedTotal ? { blocked_requests: { total: blockedTotal, items: [...blocked.values()] } } : {}),
     ...(previous?.inventory?.selection_done || selectionDone ? { selection_done: true } : {}),
     restricted_routes: Math.max(previous?.inventory?.restricted_routes ?? 0, restricted),
     modules: [...groups].map(([key, paths]) => ({ key, paths, status: 'inferred' as const })) };
@@ -129,6 +138,8 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
       enlaces_descartados_total: excluded.length } : {}),
     ...(unopened?.total ? { menu_sin_abrir: unopened.items.slice(0, maxListedLinks).map(item => ({ nombre: item.name, motivo: item.kind,
       ...(item.action ? { parece_accion: true } : {}) })), menu_sin_abrir_total: unopened.total } : {}),
+    ...(dossier?.inventory?.blocked_requests ? { peticiones_sin_datos: dossier.inventory.blocked_requests.items.slice(0, 40).map(item => ({
+      tipo: item.method, direccion: item.address, motivo: item.reason, veces: item.count })), peticiones_sin_datos_total: dossier.inventory.blocked_requests.total } : {}),
     ...(unopened?.notice ? { aviso_cobertura: unopened.notice } : {}),
     auth_required: authRequired,
     resumable_routes: pending,

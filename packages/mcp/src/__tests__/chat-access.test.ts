@@ -16,7 +16,7 @@ import { toolText } from './helpers/tool-result.js';
 
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
 const USER = 'qa-operador';
-const PASSWORD = 'Clave "rara" ñ 7291';
+const PASSWORD = 'Clave "rara" ñ Qz7291';
 
 describe('datos de acceso escritos en el chat', () => {
   it('saca la cuenta y la contraseña de los argumentos', () => {
@@ -38,8 +38,8 @@ describe('datos de acceso escritos en el chat', () => {
   });
 
   it('oculta la contraseña en cualquier forma sin romper nombres que la contienen', () => {
-    expect(withoutPassword(JSON.stringify({ a: PASSWORD, b: 'x' + PASSWORD + 'y' }), PASSWORD)).not.toContain('7291');
-    expect(withoutPassword('/buscar?q=' + encodeURIComponent(PASSWORD), PASSWORD)).not.toContain('7291');
+    expect(withoutPassword(JSON.stringify({ a: PASSWORD, b: 'x' + PASSWORD + 'y' }), PASSWORD)).not.toContain('Qz7291');
+    expect(withoutPassword('/buscar?q=' + encodeURIComponent(PASSWORD), PASSWORD)).not.toContain('Qz7291');
     expect(withoutPassword('qap_test con test', 'test')).toBe('qap_test con [contraseña oculta]');
     expect(withoutPassword('$& a.b+c(1) fin', 'a.b+c(1)')).toBe('$& [contraseña oculta] fin');
   });
@@ -119,7 +119,7 @@ async function setup(): Promise<Rig> {
     start: args => self.call('qap_start', args),
     async call(name, args = {}) {
       const text = toolText(await client!.callTool({ name, arguments: { targetPath: workspace, ...args } }, undefined, { timeout: 120_000 }));
-      expect(text).not.toContain('7291');
+      expect(text).not.toContain('Qz7291');
       return JSON.parse(text) as Record<string, any>;
     },
     async close() {
@@ -152,7 +152,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
       discovery_inicial: { access: 'authenticated' } });
     expect(rig.forms).toHaveLength(1);
     for (const part of [rig.url, USER, rig.workspace]) expect(rig.forms[0]).toContain(part);
-    expect(rig.forms[0]).not.toContain('7291');
+    expect(rig.forms[0]).not.toContain('Qz7291');
     expect(rig.posts).toEqual([USER]);
 
     // Another conversation, after a restart and with the session expired: no question and no password.
@@ -163,12 +163,12 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(later.autenticacion).not.toHaveProperty('aviso');
     expect(rig.forms).toHaveLength(1);
     expect(rig.posts).toEqual([USER, USER]);
-    expect(written(rig.base)).not.toContain('7291');
+    expect(written(rig.base)).not.toContain('Qz7291');
   }, 120_000);
 
   it('olvida una contraseña rechazada, no la reintenta y acepta la correcta sin otra pregunta', async () => {
     rig = await setup();
-    const wrong = await rig.start({ base_url: rig.url, username: USER, password: 'equivocada-7291' });
+    const wrong = await rig.start({ base_url: rig.url, username: USER, password: 'equivocada-Qz7291' });
     expect(wrong, JSON.stringify(wrong.autenticacion)).toMatchObject({ autenticacion: { status: 'blocked', message: expect.stringContaining('rechazó') } });
     expect(wrong.autenticacion).not.toHaveProperty('aviso');
     expect(rig.posts).toHaveLength(1);
@@ -209,7 +209,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
   it('un 401 sin formulario es un rechazo: borra la contraseña y no la vuelve a enviar', async () => {
     rig = await setup();
     rig.site.answer = 'denied';
-    expect(await rig.start({ base_url: rig.url, username: USER, password: 'equivocada-7291' })).toMatchObject({
+    expect(await rig.start({ base_url: rig.url, username: USER, password: 'equivocada-Qz7291' })).toMatchObject({
       autenticacion: { status: 'blocked', message: expect.stringContaining('rechazó') } });
     for (let i = 0; i < 3; i++) { await rig.connect(); await rig.start(); }
     expect(rig.posts).toHaveLength(1);
@@ -247,12 +247,12 @@ describe('acceso por el chat en una carpeta nueva', () => {
 
   it('si la cuenta es igual a la contraseña, tampoco se guarda ni se muestra la cuenta', async () => {
     rig = await setup();
-    const same = 'inventada-7291';
+    const same = 'inventada-Qz7291';
     Object.assign(rig.site, { user: same, password: same });
     expect(await rig.start({ base_url: rig.url, username: same, password: same })).toMatchObject({
       autenticacion: { status: 'renewed' }, discovery_inicial: { access: 'authenticated' } });
     expect(rig.forms).toHaveLength(1);
-    expect(rig.forms[0]).not.toContain('7291');
+    expect(rig.forms[0]).not.toContain('Qz7291');
     rig.site.cookie = 'session=expired';
     await rig.connect();
     expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
@@ -263,13 +263,13 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.forms).toHaveLength(1);
     expect(rig.posts).toEqual([same, same, same]);
     const disk = written(rig.base);
-    expect(disk).not.toContain('7291');
+    expect(disk).not.toContain('Qz7291');
     expect(disk.toLowerCase()).not.toContain('inventada');
   }, 180_000);
 
   it('una cuenta secreta rechazada se puede corregir sin dejar dos cuentas', async () => {
     rig = await setup();
-    expect(await rig.start({ base_url: rig.url, username: 'inventada-7291', password: 'inventada-7291' })).toMatchObject({ autenticacion: { status: 'blocked' } });
+    expect(await rig.start({ base_url: rig.url, username: 'inventada-Qz7291', password: 'inventada-Qz7291' })).toMatchObject({ autenticacion: { status: 'blocked' } });
     expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ autenticacion: { status: 'renewed' } });
     expect(rig.forms).toHaveLength(2); // It may be another account, so the person is asked again.
     await rig.connect();
@@ -289,25 +289,25 @@ describe('acceso por el chat en una carpeta nueva', () => {
       .toMatchObject({ code: 'sensitive_text_rejected', campo: 'visit[].reason' });
     const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos' }] });
     expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
-    expect(written(rig.base)).not.toContain('7291');
+    expect(written(rig.base)).not.toContain('Qz7291');
   }, 180_000);
 
   it('recuerda todas las contraseñas rechazadas o dudosas y pregunta antes de repetir cualquiera', async () => {
     rig = await setup();
     const send = (password: string, username = USER) => rig!.start({ base_url: rig!.url, username, password });
-    for (const password of ['primera-7291', 'segunda-7291']) expect(await send(password)).toMatchObject({ autenticacion: { status: 'blocked' } });
+    for (const password of ['primera-Qz7291', 'segunda-Qz7291']) expect(await send(password)).toMatchObject({ autenticacion: { status: 'blocked' } });
     rig.site.answer = 'error';
-    for (const password of ['tercera-7291', 'cuarta-7291']) expect(await send(password)).toMatchObject({ autenticacion: { message: expect.stringContaining('no supo si') } });
+    for (const password of ['tercera-Qz7291', 'cuarta-Qz7291']) expect(await send(password)).toMatchObject({ autenticacion: { message: expect.stringContaining('no supo si') } });
     expect(rig.posts).toHaveLength(4);
     // The assistant alternates all of them, also after a restart, with other case in the account or without forms: nothing is sent.
     rig.site.answer = 'normal';
     rig.answer = 'refuse';
     await rig.connect();
-    for (const password of ['primera-7291', 'tercera-7291', 'segunda-7291', 'cuarta-7291']) {
+    for (const password of ['primera-Qz7291', 'tercera-Qz7291', 'segunda-Qz7291', 'cuarta-Qz7291']) {
       expect(await send(password), password).toMatchObject({ autenticacion: { status: 'blocked' } });
     }
     await rig.connect({ forms: false });
-    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(await send('primera-Qz7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
     expect(rig.posts).toHaveLength(4);
     // The right one enters without another question. Repeating an old one afterwards does not replace it.
     await rig.connect();
@@ -316,7 +316,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(await send(PASSWORD)).toMatchObject({ autenticacion: { status: 'renewed' } });
     expect(rig.forms).toHaveLength(asked);
     rig.answer = 'refuse';
-    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(await send('primera-Qz7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
     expect(rig.forms.at(-1)).toContain('ya rechazó esta misma contraseña');
     rig.site.cookie = 'session=expired';
     expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
@@ -324,10 +324,10 @@ describe('acceso por el chat en una carpeta nueva', () => {
     // One yes covers one attempt.
     rig.answer = 'accept';
     const before = rig.forms.length;
-    expect(await send('primera-7291')).toMatchObject({ autenticacion: { status: 'blocked' } });
+    expect(await send('primera-Qz7291')).toMatchObject({ autenticacion: { status: 'blocked' } });
     expect(rig.posts).toHaveLength(7);
     expect(rig.forms).toHaveLength(before + 1);
-    expect(written(rig.base)).not.toContain('7291');
+    expect(written(rig.base)).not.toContain('Qz7291');
   }, 240_000);
 
   it('sin nombrar el perfil tampoco abre lo no elegido, en ninguna fase', async () => {
