@@ -96,7 +96,7 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 7. Las cabeceras `x-…` entran en la huella y se enseñan, salvo el testigo. Si el envío lleva una cabecera que QAP no reenvía, como `soapaction`, no se ofrece.
 8. Con cualquier respuesta correcta que no sea 200 («creado», «lo haré después», «hecho, sin contenido»), una dirección de lo creado, una redirección, un fallo del sistema o sin respuesta, el permiso se retira, no se repite y se avisa. Si QAP se cierra a medias, ocurre lo mismo la próxima vez. Cada envío queda anotado con su dirección y su respuesta.
 
-**Lo que QAP no entiende no se ofrece.** No depende de reconocer órdenes malas. Un valor de texto solo pasa si son palabras sueltas, un número, una fecha o una lista de ellos. Los espacios solo se admiten donde la persona escribe lo que busca (`buscar`, `search`, `q`…), sin signos de programación y sin palabras de orden. `query` no está entre esos campos. Tampoco pasan nombres como `$out`, `where` o `pipeline`, textos largos o que parezcan ir en clave, ni descripciones o marcas de compartido.
+**Lo que QAP no entiende no se ofrece.** No depende de reconocer órdenes malas. Un valor de texto solo pasa si son palabras sueltas, un número, una fecha o una lista de ellos. Los espacios solo se admiten donde la persona escribe lo que busca (`buscar`, `search`, `q`…), sin signos de programación y sin palabras de orden. `query` no está entre esos campos. Tampoco pasan nombres como `$out`, `where` o `pipeline`, textos largos, en clave o que mezclen letras y números, como un identificador largo, ni descripciones o marcas de compartido.
 
 **Propuestas pendientes.** Explorar otra sección no borra lo que la anterior dejó por preguntar. Hay un tope de 20.
 

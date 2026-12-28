@@ -21,7 +21,7 @@ const READ_HINTS = set('consulta consultas catalogo catalogos catalog catalogs l
 const NOT_A_READ = set('upsert insert put patch post set unset create delete next siguiente proximo rpc call calls batch bulk lote exec eval sql action actions job jobs queue cola ' +
   'claim take tomar pop consume ack acknowledge seen visto leido leida touch track tracking log logs bitacora counter contador consecutivo secuencia sequence folio folios numerador lock turno ' +
   'otp login auth oauth token tokens session sesion password webhook hook callback export exportar download descarga upload mail correo email sms whatsapp mensaje mensajes message messages push ' +
-  'merge drop truncate alter grant revoke execute rename vacuum shutdown kill ' +
+  'idempotency idempotencia idempotent merge drop truncate alter grant revoke execute rename vacuum shutdown kill ' +
   'buro bureau circulo renapo curp rfc sat ine kyc pld negras score scoring verificacion validacion proxy forward redirect mutation mutations');
 
 
@@ -44,7 +44,7 @@ export function readsOnly(pathname: string, paths: readonly (readonly string[])[
   if (!some(pathname, READ_NOUNS) && !some(pathname, READ_HINTS)) return false;
   const has = (list: ReadonlySet<string>) => paths.some(path => path.some(name => list.has(key(name))));
   if (has(BROWSES)) return true;
-  if (some(pathname, FILTERS) || paths.some(path => path.length === 1 && LABEL.has(key(path[0])))) return false;
+  if (some(pathname, FILTERS) || paths.some(path => !FILTERS.has(key(path[0] ?? '')) && path.some(name => LABEL.has(key(name))))) return false;
   return has(MAY_BROWSE) || paths.some(path => path.length > 0 && isDatePath(path));
 }
 
@@ -137,9 +137,11 @@ const ORDER_WORDS = set('select union where into from having');
 const LETTERS = 'A-Za-z\\dÁÉÍÓÚÜÑáéíóúüñ';
 const PLAIN = new RegExp(`^[_${LETTERS}]+(?:[.-][_${LETTERS}]+)*$`);
 const PHRASE = new RegExp(`^[${LETTERS}]+(?:[ .,'-]{1,2}[${LETTERS}]+)*\\.?$`);
-/** Una palabra larga o con mayúsculas, minúsculas y números mezclados puede ser algo escrito en clave. */
-const isPlain = (text: string): boolean => text.length <= 60 && PLAIN.test(text) &&
-  text.split(/[_.-]/).every(part => part.length <= 24 && !(part.length >= 12 && /\d/.test(part) && /[a-z]/.test(part) && /[A-Z]/.test(part)));
+/** Un texto que al descifrarse vuelve a ser texto está escrito en clave. */
+const isEncoded = (text: string): boolean => text.length >= 8 && /^[\x20-\x7e]{5,}$/.test(Buffer.from(text, 'base64').toString('latin1'));
+/** Cada parte es un número o una palabra, con pocas cifras al final: letras y números mezclados pueden ser una clave. */
+const PART = new RegExp(`^(?:\\d*|[${LETTERS.replace('\\d', '')}]{1,24}\\d{0,4})$`);
+const isPlain = (text: string): boolean => text.length <= 60 && PLAIN.test(text) && !isEncoded(text) && text.split(/[_.-]/).every(part => PART.test(part) && !isEncoded(part));
 
 export type TextProblem = 'parece_accion' | 'texto_no_entendido';
 /** Solo pasa un texto que QAP entiende entero: palabras sueltas, un número, una fecha o lo que se busca. */
@@ -147,5 +149,5 @@ export function textProblem(text: string, path: readonly string[]): TextProblem 
   if (text === '') return undefined;
   if (looksHarmful(text) || some(text, ORDER_WORDS)) return 'parece_accion';
   if (/^-?\d{1,20}(?:\.\d{1,10})?$/.test(text) || dateForm(text) || text.split(/, ?/).every(isPlain)) return undefined;
-  return path.some(name => SEARCH_TEXT.has(key(name))) && text.length <= 80 && PHRASE.test(text) ? undefined : 'texto_no_entendido';
+  return path.some(name => SEARCH_TEXT.has(key(name))) && text.length <= 80 && PHRASE.test(text) && !text.split(/[ .,'-]+/).some(isEncoded) ? undefined : 'texto_no_entendido';
 }

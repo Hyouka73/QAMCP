@@ -89,7 +89,7 @@ describe('lo que nunca se ofrece', () => {
 describe('lo que QAP no entiende entero', () => {
   it.each([
     'DELETE FROM creditos WHERE id=5', 'select nombre from clientes', 'DROP TABLE creditos', 'delete', 'x; borrar', 'DELETE/**/FROM creditos', '$out', 'db.creditos.remove({})', '<b>x</b>', 'https://otro.test/x',
-    'estado = 1', 'RGVsZXRlIGNyZWRpdG8x', '%44ELETE', 'ＤＥＬＥＴＥ', 'dеlete', 'a'.repeat(61), 'una frase cualquiera', 'función()', 'id:5', '=1+1',
+    'estado = 1', 'RGVsZXRlIGNyZWRpdG8x', '%44ELETE', 'ＤＥＬＥＴＥ', 'dеlete', 'a'.repeat(61), 'una frase cualquiera', 'función()', 'id:5', '=1+1', '0x44454c455445', '44454c455445', 'REVMRVRF', 'RGVsZXRl', 'x_RGVsZXRl', 'a1b2c3', '3f2a9c1e-77aa-4b1c-9d2e-0a1b2c3d4e5f',
   ])('un campo con «%s»', text => {
     for (const field of ['query', 'filtro', 'x', 'value', 'columns']) expect(problem(json('/contratos/lista', { page: 1, [field]: text }))).not.toBe('se ofrece');
     expect(problem(json('/contratos/lista', { page: 1, filtros: { x: [text] } }))).not.toBe('se ofrece');
@@ -108,7 +108,7 @@ describe('lo que QAP no entiende entero', () => {
     for (const body of [{ page: 1, [name]: 'x' }, { page: 1, filtros: { [name]: { x: 1 } } }]) expect(problem(json('/contratos/lista', body))).not.toBe('se ofrece');
   });
   it('valores corrientes sí', () => {
-    for (const text of ['vigente', 'en-curso', 'fecha_pago', 'MX', '12.50', '-1', '2026-01-01', '1,2,3', 'Jalisco', 'México']) expect([text, problem(json('/contratos/lista', { page: 1, estado: text }))]).toEqual([text, 'se ofrece']);
+    for (const text of ['vigente', 'en-curso', 'fecha_pago', 'MX', '12.50', '-1', '2026-01-01', '1,2,3', 'Jalisco', 'México', 'Q1', 'zona12', 'VIGENTES', 'activo', 'fechaInicio', 'sucursal_3']) expect([text, problem(json('/contratos/lista', { page: 1, estado: text }))]).toEqual([text, 'se ofrece']);
   });
 });
 
@@ -124,6 +124,10 @@ describe('cabeceras', () => {
     expect(problem(json('/contratos/lista', { page: 1 }, { 'x-api-key': 'abc' }))).toBe('dato_secreto');
     expect(problem(json('/contratos/lista', { page: 1 }, { 'x-real-ip': '1' }))).toBe('cambia_el_metodo');
   });
+  it.each(['x-idempotency-key', 'x-idempotent'])('%s acompaña a envíos que cambian algo', name => {
+    expect(problem(json('/contratos/lista', { page: 1 }, { [name]: 'abc' }))).toBe('parece_accion');
+    expect(problem(json('/contratos/lista', { page: 1, idempotencyKey: 'abc' }))).toBe('parece_accion');
+  });
   it('las del navegador no estorban y las demás se enseñan', () => {
     const usual = { accept: 'application/json, text/plain, */*', 'accept-language': 'es-MX', 'user-agent': 'x', referer: scope.origin + '/', 'sec-ch-ua': '"x"', 'sec-fetch-mode': 'cors', 'x-requested-with': 'XMLHttpRequest' };
     expect(offer(json('/contratos/lista', { page: 1 }, { ...usual, 'x-sucursal': '3' })).fields).toEqual(['x-sucursal', 'page']);
@@ -134,6 +138,7 @@ describe('crear algo no es leer', () => {
   it.each<[string, object]>([
     ['/filtro', { nombre: 'mio', compartido: true }], ['/filtros', { nombre: 'mio', filtros: { estado: 1 } }], ['/filtro', { filtros: { estado: 1 } }], ['/listas/lista', { nombre: 'mia', descripcion: 'x' }],
     ['/listas/lista', { nombre: 'mia', fecha_inicio: '2026-01-01' }], ['/listas/lista', { nombre: 'mia', limite: 5 }], ['/listas/lista', { nombre: 'mia', orden: 3 }], ['/lista', { cliente: 4 }], ['/contratos/lista', {}],
+    ['/api/listas', { datos: { nombre: 'mia' }, limite: 5 }], ['/listas/lista', { datos: [{ titulo: 'mia' }], filtros: { a: 1 } }],
     ['/contratos/buscar', { nombre: 'x', compartido: true }], ['/listas/lista', { page: 1, descripcion: 'x' }], ['/queries', { name: 'x', query: 'y' }],
   ])('%s %j', (path, body) => { expect(problem(json(path, body))).not.toBe('se ofrece'); });
   it('buscar por nombre sí', () => {
