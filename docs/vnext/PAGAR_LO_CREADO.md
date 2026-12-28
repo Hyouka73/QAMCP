@@ -44,7 +44,7 @@ En la que paga, `created` sustituye a `value`:
 - `created` es distinto de `{{nombre}}`. Lo leído de una página sigue sin poder llegar a un pago.
 - `format` es texto fijo y `#` por cada cifra, no una expresión libre. Con menos de cuatro cifras se rechaza antes de preguntar y se explica por qué.
 - `{id}` solo vale en `record.url`, como tramo completo de la dirección.
-- `record.payments` dice dónde se ve que no tiene pagos, con un texto que lo afirme («Sin pagos», «0»). `record.balance` hace lo mismo con el saldo. Tienen que ser exactos. Si no se declara ninguno y la ficha habla de pagos o de saldo, no se paga.
+- `record.payments` dice dónde se ve que no tiene pagos, con un texto que lo afirme («Sin pagos», «0»). `record.balance` sirve en su lugar solo si es igual al importe que se pide en el alta. Uno de los dos es obligatorio, y tiene que verse exacto. «No disponible» o «Sin pagos pendientes» no prueban nada.
 - `{{credito}}` solo vale para llegar a la pantalla de pago: abrir una dirección, escribir o elegir. En una acción, lo creado solo va en `destination`.
 
 ## Los siete puntos
@@ -92,7 +92,6 @@ Abrirla en la misma pestaña perdería el formulario de pago. El navegador apart
 | El identificador ya constaba en el registro | Confirmada | `created_id_known` |
 | La ficha no abre, redirige o no coincide | Confirmada | `created_record_mismatch` |
 | La ficha no dice que esté sin pagos | Confirmada | `created_has_payments` |
-| La ficha habla de pagos y el caso no dice cómo comprobarlos | Confirmada | `created_payments_unchecked` |
 | La pantalla de pago muestra otro crédito, antes o después de abrir la ficha | Confirmada | `destination_changed`, como ahora |
 | La petición lleva otro identificador | Confirmada | Frenada, con el nombre del campo |
 | El programa se corta entre las dos acciones | Confirmada | No se intenta al volver |

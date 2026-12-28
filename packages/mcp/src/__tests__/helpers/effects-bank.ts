@@ -34,6 +34,8 @@ export class EffectsBank {
   creditAnswer: (credit: { id: string; titular: string; referencia: string }) => { status?: number; type?: string; body: string } = credit => ({ body: JSON.stringify(credit) });
   onCredit: () => Promise<void> | void = () => undefined;
   creditLost = false;
+  /** Datos que el alta añade a lo que manda. */
+  creditExtra: Record<string, unknown> = {};
   file: { id?: string; referencia?: string; titular?: string; extra?: string; redirect?: boolean } = {};
   /** Lo que enseña y lo que manda la caja, si no es el crédito que se eligió. */
   till: { shown?: string; later?: string; sent?: Record<string, unknown> } = {};
@@ -164,7 +166,7 @@ export class EffectsBank {
   private creditForm(): string {
     return `<h1>Alta</h1><p id="titular">Ana Prueba</p><input id="referencia" aria-label="Referencia"><button id="crear">Crear crédito</button><div id="resultado"></div><p id="nuevo"></p>
       <script>document.getElementById('crear').onclick = async () => { try {
-        const r = await fetch('/api/creditos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titular: 'Ana Prueba', plazo: '12', referencia: document.getElementById('referencia').value }) });
+        const r = await fetch('/api/creditos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titular: 'Ana Prueba', plazo: '12', referencia: document.getElementById('referencia').value, ...${JSON.stringify(this.creditExtra)} }) });
         document.getElementById('resultado').textContent = r.ok ? 'Crédito creado' : 'No se pudo'; document.getElementById('nuevo').textContent = 'CR-66666';
       } catch { document.getElementById('resultado').textContent = 'Conexión perdida'; } };</script>`;
   }

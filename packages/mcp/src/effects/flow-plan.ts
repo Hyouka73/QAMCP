@@ -6,7 +6,7 @@ import { redactCredentials } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 import type { Effect } from '../roles/policy.js';
 
-import { isBankName, isContactName, isCurrencyName, isFolioName, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
+import { isBankName, isContactName, isCurrencyName, isFolioName, isKindField, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
 
 /**
  * Una petición de cambio que la acción necesita. Cada una puede salir una sola vez, y solo si lleva exactamente los
@@ -48,8 +48,10 @@ export interface Creation {
   readonly referenceField: string;
   /** Texto fijo y un `#` por cifra: «CR-#####». */
   readonly format: string;
-  /** Su ficha, y dónde dice cada dato. `payments` y `balance` prueban que aún no tiene pagos. */
-  readonly record: { readonly url: string; readonly id: string; readonly reference: string; readonly holder: string; readonly payments?: Reading; readonly balance?: Reading };
+  /** Su ficha, y dónde dice cada dato. */
+  readonly record: { readonly url: string; readonly id: string; readonly reference: string; readonly holder: string;
+    /** Uno de los dos, al menos: «Sin pagos», o el saldo con el importe entero del alta. */
+    readonly payments?: Reading; readonly balance?: Reading };
 }
 
 export interface Recipient { readonly destination: string; readonly amount: string }
@@ -107,11 +109,12 @@ const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_erro
 /** De más a menos delicado. Cada patrón se busca en la etiqueta y en la dirección, sin acentos. */
 const KINDS: readonly (readonly [Effect, RegExp])[] = [
   ['dispersar', /dispers|payout|masiv|nomina|payroll/],
-  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge/],
+  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge|\bacreditar\b|acreditacion/],
   ['revertir', /revers|revert|reembols|devol|devuel|refund|\banul|chargeback|\bvoid/],
   ['borrar', /elimin|borr|suprim|\bquitar|delet|remov|\bcancel|dar de baja/],
   ['enviar', /envi|mandar|notific|\bsend|\bemail|correo/],
-  ['modificar', /guard|\bedit|actualiz|modific|cambi|\bsave|updat/],
+  // «Crédito» lleva dentro «edit», pero no es editar.
+  ['modificar', /guard|(?<!cr)edit|(?<!exp|m)edicion|actualiz|modific|cambi|\bsave|updat/],
   ['crear', /crea|nuev|\balta|registr|agreg|anad|\badd\b|\bnew\b/],
 ];
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[-_/]+/g, ' ');
@@ -131,9 +134,11 @@ const paysWith = (item: RequestSpec) => Boolean((item.amountField && item.destin
 
 const fieldsOf = (item: RequestSpec): NamedValue[] => [...namesOf(item).filter(name => item.fields?.[name] === undefined).map(name => [name] as const), ...Object.entries(item.fields ?? {})];
 
+const pays = (item: RequestSpec) => movesMoney(fieldsOf(item).filter(field => !isKindField(field)));
+
 /** Lo que delata el tipo de una acción: su botón, las peticiones que hace y los campos que llevan. */
 export const effectSignals = (label: string, requests: readonly RequestSpec[]) =>
-  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)), ...(requests.some(item => movesMoney(fieldsOf(item))) ? ['pagar'] : [])];
+  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)), ...(requests.some(pays) ? ['pagar'] : [])];
 
 /** Lo declarado vale si es al menos tan delicado como lo que QAP reconoce. */
 export function effectMatches(declared: Effect, ...signals: readonly string[]): boolean {
@@ -226,6 +231,14 @@ export const normalText = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** Texto que puede ir al registro o al formulario. */
 export const safeText = (text: string, max = 160) => maskNumbers(sanitizeDossierText(redactCredentials(normalText(text)).text, max) ?? '');
 
+/** Igual, pero deja leer las referencias que generó QAP. Solo esas y enteras: cualquier otro número largo se tapa. */
+export function safeKeeping(text: string, references: readonly string[], max?: number): string {
+  // Cada una se cambia por un signo de uso privado mientras se tapa lo demás.
+  const mark = (at: number) => String.fromCodePoint(0xF0000 + at);
+  const hidden = references.reduce((all, reference, at) => all.replace(new RegExp(`(?<![\\p{L}\\d])${reference}(?![\\p{L}\\d])`, 'gu'), mark(at)), text.replace(/\p{Co}/gu, ' '));
+  return references.reduce((all, reference, at) => all.replaceAll(mark(at), reference), safeText(hidden, max));
+}
+
 /* ---------- Del caso aprobado a la lista ---------- */
 
 type Raw = Readonly<Record<string, unknown>>;
@@ -294,8 +307,17 @@ function reading(reader: Reader): Reading {
 
 /** ¿Tiene el identificador la forma que vio la persona? */
 export const fitsFormat = (id: string, format: string) => id.length === format.length && [...format].every((sign, at) => (sign === '#' ? /\d/.test(id[at]) : sign === id[at]));
-/** «Sin pagos», «Ningún pago», «0» o «$0.00». */
-const saysNone = (text: string) => !/[1-9]/.test(text) && (text.includes('0') || /\b(?:sin|no|ningun[ao]?|cero|none)\b/.test(plain(text)));
+const PAYMENTS = '(?:pagos?|abonos?|cobros?|recibos?|movimientos?|payments?)';
+/** «Sin pagos» sí; «Sin pagos pendientes» no, porque puede estar pagado del todo. */
+const NONE = new RegExp(`^(?:(?:aun|todavia) )?(?:sin|no|no hay|no tiene|no hay ningun|ningun|cero) ${PAYMENTS}(?: (?:registrad|realizad|aplicad|recibid|hech|previ)os?| anterior(?:es)?| aun| todavia| yet)?$`);
+const ZERO = new RegExp(`^(?:(?:total|importe|monto|pagado|abonado|cobrado|de|${PAYMENTS}) )*0(?: 0+)?(?: (?:[a-z]{3}|${PAYMENTS}))?$`);
+/** Un cero o una frase que niega los pagos. «No disponible» o «No se pudieron cargar los pagos» no prueban nada. */
+export function saysNoPayments(text: string): boolean {
+  const said = plain(text).replace(/[^\p{L}\d]+/gu, ' ').trim();
+  return NONE.test(said) || (ZERO.test(said) && !/[-−]/.test(text));
+}
+/** Importe de un texto fijo del caso, con la moneda que diga su signo. */
+const writtenAmount = (text: string) => readAmount(text, /\b[A-Z]{3}\b/.exec(text)?.[0] ?? (text.includes('€') ? 'EUR' : text.includes('£') ? 'GBP' : 'MXN'));
 
 function creation(reader: Reader, origin: string): Creation {
   reader.known('name', 'what', 'idField', 'referenceField', 'format', 'record');
@@ -312,8 +334,8 @@ function creation(reader: Reader, origin: string): Creation {
   // El identificador ocupa un tramo entero y no hay nada más que la página pueda leer.
   if (url.search || url.hash || url.href.includes('{{') || url.pathname.split('/').filter(part => /%7B|%7D/i.test(part)).join() !== '%7Bid%7D') record.fail('url');
   const [payments, balance] = ['payments', 'balance'].map(key => (record.has(key) ? reading(record.child(key)) : undefined));
-  if (payments && !saysNone(payments.value)) record.fail('payments');
-  if (balance && !/\d/.test(balance.value)) record.fail('balance');
+  if (!payments && !balance) throw new FlowPlanError('created_payments_unknown', 'El caso no dice dónde se ve en la ficha que lo creado no tiene pagos. Añade «payments» o «balance».');
+  if (payments && !saysNoPayments(payments.value)) throw new FlowPlanError('created_payments_unknown', `«${safeText(payments.value, 60)}» no prueba que no haya pagos. Tiene que ser un cero o negarlos, como «Sin pagos».`);
   if (readRisk(recordAddress(url.href, format.replaceAll('#', '7'))) !== 'libre') throw new FlowPlanError('address_changes_data', `Abrir «${safeText(url.pathname.replace('%7Bid%7D', '{id}'))}» podría cambiar datos por sí solo.`);
   return compact({ name, what, format, idField: reader.field('idField') ?? reader.fail('idField'), referenceField: reader.field('referenceField') ?? reader.fail('referenceField'),
     record: compact({ url: url.href, id: record.text('id'), reference: record.text('reference'), holder: record.text('holder'), payments, balance }) });
@@ -412,11 +434,17 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
       (item.currencyField && !item.amountField && !item.listField) || (item.referenceField && !step.reference) ||
       (item.tokenFields ?? []).some(name => !isTokenName(name)) || new Set(namesOf(item)).size !== namesOf(item).length ||
       // Lo que lleva importe y destino tiene que ser el importe y el destino autorizados, no otros escritos aparte.
-      (movesMoney(fieldsOf(item)) && !paysWith(item)))) reader.fail('requests');
+      (pays(item) && !paysWith(item)))) reader.fail('requests');
   // «Rechazado» no puede ser la señal de que un pago se hizo.
   if (!['revertir', 'borrar'].includes(effect) && [step.result.success, step.lookup?.success ?? ''].some(text => NOT_DONE.test(plain(text)))) reader.fail('success');
   // Una sola petición, con la referencia de QAP: así la respuesta que la repite es la de esta alta y no otra.
   if (step.creates && (effect !== 'crear' || !step.object || step.object.value.includes('{{') || step.requests.length !== 1 || !step.requests[0].referenceField)) reader.fail('creates');
+  // El saldo solo prueba algo si es lo mismo que se pidió en el alta. A cero podría estar ya pagado.
+  if (step.creates?.record.balance) {
+    const owed = writtenAmount(step.creates.record.balance.value);
+    const asked = [...(step.amount ? [step.amount.value] : []), ...Object.entries(step.requests[0].fields ?? {}).filter(isMoneyField).map(([, value]) => value)].map(writtenAmount);
+    if (!owed || !asked.includes(owed)) throw new FlowPlanError('created_payments_unknown', 'El saldo de la ficha solo prueba que no hay pagos si es igual al importe que se pide en el alta. Si no lo es, usa «payments».');
+  }
   if (created) {
     const paying = step.requests.filter(item => item.destinationField);
     const bank = paying.find(item => isBankName(item.destinationField!));
@@ -581,11 +609,11 @@ export function describeActions(plan: FlowPlan): string {
     const target = step.destination?.created && made.get(step.destination.created)!.step.creates!.record;
     if (target) {
       const unpaid = [target.payments, target.balance].flatMap(item => (item ? [shown(item.value)] : []));
-      block.push(`   Antes de pagar, QAP abre su ficha y comprueba identificador, referencia y titular. ${unpaid.length ? `También tiene que decir ${unpaid.join(' y ')}, para saber que no tiene pagos` : 'No está dicho dónde se ven sus pagos: si la ficha habla de pagos o de saldo, no paga'}. Si algo no coincide, no paga.`);
+      block.push(`   Antes de pagar, QAP abre su ficha y comprueba identificador, referencia y titular. También tiene que decir ${unpaid.join(' y ')}, para saber que no tiene pagos. Si algo no coincide, no paga.`);
     }
     for (const [name, value] of step.requests.flatMap(item => Object.entries(item.fields ?? {}))) {
       if (!value) continue;
-      if (isPlaceName(name) || (step.effect === 'enviar' && isContactName(name))) block.push(`   OJO: «${name}» parece otro destino.`);
+      if ((isPlaceName(name) && !isKindField([name, value])) || (step.effect === 'enviar' && isContactName(name))) block.push(`   OJO: «${name}» parece otro destino.`);
       if (isMoneyField([name, value]) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
     }
     const twin = plan.actions.slice(0, index).findIndex(other => !other.step.destination?.created && sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,

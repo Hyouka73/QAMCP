@@ -10,6 +10,7 @@ import type { ExecutionResult, ServiceTestCaseRecord } from '@qap/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { readCreated } from '../effects/browser-gate.js';
+import { classifyEffect, safeKeeping, saysNoPayments } from '../effects/flow-plan.js';
 import { executionOf } from '../effects/flow-record.js';
 import { handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { PermissionStore } from '../roles/permission-store.js';
@@ -23,9 +24,10 @@ import { toolText } from './helpers/tool-result.js';
 type Step = Record<string, unknown>;
 const RECORD = { url: '/creditos/{id}', id: '#folio', reference: '#ref', holder: '#titular', payments: { selector: '#movimientos', value: 'Sin pagos' } };
 const CREATES = { name: 'credito', what: 'crédito', idField: 'id', referenceField: 'referencia', format: 'CR-#####', record: RECORD };
+const ASK = { method: 'POST', path: '/api/creditos', referenceField: 'referencia', fields: { titular: 'Ana Prueba', plazo: '12' } };
 const create = (creates: Step = {}, extra: Step = {}): Step => ({
   type: 'effect', effect: 'crear', selector: '#crear', label: 'Crear crédito', object: { selector: '#titular', value: 'Ana Prueba' }, reference: '#referencia',
-  requests: [{ method: 'POST', path: '/api/creditos', referenceField: 'referencia', fields: { titular: 'Ana Prueba', plazo: '12' } }],
+  requests: [ASK],
   result: { selector: '#resultado', success: 'Crédito creado' }, creates: { ...CREATES, ...creates }, ...extra,
 });
 const REQUEST = { method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'credito_id', referenceField: 'referencia' };
@@ -152,22 +154,57 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     expect(operations(result)[1].estado).toBe('rechazada');
   });
 
-  it.each<[string, string, string | undefined]>([
-    ['habla de un pago', '<p>Último pago: ayer</p>', 'created_payments_unchecked'], ['enseña un saldo', '<table><tr><td>Saldo</td><td>9,500.00</td></tr></table>', 'created_payments_unchecked'],
-    ['no habla de pagos', '<p>Plazo: 12</p>', undefined],
-  ])('sin decir dónde se ven los pagos, si la ficha %s', async (_name, extra, motive) => {
-    cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined } }), ...CAJA, pay(), PAID] };
-    bank.file = { extra };
-    const result = await run();
-    expect(forms[0]).toContain('No está dicho dónde se ven sus pagos');
-    if (motive) unpaid(result, motive);
-    else expect(bank.payments).toHaveLength(1);
+  it('el saldo de la ficha también sirve, si es el importe del alta', async () => {
+    const balance = (value: string, monto: string) => [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, monto } }] }), ...CAJA, pay(), PAID];
+    for (const [value, monto] of [['$9,500.00', '10000.00'], ['$0.00', '0.00'], ['Saldo al corriente', '10000.00']]) {
+      cases = { alta: balance(value, monto) };
+      expect(await ask()).toMatchObject({ code: 'created_payments_unknown' });
+    }
+    bank.creditExtra = { monto: '10000.00' };
+    bank.file = { extra: '<p id="saldo">$9,500.00</p>' };
+    cases = { alta: balance('$10,000.00', '10000.00') };
+    unpaid(await run(), 'created_has_payments');
+    bank.creditId = 'CR-30013';
+    bank.file = { extra: '<p id="saldo">$10,000.00</p>' };
+    await run();
+    expect(bank.payments).toHaveLength(1);
   });
 
-  it('el saldo de la ficha también sirve, si es el que vio la persona', async () => {
-    cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value: '$10,000.00' } } }), ...CAJA, pay(), PAID] };
-    bank.file = { extra: '<p id="saldo">$9,500.00</p>' };
-    unpaid(await run(), 'created_has_payments');
+  it('un cero o una negación prueban que no hay pagos, y nada más', () => {
+    for (const text of ['Sin pagos', 'SIN PAGOS.', 'Ningún pago', 'No hay pagos registrados', 'Aún no hay abonos', 'No tiene pagos', '0', '$0.00', '0.00 MXN', 'Pagos: 0', 'Total pagado: $0.00', '0 pagos', 'No payments yet']) expect(saysNoPayments(text), text).toBe(true);
+    for (const text of ['No disponible', 'No se pudieron cargar los pagos', 'Sin conexión', 'No hay pagos pendientes', 'Sin pagos vencidos', 'No', 'Sin datos', '1 pago', '10', 'Pagos: 10', '0 errores', 'Error 0', '-0', 'Saldo: 0.00', 'Pagos', 'No hay datos de pagos', 'Pago no reconocido']) expect(saysNoPayments(text), text).toBe(false);
+  });
+
+  it.each(['/api/creditoEditar', '/api/btnEdit/7', '/api/creditEdit', '/api/editarCredito', '/api/reeditar', '/api/creditos/edit', '/api/preedicion'])('una edición en «%s» no pasa por un alta', async path => {
+    cases = { alta: [ALTA, create({}, { requests: [{ ...ASK, path }] })] };
+    expect(await ask()).toMatchObject({ code: 'effect_kind_mismatch' });
+  });
+
+  it('reconoce por su nombre crédito, edición y acreditación', () => {
+    for (const text of ['Reeditar', 'Preedición', 'Editar crédito', 'creditoEditar', 'btnEdit']) expect(classifyEffect(text, '/api/creditos'), text).toBe('modificar');
+    expect(classifyEffect('Crear crédito', '/api/credit')).toBe('crear');
+    expect(classifyEffect('Acreditar')).toBe('pagar');
+    expect(classifyEffect('Crear expedición')).toBe('crear');
+  });
+
+  it('un alta con importe y tipo de crédito no es un pago; con una cuenta, sí', async () => {
+    const alta = (fields: Step) => [ALTA, create({}, { requests: [{ ...ASK, fields: { ...ASK.fields, monto: '10000.00', ...fields } }] }), ...CAJA, pay(), PAID];
+    bank.creditExtra = { monto: '10000.00', tipo_credito: 'personal' };
+    cases = { alta: alta({ tipo_credito: 'personal' }) };
+    const result = await run();
+    expect(result.casos, JSON.stringify(result)).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(forms[0]).toContain('«monto» también parece un importe');
+    expect(forms[0]).not.toContain('parece otro destino');
+    for (const fields of [{ cuenta: 'CR-7' }, { tipo_cuenta: '002180700000000011' }, { credito: 'personal' }]) {
+      cases = { alta: alta(fields) };
+      expect(['flow_step_invalid', 'effect_kind_mismatch']).toContain((await ask()).code);
+    }
+  });
+
+  it('el informe deja leer la referencia de QAP y tapa los demás números largos', () => {
+    const own = 'QAP-12345678';
+    expect(safeKeeping(`P-1 ${own} 4152 3136 9999 0011`, [own])).toBe(`P-1 ${own} ••••0011`);
+    for (const other of ['QAP-87654321', `${own}9`, `X${own}`, '12345678']) expect(safeKeeping(other, [own]), other).toContain('••••');
   });
 
   it('no paga si la pantalla enseña otro crédito', async () => {
@@ -208,7 +245,9 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     ['una expresión como forma', [ALTA, create({ format: '.*####' }), ...CAJA, pay()], 'flow_step_invalid'],
     ['una ficha con parámetros', [ALTA, create({ record: { ...RECORD, url: '/ficha?id={id}' } }), ...CAJA, pay()], 'flow_step_invalid'],
     ['una ficha que parece una acción', [ALTA, create({ record: { ...RECORD, url: '/creditos/{id}/pagar' } }), ...CAJA, pay()], 'address_changes_data'],
-    ['«1 pago» como prueba de que no hay pagos', [ALTA, create({ record: { ...RECORD, payments: { selector: '#movimientos', value: '1 pago' } } }), ...CAJA, pay()], 'flow_step_invalid'],
+    ['«1 pago» como prueba de que no hay pagos', [ALTA, create({ record: { ...RECORD, payments: { selector: '#movimientos', value: '1 pago' } } }), ...CAJA, pay()], 'created_payments_unknown'],
+    ['«No disponible» como prueba', [ALTA, create({ record: { ...RECORD, payments: { selector: '#movimientos', value: 'No disponible' } } }), ...CAJA, pay()], 'created_payments_unknown'],
+    ['una ficha que no dice dónde se ven los pagos', [ALTA, create({ record: { ...RECORD, payments: undefined } }), ...CAJA, pay()], 'created_payments_unknown'],
     ['un alta sin referencia', [ALTA, create({}, { reference: undefined, requests: [{ method: 'POST', path: '/api/creditos', fields: { titular: 'Ana Prueba' } }] }), ...CAJA, pay()], 'flow_step_invalid'],
   ])('ni pregunta si el caso lleva %s', async (_name, steps, code) => {
     cases = { alta: steps };

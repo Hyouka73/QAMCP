@@ -10,7 +10,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate, pageTokens } from './browser-gate.js';
-import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, recordAddress, rowsMatch, safeText, sameAction,
+import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, recordAddress, rowsMatch, safeKeeping, safeText, sameAction,
   statesCurrency, stepAmount, type Creation, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
@@ -180,7 +180,7 @@ async function capture(page: Page, folder: string, name: string, selector?: stri
 interface Settled { readonly state: OperationState; readonly detail: Readonly<Record<string, unknown>> }
 
 /** Espera a que el sistema diga qué pasó. Lo que no está claro es `incierta`, nunca un fallo. */
-async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses: readonly number[], answerMs: number): Promise<Settled> {
+async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses: readonly number[], answerMs: number, reference: string): Promise<Settled> {
   const until = Date.now() + answerMs;
   const said = async (text: string | undefined) => text !== undefined && await shows(page, step.result.selector, text);
   const confirmed = async () => (await page.locator(step.result.selector).allInnerTexts().catch(() => [] as string[])).some(item => clearlyDone(normalText(item), step.result.success));
@@ -209,7 +209,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
   if (answer === 'success' && complete) {
     if (step.result.rows) {
       const rows = await Promise.all((await page.locator(step.result.rows).all()).map(async row =>
-        ({ resultado: safeText(await row.innerText(), ROW_MAX), hecho: await rowDone(row, step.result.rowStatus!, step.result.success) })));
+        ({ resultado: safeKeeping(await row.innerText(), [reference], ROW_MAX), hecho: await rowDone(row, step.result.rowStatus!, step.result.success) })));
       const done = rows.filter(row => row.hecho).length;
       const destinatarios = rows.slice(0, 500);
       return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
@@ -242,16 +242,6 @@ async function recordProblem(context: FlowContext, page: Page, { id, reference, 
         if (await look(file, selector) !== normalText(value)) return 'created_record_mismatch';
       }
       for (const reading of [record.payments, record.balance]) if (reading && await look(file, reading.selector) !== normalText(reading.value)) return 'created_has_payments';
-      if (!record.payments && !record.balance) {
-        // Los menús y los botones dicen lo que se puede hacer, no lo que tiene la ficha.
-        const text = await file.locator('body').evaluate(node => {
-          interface Node { cloneNode(deep: boolean): Node; querySelectorAll(query: string): ArrayLike<{ remove(): void }>; textContent: string | null }
-          const copy = (node as unknown as Node).cloneNode(true);
-          for (const item of Array.from(copy.querySelectorAll('nav, a, button, [role="button"], script, style'))) item.remove();
-          return copy.textContent ?? '';
-        });
-        if (/pago|abono|saldo|cobro|payment|balance/i.test(text)) return 'created_payments_unchecked';
-      }
       return file.url() === url ? undefined : 'created_record_mismatch';
     });
   } catch (error) { return context.signal.aborted ? 'cancelled' : error instanceof FlowPlanError ? error.code : 'created_record_mismatch'; }
@@ -264,6 +254,8 @@ class FlowRun {
   private readonly origins = new Map<string, string>();
   readonly traces = new Map<string, StepTrace[]>();
 
+  /** Las que puso QAP en esta prueba. */
+  private readonly references: string[] = [];
   private operationId: string | undefined;
   private seen: { expected: string; observed: string } | undefined;
 
@@ -365,13 +357,14 @@ class FlowRun {
   }
 
   private async text(selector: string): Promise<string> {
-    return safeText((await this.page.locator(selector).allInnerTexts().catch(() => [] as string[])).join(' ')) || '(sin texto)';
+    return safeKeeping((await this.page.locator(selector).allInnerTexts().catch(() => [] as string[])).join(' '), this.references) || '(sin texto)';
   }
 
   private async runEffect(caseId: string, index: number, step: EffectStep, target?: Made): Promise<void> {
     const { page, gate, context: { store, log, role, scope, folder, signal, grantedAt, answerMs = 15_000 } } = this;
     const operationId = randomUUID();
     const reference = `QAP-${operationId.slice(0, 8).toUpperCase()}`;
+    this.references.push(reference);
     const actionIndex = this.plan.actions.findIndex(item => item.caseId === caseId && item.stepIndex === index);
     if (step.reference) await page.locator(step.reference).fill(reference).catch(() => { throw unsure('element_not_found'); });
     const approved = this.plan.actions[actionIndex].step;
@@ -435,7 +428,7 @@ class FlowRun {
     let settled: Settled;
     try {
       await page.locator(step.selector).click({ noWaitAfter: true, timeout: 5000 }).catch(() => undefined);
-      settled = await settle(page, step, gate, statuses, answerMs);
+      settled = await settle(page, step, gate, statuses, answerMs, reference);
     } catch { settled = { state: 'incierta', detail: { motivo: 'interrumpida' } }; }
     finally { gate.disarm(); page.off('response', listen); }
 
@@ -497,11 +490,11 @@ export async function checkUncertain(context: Pick<FlowContext, 'session' | 'sco
       if (await rows.count() !== 1) continue;
       const row = normalText(await rows.innerText());
       if (!await rowDone(rows, lookup.status, lookup.success)) {
-        const encontrado = safeText(row, ROW_MAX);
+        const encontrado = safeKeeping(row, [operation.reference], ROW_MAX);
         if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
         continue;
       }
-      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(row, ROW_MAX),
+      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeKeeping(row, [operation.reference], ROW_MAX),
         despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
     }
   });

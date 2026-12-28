@@ -20,7 +20,6 @@ const MOTIVES: Readonly<Record<string, string>> = {
   created_has_payments: 'La ficha de lo creado no dice que esté sin pagos: no se le pagó.',
   created_id_invalid: 'Se creó, pero la respuesta del sistema no trae un identificador claro con la forma acordada: no se le puede pagar.',
   created_id_known: 'El sistema devolvió un identificador que ya constaba de antes: no se le paga.',
-  created_payments_unchecked: 'La ficha de lo creado habla de pagos o de saldo, y el caso no dice cómo comprobarlos: no se le pagó.',
   created_record_mismatch: 'La ficha de lo creado no se pudo abrir o no coincide: no se le pagó.',
   created_reference_mismatch: 'Se creó, pero el sistema no devolvió la referencia de QAP: no se sabe si es lo mismo y no se le paga.',
   currency_unknown: 'La pantalla no dice qué moneda es, y la petición tampoco.',

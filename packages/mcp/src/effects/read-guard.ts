@@ -30,6 +30,10 @@ export const isMoneyField = ([name, value]: NamedValue) => isMoneyName(name) || 
 export const movesMoney = (fields: readonly NamedValue[]): boolean =>
   fields.some((field, at) => isMoneyField(field) && fields.some(([other], place) => place !== at && isPlaceName(other)));
 
+/** «tipo_credito = nómina» dice de qué clase es, no a quién va. Con un número largo dentro ya no se cree. */
+export const isKindField = ([name, value]: NamedValue) => value !== undefined && !/\d(?:[ .-]?\d){3}|\{\{/.test(value) &&
+  (/^(?:tipo|type|clase)$/.test(words(name)[0] ?? '') || /^(?:tipo|type)$/.test(words(name).at(-1) ?? ''));
+
 const ASSET = /\.(?:css|js|mjs|otf|ttf|woff2?)$/i;
 const ASSET_TYPES = new Set(['script', 'stylesheet', 'font']);
 /** «/pagar», «/creditos/pagar» o «/registrar-pago»: una sección como mucho, y la acción al final. */
