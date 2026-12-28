@@ -31,6 +31,11 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - `qap_session_plan` acepta `desde_inventario` con la petición de la persona. Arma el plan con lo ya explorado, sin preguntar por el objetivo, los roles ni los flujos. Lo que la persona no dijo queda como supuesto en `por_confirmar`, para contarlo junto al final, y no cuenta como confirmado.
 - Después de entrar, QAP comprueba la sesión con su propio tiempo y repite una vez una carga que falla, sin volver a enviar la contraseña. Si no puede comprobarla, `session_check` dice en qué paso se detuvo. También admite sistemas que guardan la sesión solo en la pestaña, portadas lentas, contenido flotante y páginas que cancelan sus propias peticiones.
 - Al explorar, QAP también ofrece las secciones de un submenú plegado cuando solo la clase del bloque dice que es un menú. El filtro de acciones no cambia.
+- Al explorar, QAP deja sin abrir las secciones que mueven dinero (traspasos, condonaciones, dispersiones, reversas, desembolsos, castigos, bonificaciones, refinanciamientos y cortes de caja), en singular y plural.
+- Una pantalla que dice «Permisos insuficientes» ya no cuenta como sección vista.
+- Al explorar, arrancan las páginas que generan código al abrirse, salvo que el propio sistema lo prohíba: su política se aplica junto a la de QAP. Si lo prohíbe, la sección queda como no vista. Los envíos, los formularios y los demás dominios siguen bloqueados.
+- De cada envío que QAP bloquea al explorar se anota la sección y la forma, con nombres de campo y tipos y sin valores. Un nombre solo se escribe si está en el código del propio sistema o en una lista corta; si no, sale `{…}`.
+- Al explorar tampoco se abren liquidaciones, reestructuraciones, transferencias, retiros, devoluciones, reembolsos, autorizaciones, timbrado ni ajustes. «Cuentas por cobrar» sí se ofrece.
 - El navegador que inicia sesión no usa HTTP/2 ni HTTP/3. Con ellos, si la conexión se cortaba, el propio navegador podía enviar la contraseña dos o más veces.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.

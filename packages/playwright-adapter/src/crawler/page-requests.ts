@@ -6,9 +6,15 @@ export type BlockedRequestReason = 'puede_cambiar_datos' | 'otro_dominio' | 'par
   | 'sin_permiso' | 'limite' | 'sin_respuesta';
 
 /** A request of the page that got no data. The address has no parameters and no part that may identify a record or a person. */
-export interface BlockedPageRequest { method: string; address: string; reason: BlockedRequestReason; count: number }
+export interface BlockedPageRequest { method: string; address: string; reason: BlockedRequestReason; count: number;
+  /** The section that asked for it. */
+  page?: string;
+  /** Names and types of what a write carried, without values. */
+  shape?: string }
 
-const MAX_BLOCKED = 60;
+const MAX_BLOCKED = 120;
+const MAX_SHAPE_BYTES = 65_536;
+const MAX_FIELDS = 40;
 const DATA = new Set(['fetch', 'xhr']);
 
 /** Limits apart from those of the documents: a modern page loads megabytes of code before it shows anything. Bodies stay in memory. */
@@ -48,17 +54,64 @@ export function publicAddress(value: string, origin: string, redact: (text: stri
   } catch { return '{…}'; }
 }
 
+/** Names that say nothing about a person and that a page may write without a script file. */
+const COMMON_FIELDS = new Set(('_method _token action columns csrf_token data dir draw fields filter filters from id ids items length limit name offset order page pageSize page_size ' +
+  'params per_page q query search size sort start status to type value values variables operationName').split(' '));
+
+/**
+ * Words written in the script files of the system. A field keeps its name only if it is one of them or a common one:
+ * a page may use a value as a name, and nothing in the name itself tells the difference.
+ */
+export class FieldNames {
+  private readonly words = new Set<string>();
+  learn(source: string): void { for (const [word] of source.matchAll(/[\w$]+(?:-[\w$]+)*/g)) for (const item of [word, ...word.split('-')]) if (item.length <= 41) this.words.add(item); }
+  show(name: string): string { return COMMON_FIELDS.has(name) || (/^[a-z_$][\w$-]{0,40}$/i.test(name) && !/\d{3}/.test(name) && this.words.has(name)) ? name : '{…}'; }
+}
+
+function shapeOf(value: unknown, names: FieldNames, depth = 0): string {
+  if (value === null) return 'nulo';
+  if (Array.isArray(value)) return value.length ? `[${depth < 4 ? shapeOf(value[0], names, depth + 1) : '…'}]` : '[]';
+  if (typeof value !== 'object') return typeof value === 'number' ? 'número' : typeof value === 'boolean' ? 'sí/no' : 'texto';
+  if (depth >= 4) return '{…}';
+  const fields = Object.entries(value);
+  return `{ ${fields.slice(0, MAX_FIELDS).map(([name, item]) => `${names.show(name)}: ${shapeOf(item, names, depth + 1)}`).join(', ')}${fields.length > MAX_FIELDS ? ', …' : ''} }`;
+}
+
+/** The names and types that a person needs to recognize a request. A value never gets here, not even shortened. */
+export function requestShape(body: string | null, contentType = '', known = new FieldNames()): string {
+  if (!body) return 'sin contenido';
+  if (body.length > MAX_SHAPE_BYTES) return 'demasiado grande para leerlo';
+  if (/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType) || /^\s*[[{]/.test(body)) {
+    try { return shapeOf(JSON.parse(body), known); } catch { return 'contenido que QAP no sabe leer'; }
+  }
+  if (!/^application\/x-www-form-urlencoded\b/i.test(contentType)) return 'contenido que QAP no sabe leer';
+  const names = [...new Set(body.split('&').filter(Boolean).map(part => {
+    // Without "=" it may be a loose text, or the end of a value that contains "&".
+    if (!part.includes('=')) return '{…}';
+    let name = part.slice(0, part.indexOf('=')).replaceAll('+', ' ');
+    try { name = decodeURIComponent(name); } catch { return '{…}'; }
+    // "filtro[oficina][]" is made of names as well.
+    return name.split(/[[\].]+/).filter(Boolean).map(item => known.show(item)).join('.') || '{…}';
+  }))];
+  return `formulario { ${names.slice(0, MAX_FIELDS).map(name => name + ': texto').join(', ')}${names.length > MAX_FIELDS ? ', …' : ''} }`;
+}
+
 export class BlockedPageRequests {
+  /** Address of the section that is open now. */
+  page = '';
+  readonly names = new FieldNames();
   private readonly found = new Map<string, BlockedPageRequest>();
   total = 0;
   constructor(private readonly origin: string, private readonly redact: (text: string) => string) {}
-  add(method: string, url: string, reason: BlockedRequestReason): void {
+  add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }): void {
     this.total++;
     const address = publicAddress(url, this.origin, this.redact);
-    const key = [method, address, reason].join(' ');
+    const page = this.page && publicAddress(this.page, this.origin, this.redact);
+    const shape = body && this.redact(requestShape(body.data, body.type, this.names)).slice(0, 1000);
+    const key = [method, address, reason, page, shape].join(' ');
     const item = this.found.get(key);
     if (item) item.count++;
-    else if (this.found.size < MAX_BLOCKED) this.found.set(key, { method, address, reason, count: 1 });
+    else if (this.found.size < MAX_BLOCKED) this.found.set(key, { method, address, reason, count: 1, ...(page ? { page } : {}), ...(shape ? { shape } : {}) });
   }
   list(): BlockedPageRequest[] { return [...this.found.values()]; }
 }

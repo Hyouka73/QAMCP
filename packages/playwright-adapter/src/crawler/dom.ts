@@ -144,7 +144,12 @@ export async function extractDom(page: Page, limit: number) {
         (el.matches(ITEM) && el.querySelector('ul,ol,[role="menu"],[role="group"]') !== null);
       items.push({ name: label.slice(0, 120), kind: folds ? 'desplegable' : 'sin_direccion' });
     }
-    return { controls, links, unopened: { items, total: unopened, menu_found: menus.size > 0, outside_menu: outside },
+    // Some systems answer 200 and say it on the page. The whole title has to say it: "Accesos denegados" can be a report.
+    const DENIED = /^(?:error )?(?:403 )?(?:permisos? insuficientes?|sin permisos?(?: suficientes?)?|(?:acceso|permiso) (?:denegado|restringido|no autorizado)|no autorizado|(?:usted )?no (?:tienes?|cuentas? con) (?:los )?(?:permisos?|acceso|autorizacion)(?: (?:suficientes?|necesarios?))?(?: (?:para|a) .{1,80})?|access denied|permission denied|forbidden|(?:insufficient|not enough) permissions?|(?:you are )?not authorized|unauthorized|you (?:do not|don t) have (?:permission|access)(?: to .{1,80})?)$/;
+    const denied = Array.from(document.querySelectorAll('h1,h2,h3,h4,[role="heading"],[role="alert"]')).some(el => !menuOf(el) && el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility !== 'hidden' && el.closest('dialog,[role="dialog"]') === null &&
+      DENIED.test((el.textContent ?? '').slice(0, 300).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z\d]+/).filter(Boolean).join(' ')));
+    return { controls, links, denied, unopened: { items, total: unopened, menu_found: menus.size > 0, outside_menu: outside },
       menus: Math.min(limit, document.querySelectorAll('nav,[role="navigation"],[role="menu"],[role="menubar"]').length),
       headings: Math.min(limit, document.querySelectorAll('h1,h2,h3,h4,h5,h6').length),
       forms: forms.map((form, index): ObservedView['forms'][number] => ({ index,

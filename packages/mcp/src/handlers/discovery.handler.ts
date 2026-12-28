@@ -855,6 +855,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
             state: r.state,
             depth: r.depth,
             ...(r.http_status !== undefined ? { http_status: r.http_status } : {}),
+            ...(r.page_code ? { page_code: r.page_code } : {}),
             ...(sanitizeDossierText(r.reason, 120) ? { reason: sanitizeDossierText(r.reason, 120) } : {}),
             ...(r.view_id ? { view_id: r.view_id } : {}),
             ...(initialInventory && r.resumable ? { resumable: true } : {}),

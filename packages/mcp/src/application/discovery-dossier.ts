@@ -39,6 +39,8 @@ export interface DiscoveryDossierRoute {
   readonly link_place?: string;
   /** Why the section was chosen from the noted links. */
   readonly chosen_because?: string;
+  /** Whether the system lets this page generate code while it opens: permite, no_dice or prohibe. */
+  readonly page_code?: string;
 }
 
 export interface DiscoveryDossierRelation {
@@ -133,7 +135,7 @@ export interface DiscoveryDossierCanonical {
     /** The sections to open were already chosen, even if the choice was none. */
     readonly selection_done?: boolean;
     /** Requests of the pages that got no data. Addresses have no parameters. */
-    readonly blocked_requests?: { readonly total: number; readonly items: ReadonlyArray<{ readonly method: string; readonly address: string; readonly reason: string; readonly count: number }> };
+    readonly blocked_requests?: { readonly total: number; readonly items: ReadonlyArray<{ readonly method: string; readonly address: string; readonly reason: string; readonly count: number; readonly page?: string; readonly shape?: string }> };
     readonly modules?: readonly { readonly key: string; readonly paths: readonly string[]; readonly status: 'inferred' }[];
   };
 }
@@ -249,6 +251,7 @@ export function computeDossierContentHash(dossier: DiscoveryDossierCanonical): s
       ...(r.link_name ? { link_name: r.link_name } : {}),
       ...(r.link_place ? { link_place: r.link_place } : {}),
       ...(r.chosen_because ? { chosen_because: r.chosen_because } : {}),
+      ...(r.page_code ? { page_code: r.page_code } : {}),
       view_index: r.view_id ? (viewIndexById.get(r.view_id) ?? -1) : -1,
     })),
     relations: dossier.relations ?? [],
@@ -311,11 +314,14 @@ export function buildPublishedModuleDocRepoPath(
   return `.qa/discovery/${buildPublishedModuleDocRelativeToIndex(revision)}`;
 }
 
+const PAGE_CODE: Readonly<Record<string, string>> = { permite: 'El sistema lo permite', no_dice: 'El sistema no dice nada', prohibe: 'El sistema lo prohíbe' };
+
 const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
   ACTION_LINK_NOT_VISITED: 'Sin visitar: su dirección o su nombre sugiere una acción',
   FORM_LINK_NOT_VISITED: 'Sin visitar: parece abrir un formulario de alta o edición',
   UNCLEAR_LINK_NOT_VISITED: 'Sin visitar: no queda claro qué hace',
   OBSERVED_LINK_NOT_VISITED: 'Anotado sin visitar',
+  PAGE_CODE_FORBIDDEN: 'Sin ver: el propio sistema no permite el código que esta página genera al abrirse',
   PAGE_LEFT_BY_BLOCKED_NAVIGATION: 'Sin ver: la página abrió otra dirección o una descarga por su cuenta y QAP lo impidió',
 };
 
@@ -363,6 +369,7 @@ export function unopenedMenu(dossier: DiscoveryDossierCanonical) {
     !menuFound ? 'QAP no reconoció ningún menú en las páginas que leyó.' : '',
     outside ? `Fuera del menú, una misma página llega a tener ${outside} ${outside === 1 ? 'botón o elemento parecido' : 'botones o elementos parecidos'} que QAP no pulsó.` : '',
     dataBlocked ? `Las páginas pidieron datos que no llegaron${dossier.inventory?.blocked_requests ? ` (${dossier.inventory.blocked_requests.total} peticiones)` : ''}, así que puede faltar parte de su menú o de su contenido.` : '',
+    dossier.limitations.includes('INVENTORY_PAGE_CODE_NOT_RUN') ? 'Parte de las páginas no llegó a mostrarse: su código genera más código al abrirse y el propio sistema no lo permite. Lo que falte ahí no se vio.' : '',
   ].filter(Boolean).join(' ');
   return { items: [...items.values()], total, unnamed: unnamed + uncounted, outside, menuFound, dataBlocked, notice };
 }
@@ -430,9 +437,13 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
     const requests = dossier.inventory.blocked_requests;
     if (requests) {
       lines.push('## Datos que QAP no dejó pasar', '', `Las páginas hicieron ${requests.total} peticiones que no recibieron datos, así que parte de su contenido puede faltar.`, '',
-        '| Tipo | Dirección | Por qué | Veces |', '| --- | --- | --- | --- |',
-        ...requests.items.map(item => `| ${item.method === '?' ? '-' : item.method} | \`${item.address.replace(/[|`]/g, '')}\` | ${BLOCKED_REASONS[item.reason] ?? '-'} | ${item.count} |`), '');
+        'La forma son nombres de campo y tipos. QAP no guarda los valores.', '',
+        '| Sección | Tipo | Dirección | Forma | Por qué | Veces |', '| --- | --- | --- | --- | --- | --- |',
+        ...requests.items.map(item => `| ${item.page ? `\`${item.page.replace(/[|`]/g, '')}\`` : '-'} | ${item.method === '?' ? '-' : item.method} | \`${item.address.replace(/[|`]/g, '')}\` | ${item.shape ? `\`${item.shape.replace(/[|`]/g, '')}\`` : '-'} | ${BLOCKED_REASONS[item.reason] ?? '-'} | ${item.count} |`), '');
     }
+    const coded = Object.entries(PAGE_CODE).map(([key, text]) => ({ text, paths: dossier.routes.filter(r => r.page_code === key && r.authorized_pathname).map(r => '\u0060' + r.authorized_pathname + '\u0060') }))
+      .filter(item => item.paths.length);
+    if (coded.length) lines.push('## Código que las páginas generan al abrirse', '', ...coded.map(item => `- ${item.text}: ${item.paths.join(', ')}`), '');
     lines.push('## Agrupaciones funcionales candidatas', '');
     for (const module of dossier.inventory.modules ?? []) {
       lines.push(`- \u0060${module.key}\u0060 (inferido) · ${module.paths.map(path => '\u0060' + path + '\u0060').join(', ')}`);

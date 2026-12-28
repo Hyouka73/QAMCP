@@ -66,11 +66,11 @@ export function mergeInitialInventory(
     paths.push(route.authorized_pathname);
     groups.set(key, paths);
   }
-  const blocked = new Map<string, { method: string; address: string; reason: string; count: number }>();
+  const blocked = new Map<string, { method: string; address: string; reason: string; count: number; page?: string; shape?: string }>();
   for (const { items } of [previous?.inventory?.blocked_requests, batch.inventory?.blocked_requests].flatMap(item => item ?? [])) {
     for (const item of items) {
-      const key = [item.method, item.address, item.reason].join(' ');
-      if (blocked.has(key) || blocked.size < 120) blocked.set(key, { ...item, count: item.count + (blocked.get(key)?.count ?? 0) });
+      const key = [item.method, item.address, item.reason, item.page, item.shape].join(' ');
+      if (blocked.has(key) || blocked.size < 240) blocked.set(key, { ...item, count: item.count + (blocked.get(key)?.count ?? 0) });
     }
   }
   const blockedTotal = (previous?.inventory?.blocked_requests?.total ?? 0) + (batch.inventory?.blocked_requests?.total ?? 0);
@@ -127,7 +127,7 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
   const incomplete = Boolean(dossier?.inventory?.truncated || unopened?.total || dossier?.inventory?.restricted_routes ||
     routes.some(route => route.state !== 'visited' && route.state !== 'redirected') ||
     dossier?.views.some(view => view.truncated || view.state === 'loading_or_script_dependent') ||
-    dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' ||
+    dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' || limitation === 'INVENTORY_PAGE_CODE_NOT_RUN' ||
       limitation === 'INVENTORY_API_OUTSIDE_ALLOWLIST'));
   return {
     state: authRequired || !visited ? 'BLOCKED' as const : incomplete ? 'PARTIAL_READY' as const : 'READY' as const,
@@ -139,7 +139,8 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
     ...(unopened?.total ? { menu_sin_abrir: unopened.items.slice(0, maxListedLinks).map(item => ({ nombre: item.name, motivo: item.kind,
       ...(item.action ? { parece_accion: true } : {}) })), menu_sin_abrir_total: unopened.total } : {}),
     ...(dossier?.inventory?.blocked_requests ? { peticiones_sin_datos: dossier.inventory.blocked_requests.items.slice(0, 40).map(item => ({
-      tipo: item.method, direccion: item.address, motivo: item.reason, veces: item.count })), peticiones_sin_datos_total: dossier.inventory.blocked_requests.total } : {}),
+      tipo: item.method, direccion: item.address, motivo: item.reason, veces: item.count,
+      ...(item.page ? { seccion: item.page } : {}), ...(item.shape ? { forma: item.shape } : {}) })), peticiones_sin_datos_total: dossier.inventory.blocked_requests.total } : {}),
     ...(unopened?.notice ? { aviso_cobertura: unopened.notice } : {}),
     auth_required: authRequired,
     resumable_routes: pending,
