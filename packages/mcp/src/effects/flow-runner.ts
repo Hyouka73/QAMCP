@@ -1,0 +1,311 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+
+import type { StorageState } from '@qap/auth';
+import { captureFocusedOrFallbackScreenshot } from '@qap/playwright-runner';
+import { chromium, type Browser, type Page } from 'playwright-core';
+
+import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
+import type { QapRole } from '../roles/policy.js';
+
+import { BrowserGate } from './browser-gate.js';
+import { canonicalAmount, cents, classifyEffect, effectMatches, maskNumbers, normalText, readAmount, safeText,
+  type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
+import type { Operation, OperationLog, OperationState } from './operation-log.js';
+
+export type CaseOutcome = 'pasa' | 'falla' | 'sin_comprobar';
+export interface CaseReport {
+  readonly caso: string;
+  readonly resultado: CaseOutcome;
+  readonly motivo?: string;
+  readonly paso?: number;
+  readonly sin_ejecutar?: number;
+}
+export interface FlowReport { readonly casos: readonly CaseReport[]; readonly cambios_impedidos: readonly string[] }
+
+export interface FlowContext {
+  readonly store: PermissionStore;
+  readonly log: OperationLog;
+  readonly role: QapRole;
+  readonly scope: PermissionScope;
+  readonly folder: string;
+  readonly session: StorageState | null;
+  readonly signal: AbortSignal;
+  /** Tiempo que se espera la respuesta del sistema a una acción. */
+  readonly answerMs?: number;
+}
+
+/** Un motivo por el que el caso no sigue. `falla` es solo para lo que el sistema hizo mal. */
+class Stop extends Error {
+  constructor(readonly outcome: 'falla' | 'sin_comprobar', readonly reason: string) { super(reason); }
+}
+const unsure = (reason: string) => new Stop('sin_comprobar', reason);
+const STEP_MS = 10_000;
+
+export async function openBrowser(signal: AbortSignal): Promise<Browser> {
+  for (const channel of [undefined, 'chrome', 'msedge'] as const) {
+    signal.throwIfAborted();
+    try { return await chromium.launch({ ...(channel ? { channel } : {}), headless: true, timeout: 10_000 }); } catch { /* Se prueba el siguiente. */ }
+  }
+  throw unsure('browser_not_available');
+}
+
+/** Un navegador aislado con las dos barreras puestas antes de abrir nada. */
+export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 'scope' | 'signal'>, run: (page: Page, gate: BrowserGate) => Promise<T>): Promise<T> {
+  const browser = await openBrowser(context.signal);
+  const close = () => { void browser.close().catch(() => undefined); };
+  context.signal.addEventListener('abort', close, { once: true });
+  try {
+    const page = await (await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false,
+      ...(context.session ? { storageState: context.session as never } : {}) })).newPage();
+    page.setDefaultTimeout(STEP_MS);
+    page.on('dialog', dialog => { void dialog.dismiss().catch(() => undefined); });
+    return await run(page, await BrowserGate.install(page, context.scope.origin));
+  } finally {
+    context.signal.removeEventListener('abort', close);
+    await browser.close().catch(() => undefined);
+  }
+}
+
+/** Texto o valor de un elemento único y visible. */
+async function look(page: Page, selector: string): Promise<string> {
+  const found = page.locator(selector);
+  await found.first().waitFor({ state: 'visible' }).catch(() => { throw unsure('element_not_found'); });
+  if (await found.count() !== 1) throw unsure('element_not_unique');
+  return normalText(await found.evaluate(node => {
+    const element = node as unknown as { value?: unknown; tagName: string; innerText?: string; getAttribute(name: string): string | null;
+      selectedOptions?: ArrayLike<{ text: string }> };
+    if (element.tagName === 'SELECT') return element.selectedOptions?.[0]?.text ?? '';
+    return ['INPUT', 'TEXTAREA'].includes(element.tagName) ? String(element.value ?? '') : element.innerText || element.getAttribute('aria-label') || '';
+  }));
+}
+const shows = async (page: Page, selector: string, text: string) =>
+  (await page.locator(selector).allInnerTexts().catch(() => [] as string[])).some(item => normalText(item).includes(text));
+
+/** Compara lo que hay en pantalla con lo que aceptó la persona. Devuelve por qué no coincide. */
+async function mismatch(page: Page, step: EffectStep): Promise<string | undefined> {
+  const label = await look(page, step.selector);
+  if (label !== normalText(step.label)) return 'label_changed';
+  if (!await page.locator(step.selector).isEnabled()) return 'button_disabled';
+  if (!effectMatches(step.effect, label, ...step.requests.map(item => item.path))) return 'effect_kind_mismatch';
+  if (step.amount && readAmount(await look(page, step.amount.selector), step.amount.currency) !== cents(step.amount.value)) return 'amount_changed';
+  for (const [reading, code] of [[step.destination, 'destination_changed'], [step.object, 'object_changed']] as const) {
+    if (reading && await look(page, reading.selector) !== normalText(reading.value)) return code;
+  }
+  if (step.recipients && await page.locator(step.recipients.selector).count() !== step.recipients.count) return 'recipients_changed';
+  return undefined;
+}
+
+const encoded = (values: ReadonlyMap<string, string>, text: string, address: boolean) =>
+  text.replace(/\{\{([^}]*)\}\}/g, (_, name: string) => (address ? encodeURIComponent(values.get(name) ?? '') : values.get(name) ?? ''));
+
+/** Sustituye {{nombre}} por lo que QAP leyó antes en pantalla. */
+function resolveStep<T extends FlowStep>(step: T, values: ReadonlyMap<string, string>): T {
+  const walk = (value: unknown, key = ''): unknown => {
+    if (typeof value === 'string') return encoded(values, value, key === 'url' || key === 'path');
+    if (Array.isArray(value)) return value.map(item => walk(item, key));
+    return value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, walk(item, name)])) : value;
+  };
+  return walk(step) as T;
+}
+
+async function capture(page: Page, folder: string, name: string, selector?: string): Promise<string | null> {
+  return (await captureFocusedOrFallbackScreenshot({ page, projectRoot: folder, screenshotsDir: join(folder, '.qa', 'reports', 'screenshots'),
+    filename: name, ...(selector ? { selector } : {}) })).relativePath;
+}
+
+interface Settled { readonly state: OperationState; readonly detail: Readonly<Record<string, unknown>> }
+
+/** Espera a que el sistema diga qué pasó. Lo que no está claro es `incierta`, nunca un fallo. */
+async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses: readonly number[], answerMs: number): Promise<Settled> {
+  const until = Date.now() + answerMs;
+  const said = async (text: string | undefined) => text !== undefined && await shows(page, step.result.selector, text);
+  let answer: 'success' | 'failure' | undefined;
+  while (Date.now() < until && !page.isClosed()) {
+    if (gate.passed) {
+      const [good, bad] = [await said(step.result.success), await said(step.result.failure)];
+      if (good || bad) { answer = good && bad ? undefined : good ? 'success' : 'failure'; break; }
+      if (statuses.some(status => status >= 400)) break;
+    }
+    await new Promise(done => setTimeout(done, 100));
+  }
+  const respuesta = statuses.length ? { respuesta: [...statuses] } : {};
+  if (!gate.disarm()) return { state: 'rechazada', detail: { motivo: 'request_not_allowed', ...respuesta } };
+  const complete = statuses.length > 0 && statuses.every(status => status < 400);
+  // Un 4xx es un «no» del sistema, salvo los que pueden llegar con la operación ya hecha.
+  const refused = statuses.length > 0 && statuses.every(status => status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status));
+  if (answer === 'success' && complete) {
+    if (step.result.rows) {
+      const rows = (await page.locator(step.result.rows).allInnerTexts()).map(normalText);
+      const done = rows.filter(row => row.includes(step.result.success)).length;
+      const destinatarios = rows.slice(0, 500).map(row => ({ resultado: safeText(row), hecho: row.includes(step.result.success) }));
+      return { state: rows.length === step.recipients?.count && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
+    }
+    return { state: 'confirmada', detail: respuesta };
+  }
+  if (refused || (answer === 'failure' && statuses.length > 0 && statuses.every(status => status < 500))) return { state: 'fallida', detail: { motivo: 'system_refused', ...respuesta } };
+  return { state: 'incierta', detail: { motivo: statuses.length ? 'answer_unclear' : 'no_answer', ...respuesta } };
+}
+
+class FlowRun {
+  private readonly values = new Map<string, string>();
+  /** Captura → operación que la produjo, para enlazar las reversas. */
+  private readonly origins = new Map<string, string>();
+
+  constructor(private readonly page: Page, private readonly gate: BrowserGate, private readonly context: FlowContext,
+    private readonly plan: FlowPlan, private readonly flowId: string) {}
+
+  async runCase(position: number): Promise<CaseReport> {
+    const { caseId, steps } = this.plan.cases[position];
+    let index = 0;
+    try {
+      for (; index < steps.length; index += 1) {
+        this.context.signal.throwIfAborted();
+        await this.runStep(caseId, index, steps[index]);
+      }
+      // Sin una comprobación de lo esperado no hay nada que dar por bueno.
+      return steps.some(step => step.type === 'assert') ? { caso: caseId, resultado: 'pasa' } : { caso: caseId, resultado: 'sin_comprobar', motivo: 'no_assertion' };
+    } catch (error) {
+      const stop = error instanceof Stop ? error : unsure(this.context.signal.aborted ? 'cancelled' : 'technical_error');
+      return { caso: caseId, resultado: stop.outcome, motivo: stop.reason, paso: index + 1, sin_ejecutar: steps.length - index - 1 };
+    }
+  }
+
+  private async runStep(caseId: string, index: number, raw: FlowStep): Promise<void> {
+    for (const [, name] of JSON.stringify(raw).matchAll(/\{\{([^}]*)\}\}/g)) if (!this.values.has(name)) throw unsure('previous_action_missing');
+    const { page } = this;
+    const step = resolveStep(raw, this.values);
+    if (step.type === 'effect') return this.runEffect(caseId, index, step);
+    if (step.type === 'navigate') {
+      const response = await page.goto(step.url, { waitUntil: 'load' }).catch(() => null);
+      if (!response || response.status() >= 400) throw unsure('page_not_available');
+      return;
+    }
+    if (step.type === 'fill') { await page.locator(step.selector).fill(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
+    if (step.type === 'select') { await page.locator(step.selector).selectOption(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
+    if (step.type === 'waitFor') { await page.locator(step.selector).first().waitFor({ state: 'visible' }).catch(() => { throw unsure('element_not_found'); }); return; }
+    if (step.type === 'click') {
+      // Un clic sin declarar no puede ser una acción con efecto disfrazada.
+      if (classifyEffect(await look(page, step.selector)) !== 'unknown') throw unsure('undeclared_effect');
+      await page.locator(step.selector).click();
+      return;
+    }
+    const until = Date.now() + 5000;
+    const holds = async () => {
+      if (step.assertion_type === 'exists') return await page.locator(step.selector).count() > 0;
+      if (step.assertion_type === 'visible') return await page.locator(step.selector).first().isVisible();
+      const texts = (await page.locator(step.selector).allInnerTexts()).map(normalText);
+      return texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected))));
+    };
+    while (!await holds()) {
+      if (Date.now() > until) throw new Stop('falla', 'expected_not_met');
+      await page.waitForTimeout(100);
+    }
+  }
+
+  private async runEffect(caseId: string, index: number, step: EffectStep): Promise<void> {
+    const { page, gate, context: { store, log, role, scope, folder, signal, answerMs = 15_000 } } = this;
+    const operationId = randomUUID();
+    const reference = `QAP-${operationId.slice(0, 8).toUpperCase()}`;
+    const actionIndex = this.plan.actions.findIndex(item => item.caseId === caseId && item.stepIndex === index);
+    if (step.reference) await page.locator(step.reference).fill(reference).catch(() => { throw unsure('element_not_found'); });
+    const approved = this.plan.actions[actionIndex].step;
+    const reverts = approved.reverts ? this.origins.get(approved.reverts) ?? null : null;
+    if (approved.reverts && !reverts) throw unsure('previous_action_missing');
+
+    const problem = await mismatch(page, step);
+    const data: Record<string, string | number> = {
+      ...(step.destination ? { destino: safeText(step.destination.value) } : {}), ...(step.object ? { objeto: safeText(step.object.value) } : {}),
+      ...(step.recipients ? { destinatarios: step.recipients.count } : {}),
+      peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
+    };
+    let permission: string | undefined;
+    if (!problem) {
+      if (await shows(page, step.result.selector, step.result.success)) permission = 'result_already_visible';
+      else {
+        try { await store.reserve(role, scope, { flowId: this.flowId, digest: this.plan.digest }, actionIndex); }
+        catch (error) { permission = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'permission_failed'; }
+      }
+    }
+    // La acción ya está gastada en el permiso: si el registro fallara aquí, no se pulsa ni se puede repetir.
+    if (permission !== 'action_already_used') {
+      log.prepare(scope, {
+        operationId, flowId: this.flowId, actionIndex, caseId, stepIndex: index, stepDigest: stepDigest(approved), effect: step.effect,
+        label: safeText(step.label), page: maskNumbers(new URL(page.url()).pathname), amount: step.amount ? canonicalAmount(cents(step.amount.value)!) : null,
+        currency: step.amount?.currency ?? null, data, reference, reverts,
+      });
+    }
+    const refuse = (motivo: string): never => {
+      if (motivo !== 'action_already_used') log.add(operationId, 'rechazada', { motivo });
+      throw unsure(motivo);
+    };
+    if (problem ?? permission) refuse((problem ?? permission)!);
+
+    const before = await capture(page, folder, `operacion-${operationId}-antes`);
+    const statuses: number[] = [];
+    const listen = (response: { request(): { method(): string }; status(): number }) => {
+      if (!['GET', 'HEAD'].includes(response.request().method())) statuses.push(response.status());
+    };
+    // Todo pudo cambiar mientras se pedía permiso: se vuelve a mirar pegado al clic. Aún no ha podido salir nada.
+    const late = await mismatch(page, step).catch(() => 'screen_changed');
+    if (late) refuse(late);
+    if (signal.aborted) refuse('cancelled');
+    log.add(operationId, 'enviada', { antes: before });
+    page.on('response', listen);
+    gate.arm(step);
+    let settled: Settled;
+    try {
+      await page.locator(step.selector).click({ noWaitAfter: true, timeout: 5000 }).catch(() => undefined);
+      settled = await settle(page, step, gate, statuses, answerMs);
+    } catch { settled = { state: 'incierta', detail: { motivo: 'interrumpida' } }; }
+    finally { gate.disarm(); page.off('response', listen); }
+
+    const after = await capture(page, folder, `operacion-${operationId}-despues`).catch(() => null);
+    const receipt = step.result.receipt && settled.state === 'confirmada'
+      ? normalText(await page.locator(step.result.receipt).first().innerText({ timeout: 3000 }).catch(() => '')) : '';
+    log.add(operationId, settled.state, { ...settled.detail, ...(receipt ? { folio: receipt.length > 60 || /\d{13,}/.test(receipt) ? safeText(receipt) : receipt } : {}), despues: after });
+    if (settled.state === 'fallida') throw new Stop('falla', 'system_refused');
+    if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? 'request_not_allowed' : `operation_${settled.state}`);
+    if (step.capture) {
+      const value = await look(page, step.capture.selector);
+      if (!value || value.length > 120) throw unsure('capture_not_readable');
+      this.values.set(step.capture.name, value);
+      this.origins.set(step.capture.name, operationId);
+    }
+  }
+}
+
+export const stepDigest = (step: EffectStep) => createHash('sha256').update(JSON.stringify(step)).digest('hex');
+
+export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: string): Promise<FlowReport> {
+  return withGuardedPage(context, async (page, gate) => {
+    const run = new FlowRun(page, gate, context, plan, flowId);
+    const casos: CaseReport[] = [];
+    for (let position = 0; position < plan.cases.length; position += 1) casos.push(await run.runCase(position));
+    return { casos, cambios_impedidos: [...new Set(gate.stopped)] };
+  });
+}
+
+/**
+ * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo la referencia única que puso QAP las da por
+ * hechas; no encontrarla no prueba que no llegara, así que siguen en duda.
+ */
+export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder'>, operations: readonly Operation[],
+  steps: ReadonlyMap<string, EffectStep>): Promise<void> {
+  const pending = operations.flatMap(operation => {
+    const step = steps.get(operation.stepDigest);
+    return operation.state === 'incierta' && step?.reference && step.lookup && !step.lookup.url.includes('%7B%7B') ? [{ operation, lookup: step.lookup }] : [];
+  });
+  if (pending.length === 0) return;
+  await withGuardedPage(context, async page => {
+    for (const { operation, lookup } of pending) {
+      const response = await page.goto(lookup.url, { waitUntil: 'load' }).catch(() => null);
+      if (!response?.ok()) continue;
+      await page.locator(lookup.rows).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+      const rows = (await page.locator(lookup.rows).allInnerTexts()).filter(row => row.includes(operation.reference));
+      if (rows.length !== 1) continue;
+      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(rows[0]),
+        despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
+    }
+  });
+}

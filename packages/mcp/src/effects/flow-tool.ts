@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+
+import type { StorageState } from '@qap/auth';
+import type { ServiceTestCaseRecord } from '@qap/shared';
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+
+import { acquireProjectOperation, ProjectOperationError } from '../project-reset.js';
+import { ANSWER_TIMEOUT_MS } from '../roles/chat-test-authorizer.js';
+import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
+import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
+import { EFFECTS, FLOW_TOOL, type QapRole } from '../roles/policy.js';
+
+import { describeActions, FlowPlanError, planFlow, type EffectStep, type FlowPlan } from './flow-plan.js';
+import { checkUncertain, runFlow, stepDigest } from './flow-runner.js';
+import { OperationLog, type Operation } from './operation-log.js';
+
+const FLOW_MS = 2 * 60 * 60_000;
+
+/** Lo que las acciones con efecto necesitan de QAP. */
+export interface FlowSource {
+  caseById(projectId: string, caseId: string): ServiceTestCaseRecord | null;
+  /** `undefined`: la cuenta no tiene una sesión comprobada y vigente. */
+  session(projectId: string, account: string): StorageState | undefined;
+}
+
+export const flowTool: Tool = {
+  name: FLOW_TOOL,
+  description: 'Pruebas que cambian datos del sistema: crear, modificar, borrar, enviar, pagar, revertir y dispersar. "preparar" enseña a la persona la ' +
+    'lista exacta de acciones de unos casos aprobados y pide un solo permiso. "ejecutar" hace esa lista y nada más. "comprobar" busca, sin cambiar nada, ' +
+    'las operaciones en duda. "consultar" enseña el registro. "retirar" anula un permiso.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      accion: { type: 'string', enum: ['preparar', 'ejecutar', 'comprobar', 'consultar', 'retirar'] },
+      targetPath: { type: 'string', description: 'Ruta absoluta de la carpeta del proyecto.' },
+      cuenta: { type: 'string', description: 'Cuenta ya registrada en QAP. Omítela si no se inicia sesión.' },
+      casos: { type: 'array', minItems: 1, maxItems: 10, uniqueItems: true, items: { type: 'string' }, description: 'Casos aprobados, en orden. Obligatorio al preparar.' },
+      flujo: { type: 'string', description: 'Identificador que devolvió "preparar".' },
+    },
+    required: ['accion', 'targetPath'],
+  },
+};
+
+/** Mientras este bloque no tenga el visto bueno de su auditoría, solo funciona contra este mismo equipo. */
+export function effectsEnabled(env: NodeJS.ProcessEnv): boolean { return env.QAP_EFECTOS_LOCAL === '1'; }
+const isLocal = (origin: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname);
+
+interface Context {
+  readonly role: QapRole;
+  readonly store: PermissionStore;
+  readonly server: Server;
+  readonly source: FlowSource;
+  readonly scope: PermissionScope;
+  readonly folder: string;
+  readonly signal: AbortSignal;
+  readonly answerMs?: number;
+}
+const reply = (payload: Record<string, unknown>, isError = false): CallToolResult =>
+  ({ content: [{ type: 'text', text: JSON.stringify(payload) }], ...(isError ? { isError } : {}) });
+const blocked = (code: string, mensaje: string) => reply({ status: 'blocked', code, mensaje }, true);
+
+const publicOperation = (item: Operation) => ({
+  operacion: item.operationId, flujo: item.flowId, caso: item.caseId, paso: item.stepIndex + 1, accion: item.effect, boton: item.label, sistema: item.origin,
+  pantalla: item.page, cuenta: item.account, ...(item.amount ? { importe: `${item.amount} ${item.currency}` } : {}), datos: item.data, referencia: item.reference,
+  estado: item.state, historial: item.events.map(({ at, state, detail }) => ({ cuando: at, estado: state, ...detail })),
+  ...(item.reverts ? { revierte: item.reverts } : {}),
+});
+
+/** El plan de unos casos, leído otra vez del registro de QAP. */
+function planOf(source: FlowSource, scope: PermissionScope, ids: readonly string[]): FlowPlan {
+  return planFlow(ids.map(id => source.caseById(scope.projectId, id) ?? (() => { throw new FlowPlanError('case_not_found', 'Uno de los casos no existe.'); })()), scope.origin, EFFECTS);
+}
+
+/** Las inciertas que siguen sin aclarar; volver a hacerlas podría repetir un pago. */
+const uncertain = (operations: readonly Operation[]) => operations.filter(item => item.state === 'incierta' || item.state === 'parcial');
+
+export async function handleFlow(context: Context, args: Record<string, unknown>): Promise<CallToolResult> {
+  const { store, scope, source, signal, role } = context;
+  if (!isLocal(scope.origin)) return blocked('effects_not_available', 'Las acciones que cambian datos aún no están disponibles para este sistema.');
+  const flowId = args.flujo === undefined ? undefined : String(args.flujo);
+  if (flowId !== undefined && !/^[0-9a-f-]{1,80}$/.test(flowId)) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+  if (args.accion === 'retirar') {
+    if (!flowId) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+    await store.revokeFlow(flowId);
+    return reply({ status: 'ok', flujo: flowId, retirado: true });
+  }
+
+  const log = new OperationLog(store.location);
+  let release: (() => void) | undefined;
+  try {
+    try {
+      // Una sola ejecución por proyecto; el sistema operativo suelta el cerrojo si el proceso muere.
+      release = acquireProjectOperation(join(store.location, 'effect-runs', scope.projectId));
+      log.recover(scope.projectId);
+    } catch (error) {
+      if (!(error instanceof ProjectOperationError)) throw error;
+      if (args.accion !== 'consultar') return blocked('flow_running', 'Ya hay una prueba con cambios en marcha en este proyecto. Espera a que termine.');
+    }
+    if (args.accion === 'consultar') return reply({ status: 'ok', operaciones: log.list(scope.projectId, flowId).map(publicOperation) });
+
+    if (args.accion === 'preparar') {
+      release?.();
+      release = undefined;
+      return await prepare(context, args.casos, log);
+    }
+
+    const session = scope.account === null ? null : source.session(scope.projectId, scope.account);
+    if (session === undefined) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Vuelve a dar acceso y repite.');
+    const run = { store, log, role, scope, folder: context.folder, session, signal, ...(context.answerMs ? { answerMs: context.answerMs } : {}) };
+    if (args.accion === 'comprobar') {
+      const doubtful = uncertain(log.list(scope.projectId)).filter(item => item.origin === scope.origin && item.account === scope.account);
+      const steps = new Map<string, EffectStep>();
+      for (const id of new Set(doubtful.map(item => item.caseId))) {
+        try { for (const { step } of planOf(source, scope, [id]).actions) steps.set(stepDigest(step), step); } catch { /* El caso cambió: no se sabe dónde mirar. */ }
+      }
+      await checkUncertain(run, doubtful, steps);
+      return reply({ status: 'ok', operaciones: log.list(scope.projectId).filter(item => doubtful.some(other => other.operationId === item.operationId)).map(publicOperation) });
+    }
+    if (args.accion !== 'ejecutar' || !flowId) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+    const granted = await store.flow(flowId);
+    const ids = Array.isArray(args.casos) ? args.casos.map(String) : [];
+    if (!granted || granted.projectId !== scope.projectId) return blocked('flow_not_authorized', 'Este flujo no tiene un permiso vigente.');
+    const plan = planOf(source, scope, ids);
+    if (plan.digest !== granted.digest) return blocked('flow_changed', 'Los casos no son los que aceptó la persona. Hay que prepararlo de nuevo.');
+    const report = await runFlow(run, plan, flowId);
+    const steps = new Map(plan.actions.map(({ step }) => [stepDigest(step), step]));
+    if (!signal.aborted) await checkUncertain(run, log.list(scope.projectId, flowId), steps).catch(() => undefined);
+    const operaciones = log.list(scope.projectId, flowId);
+    return reply({ status: 'ok', flujo: flowId, ...report, operaciones: operaciones.map(publicOperation),
+      ...(uncertain(operaciones).length ? { aviso: 'Hay operaciones que no se sabe si se hicieron del todo. No las repitas: díselo a la persona y que decida.' } : {}) });
+  } catch (error) {
+    if (error instanceof FlowPlanError) return blocked(error.code, error.detail);
+    throw error;
+  } finally {
+    release?.();
+    log.close();
+  }
+}
+
+async function prepare({ store, server, source, scope, folder, signal }: Context, cases: unknown, log: OperationLog): Promise<CallToolResult> {
+  if (!Array.isArray(cases) || !cases.every(item => typeof item === 'string') || new Set(cases).size !== cases.length) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
+  const ids = cases as string[];
+  const plan = planOf(source, scope, ids);
+  if (scope.account !== null && !source.session(scope.projectId, scope.account)) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Da acceso antes de pedir el permiso.');
+  const mark = await store.withdrawalMark();
+  const repeated = uncertain(log.list(scope.projectId)).filter(old => plan.actions.some(({ caseId, step }) =>
+    old.caseId === caseId && (old.stepDigest === stepDigest(step) || old.effect === step.effect)));
+  const warning = elicitationHookWarning(folder);
+  let answer;
+  try {
+    answer = await server.elicitInput({
+      mode: 'form',
+      message: `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n\n` +
+        `${describeActions(plan)}\n\nLo que no esté en esta lista no se hará. Cada acción se hace una sola vez. El permiso caduca en 2 horas y puedes retirarlo antes. ` +
+        'Al aceptar autorizas también esos tipos de acción en este sistema durante ese tiempo.' +
+        (repeated.length ? `\nCUIDADO: ${repeated.length === 1 ? 'una acción como estas quedó' : `${repeated.length} acciones como estas quedaron`} en duda antes. ` +
+          `Puede que ya se hiciera: ${repeated.slice(0, 5).map(item => `${item.effect}${item.amount ? ` ${item.amount} ${item.currency}` : ''}, referencia ${item.reference}`).join('; ')}.` : '') +
+        (warning ? `\nAviso: ${warning}` : ''),
+      requestedSchema: { type: 'object', properties: {
+        pruebas: { type: 'boolean', title: 'Es un sistema de pruebas: no mueve dinero real ni avisa a personas reales', default: false },
+        autorizar: { type: 'boolean', title: 'Autorizo exactamente esta lista', default: false },
+      }, required: ['pruebas', 'autorizar'] },
+    }, { signal, timeout: ANSWER_TIMEOUT_MS });
+  } catch { return blocked('permission_not_answered', 'La pregunta se cerró sin respuesta. No se ha autorizado nada.'); }
+  if (signal.aborted || answer.action !== 'accept' || answer.content?.pruebas !== true || answer.content.autorizar !== true) {
+    return blocked('permission_declined', 'La persona no autorizó la prueba. No se hará nada.');
+  }
+  const flowId = randomUUID();
+  if (planOf(source, scope, ids).digest !== plan.digest) return blocked('flow_changed', 'Los casos cambiaron mientras se preguntaba. No se ha autorizado nada.');
+  try { await store.grantFlow(scope, { flowId, digest: plan.digest, effects: plan.actions.map(item => item.step.effect) }, FLOW_MS, mark); }
+  catch (error) {
+    if (error instanceof Error && error.message === 'permission_withdrawn_meanwhile') return blocked(error.message, 'Los permisos se retiraron mientras se preguntaba. No se ha autorizado nada.');
+    throw error;
+  }
+  return reply({ status: 'ok', flujo: flowId, casos: ids, acciones: plan.actions.length, siguiente: 'Pasa al ejecutor "flujo" y "casos" para que llame a "ejecutar".' });
+}

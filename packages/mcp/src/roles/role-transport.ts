@@ -2,11 +2,13 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { CallToolResult, JSONRPCMessage, MessageExtraInfo, RequestId, Tool } from '@modelcontextprotocol/sdk/types.js';
 
+import { flowTool, handleFlow, type FlowSource } from '../effects/flow-tool.js';
+
 import { ANSWER_TIMEOUT_MS } from './chat-test-authorizer.js';
 import { elicitationHookWarning } from './elicitation-hooks.js';
 import { FORM_UNAVAILABLE_MESSAGE, WINDOW_MESSAGE, WINDOW_NOT_ALLOWED } from './no-windows.js';
 import type { PermissionStore } from './permission-store.js';
-import { EFFECTS, PERMISSIONS_TOOL, ROLE_INSTRUCTIONS, roleAllowsCall, roleEffects, roleOffersTool, type Effect, type QapRole } from './policy.js';
+import { EFFECTS, FLOW_TOOL, PERMISSIONS_TOOL, ROLE_INSTRUCTIONS, roleAllowsCall, roleEffects, roleOffersTool, type Effect, type QapRole } from './policy.js';
 import { registeredScope, type ProjectDirectory, type ScopeProblem } from './project-directory.js';
 
 const HOUR = 60 * 60_000;
@@ -14,7 +16,8 @@ const DURATIONS: Readonly<Record<string, number | null>> = {
   '8 horas': 8 * HOUR, '30 días': 30 * 24 * HOUR, 'Hasta que lo quite': null,
 };
 const LABELS: Readonly<Record<Effect, string>> = {
-  crear: 'Crear datos', modificar: 'Modificar datos', borrar: 'Borrar datos', enviar: 'Enviar (correos, avisos, cobros)',
+  crear: 'Crear datos', modificar: 'Modificar datos', borrar: 'Borrar datos', enviar: 'Enviar (correos, avisos)',
+  pagar: 'Pagar o cobrar', revertir: 'Revertir pagos', dispersar: 'Dispersar (pagar a varios a la vez)',
 };
 
 const permissionsTool: Tool = {
@@ -78,6 +81,8 @@ interface Session {
   readonly store: PermissionStore;
   readonly server: Server;
   readonly projects: ProjectDirectory;
+  /** Sin esto, las acciones con efecto no existen en esta conexión. */
+  readonly flows?: FlowSource;
 }
 const canAsk = (server: Server) => server.getClientCapabilities()?.elicitation?.form !== undefined;
 
@@ -93,8 +98,8 @@ async function handlePermissions(
   if ('problem' in registered) return blocked(registered.problem, PROBLEMS[registered.problem]);
   const { scope, folder } = registered;
 
-  const current = () => {
-    const granted = store.list(scope);
+  const current = async () => {
+    const granted = await store.list(scope);
     const aviso = elicitationHookWarning(folder);
     return {
       sistema: scope.origin, cuenta: scope.account,
@@ -104,17 +109,17 @@ async function handlePermissions(
       ...(aviso ? { aviso } : {}),
     };
   };
-  if (args.accion === 'consultar') return reply({ status: 'ok', ...current() });
-  if (!store.canPersist) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
+  if (args.accion === 'consultar') return reply({ status: 'ok', ...await current() });
+  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
   if (args.accion === 'revocar') {
-    store.revoke(scope, effects);
+    await store.revoke(scope, effects);
     forms.withdraw(scope.projectId);
-    return reply({ status: 'ok', ...current() });
+    return reply({ status: 'ok', ...await current() });
   }
   if (args.accion !== 'pedir' || !effects) return reply({ status: 'error', code: 'invalid_arguments' }, true);
-  const mark = store.withdrawalMark(scope.projectId);
+  const mark = await store.withdrawalMark();
   forms.opened(scope.projectId);
-  const held = store.list(scope);
+  const held = await store.list(scope);
   const warning = elicitationHookWarning(folder);
   let answer;
   try {
@@ -125,7 +130,7 @@ async function handlePermissions(
         `Cuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n` +
         `Ya autorizado: ${held.length ? held.map(item => `${item.effect} (desde ${day(item.grantedAt).slice(0, 10)})`).join(', ') : 'nada'}\n` +
         'Marca solo lo que autorizas. Vale también en otras conversaciones sobre esta carpeta, hasta que caduque o lo retires. ' +
-        'Para borrar y para enviar, QAP te preguntará además cada vez.' + (warning ? `\nAviso: ${warning}` : ''),
+        'Para borrar, enviar, pagar, revertir y dispersar, QAP te enseñará además qué va a hacer exactamente.' + (warning ? `\nAviso: ${warning}` : ''),
       requestedSchema: {
         type: 'object',
         properties: {
@@ -149,19 +154,20 @@ async function handlePermissions(
   if ('problem' in still || JSON.stringify(still.scope) !== JSON.stringify(scope)) {
     return blocked('permission_context_changed', 'El proyecto cambió mientras se preguntaba. No se ha concedido nada.');
   }
-  try { store.grant(scope, chosen, DURATIONS[duration], mark); }
+  try { await store.grant(scope, chosen, DURATIONS[duration], mark); }
   catch (error) {
     if (error instanceof Error && error.message === 'permission_withdrawn_meanwhile') {
       return blocked(error.message, 'Los permisos se retiraron mientras se preguntaba. No se ha concedido nada.');
     }
     throw error;
   }
-  return reply({ status: 'ok', ...current() });
+  return reply({ status: 'ok', ...await current() });
 }
 
 /** Sin preguntas en el chat, solo queda mirar el estado y quitar permisos. */
 const worksWithoutForms = (name: string, args: Record<string, unknown>) =>
-  name === 'qap_status' || (name === PERMISSIONS_TOOL && (args.accion === 'consultar' || args.accion === 'revocar'));
+  name === 'qap_status' || (name === PERMISSIONS_TOOL && (args.accion === 'consultar' || args.accion === 'revocar')) ||
+  (name === FLOW_TOOL && (args.accion === 'consultar' || args.accion === 'retirar'));
 
 /** Filtra la conexión entera según su rol, antes de que el servidor vea la llamada. */
 export class RoleTransport implements Transport {
@@ -174,8 +180,8 @@ export class RoleTransport implements Transport {
   private readonly pending = new Map<RequestId, PendingForm>();
   private readonly session: Session;
 
-  constructor(private readonly inner: Transport, private readonly role: QapRole, store: PermissionStore, server: Server, projects: ProjectDirectory) {
-    this.session = { role, store, server, projects };
+  constructor(private readonly inner: Transport, private readonly role: QapRole, store: PermissionStore, server: Server, projects: ProjectDirectory, flows?: FlowSource) {
+    this.session = { role, store, server, projects, ...(flows ? { flows } : {}) };
   }
 
   async start(): Promise<void> {
@@ -234,6 +240,11 @@ export class RoleTransport implements Transport {
             }));
             return;
           }
+          const { flows } = this.session;
+          if (name === FLOW_TOOL && flows) {
+            this.hold(message.id, (signal, entry) => this.flow(flows, args, signal, entry));
+            return;
+          }
           this.calling.add(message.id);
         }
       } else if (message.method === 'notifications/cancelled') {
@@ -243,6 +254,14 @@ export class RoleTransport implements Transport {
       }
     }
     this.onmessage?.(message, extra);
+  }
+
+  private async flow(source: FlowSource, args: Record<string, unknown>, signal: AbortSignal, entry: PendingForm): Promise<CallToolResult> {
+    const { role, store, server, projects } = this.session;
+    const registered = registeredScope(projects, args.targetPath, undefined, args.cuenta);
+    if ('problem' in registered) return blocked(registered.problem, PROBLEMS[registered.problem]);
+    if (args.accion === 'preparar') entry.projectId = registered.scope.projectId;
+    return handleFlow({ role, store, server, source, signal, ...registered }, args);
   }
 
   private answer(id: RequestId, result: CallToolResult): void {
@@ -262,6 +281,7 @@ export class RoleTransport implements Transport {
       if (this.listing.delete(message.id)) {
         const tools = (message.result as { tools: Tool[] }).tools.filter(tool => roleOffersTool(this.role, tool.name));
         if (roleOffersTool(this.role, PERMISSIONS_TOOL)) tools.push(permissionsTool);
+        if (this.session.flows && roleOffersTool(this.role, FLOW_TOOL)) tools.push(flowTool);
         return this.inner.send({ ...message, result: { ...message.result, tools } }, options);
       }
       if (this.calling.delete(message.id)) {
