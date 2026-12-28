@@ -3,6 +3,7 @@ import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase, type Exe
 import type { IStorage } from '@qap/engine';
 
 import { openViewerFile } from '../server/viewer-files.js';
+
 import { STRUCTURAL_SCOPE_NOTE } from './markdown-report.js';
 import { isUnverified, operationsSummary, UNVERIFIED_LABEL } from './operations.js';
 
