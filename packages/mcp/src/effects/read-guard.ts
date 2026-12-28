@@ -1,33 +1,51 @@
 import { assetNameAllowed, isActionAddress } from '@qap/shared';
 
-const plainName = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const MONEY = /import|monto|amount|cantidad|total|saldo|valor|price|precio|capital|abono|comision|\bfee/;
-const PLACE = /destin|cuenta|account|clabe|iban|tarjeta|card|benefic|recipient|payee|credito|receptor|\bto\b/;
+/** «idCuentaDestino», «cuenta_destino» y «Cuenta destino» son lo mismo. */
+const words = (name: string) => name.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+const plainName = (name: string) => words(name).join(' ');
+const AMOUNT = /import|monto|amount|cantidad|total|saldo/;
+/** Palabras que también acompañan a una cuenta: «cuenta_abono» es un destino. */
+const MAYBE_AMOUNT = /valor|price|precio|capital|abono|comision|\bfee/;
+const PLACE = /destin|cuenta|account|\bcta|clabe|iban|tarjeta|card|benefic|recipient|payee|credito|receptor|\bto\b/;
+const CURRENCY = /moned|currenc|\bdivisas?\b|\bccy\b|\bcurr?\b/;
+/** Con todas estas palabras, un campo solo puede nombrar la operación que se revierte. */
+const FOLIO = new Set('id uuid folio num numero no de pago payment operacion operation transaccion transaction movimiento movement referencia reference ref original'.split(' '));
 
-export const isMoneyName = (name: string) => MONEY.test(plainName(name));
+export const isPlaceName = (name: string) => PLACE.test(plainName(name));
+export const isMoneyName = (name: string) => AMOUNT.test(plainName(name)) || (MAYBE_AMOUNT.test(plainName(name)) && !isPlaceName(name));
+export const isCurrencyName = (name: string) => CURRENCY.test(plainName(name));
+export const isFolioName = (name: string) => words(name).length > 0 && words(name).every(word => FOLIO.has(word));
+
+export type NamedValue = readonly [name: string, value?: string];
+/** ¿Es un importe por su nombre o por su forma («500.00»)? */
+export const isMoneyField = ([name, value]: NamedValue) => isMoneyName(name) || (value !== undefined && /^\d[\d,]*\.\d{2}$/.test(value));
 
 /** ¿Llevan estos campos un importe y un destino? Entonces la petición puede mover dinero, se llame como se llame. */
-export function movesMoney(names: readonly string[]): boolean {
-  const plain = names.map(plainName);
-  return plain.some((name, at) => MONEY.test(name) && plain.some((other, place) => place !== at && PLACE.test(other)));
-}
+export const movesMoney = (fields: readonly NamedValue[]): boolean =>
+  fields.some((field, at) => isMoneyField(field) && fields.some(([other], place) => place !== at && isPlaceName(other)));
 
-const ASSET = /\.(?:avif|css|gif|ico|jpe?g|js|map|mjs|png|svg|webp|woff2?)$/i;
-export const isAsset = (url: URL) => ASSET.test(url.pathname);
+const ASSET = /\.(?:css|js|mjs|otf|ttf|woff2?)$/i;
+const ASSET_TYPES = new Set(['script', 'stylesheet', 'font']);
+/** «/pagar», «/creditos/pagar» o «/registrar-pago»: una sección como mucho, y la acción al final. */
+const SCREEN = /^\/(?:([\p{Ll}-]+)\/)?[\p{Ll}-]+\/?$/u;
 
 /**
  * Una lectura también puede cambiar datos. `libre`: nada lo sugiere. `con_aviso`: su nombre parece una acción, pero no
- * dice sobre qué («/pagar» suele ser un formulario); solo se abre si la persona la vio en la lista. `no`: además señala
- * un registro o lleva datos («/pagos/7/ejecutar»); no se abre nunca.
+ * dice sobre qué («/pagar» suele ser un formulario); solo se abre si la persona la vio en la lista. `no`: lleva datos, o
+ * hay algo más que una sección y la acción («/pagos/7/ejecutar», «/clientes/ana/eliminar»); no se abre nunca.
+ * `kind` es para qué la pide el navegador: a un programa o un estilo de la página se le mira menos el nombre.
  */
-export function readRisk(address: string): 'libre' | 'con_aviso' | 'no' {
+export function readRisk(address: string, kind = 'document'): 'libre' | 'con_aviso' | 'no' {
   const url = new URL(address);
   url.hash = '';
-  const names: string[] = [];
-  url.searchParams.forEach((_, name) => { names.push(name); });
-  if (movesMoney(names)) return 'no';
-  if (isAsset(url) ? assetNameAllowed(url.pathname) : !isActionAddress(url.href)) return 'libre';
+  const fields: NamedValue[] = [];
+  url.searchParams.forEach((value, name) => { fields.push([name, value]); });
+  if (movesMoney(fields)) return 'no';
+  const asset = ASSET_TYPES.has(kind.toLowerCase()) && ASSET.test(url.pathname);
+  if (asset ? assetNameAllowed(url.pathname) : !isActionAddress(url.href)) return 'libre';
   let path = url.pathname;
-  try { path = decodeURIComponent(path); } catch { return 'no'; }
-  return url.search || /[\d{]/.test(path) ? 'no' : 'con_aviso';
+  try { path = decodeURIComponent(path).normalize('NFC'); } catch { return 'no'; }
+  const screen = url.search ? null : SCREEN.exec(path);
+  // «/eliminar/ana»: lo que sigue a la acción es sobre qué se hace.
+  return screen && !(screen[1] && isActionAddress(new URL(`/${screen[1]}`, url).href)) ? 'con_aviso' : 'no';
 }

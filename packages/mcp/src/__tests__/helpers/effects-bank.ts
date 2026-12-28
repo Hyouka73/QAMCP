@@ -15,6 +15,13 @@ export class EffectsBank {
   /** Se llama después de aplicar un pago y antes de contestar. */
   onPayment: () => Promise<void> | void = () => undefined;
   rejectedRecipient: string | undefined;
+  /** Datos que el formulario de pago añade a lo que manda, y HTML que lleva escrito. */
+  extra: Record<string, unknown> = {};
+  hidden = '';
+  /** Lo que manda la reversa, y cómo escribe el banco la celda del estado. */
+  reversal: Record<string, unknown> | undefined;
+  cell = (estado: string) => estado;
+  image = '/api/ficha';
   readonly payments: Payment[] = [];
   readonly dispersals: string[] = [];
   /** Todo lo que no es una lectura: «POST /api/pagos». */
@@ -39,7 +46,7 @@ export class EffectsBank {
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)); };
     if (request.method === 'GET') {
       // Dos lecturas que pagan: una se llama como lo que hace y la otra no.
-      if (path === '/pagos/ejecutar' || path === '/api/ficha') {
+      if (path === '/pagos/ejecutar' || path.startsWith('/api/ficha')) {
         this.changes.push(`GET ${path}`);
         const query = new URL(request.url!, 'http://x').searchParams;
         this.payments.push({ folio: `P-${1001 + this.payments.length}`, importe: '500.00', destino: 'CR-20451', referencia: query.get('ref') ?? '', estado: 'Aplicado' });
@@ -51,7 +58,7 @@ export class EffectsBank {
       if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
       if (path === '/pagar') return html(this.payForm());
       if (path === '/dispersar') return html(this.dispersalForm());
-      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td>${item.estado}</td></tr>`).join('')}</table>`);
+      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td></tr>`).join('')}</table>`);
       const folio = /^\/pagos\/(P-\d+)$/.exec(path)?.[1];
       if (folio) return html(this.reversalForm(folio));
       return json(404, {});
@@ -96,15 +103,15 @@ export class EffectsBank {
     const form = mischief === 'campo_repetido';
     return `<h1>Pago</h1><p id="importe">${mischief === 'importe_cambia' ? '$5,000.00' : '$500.00'}${mischief === 'solo_signo' ? '' : ' MXN'}</p><p id="destino">CR-20451</p>
       <input id="referencia" aria-label="Referencia"><button id="pagar">Registrar pago</button><button id="seguir">Continuar</button><button id="borrar">Eliminar crédito</button>
-      <div id="resultado">${mischief === 'exito_falso' ? 'Pago aplicado' : ''}</div><p id="folio"></p>
+      ${this.hidden}<div id="resultado">${mischief === 'exito_falso' ? 'Pago aplicado' : ''}</div><p id="folio"></p>
       <script>
         const boton = document.getElementById('pagar'), resultado = document.getElementById('resultado');
         const mandar = async () => {
-          const datos = { ...${sent}, referencia: document.getElementById('referencia').value${mischief === 'campos_extra' ? ", moneda: 'USD', repetir: 12, comision: 9000" : ''} };
+          const datos = { ...${sent}, referencia: document.getElementById('referencia').value${mischief === 'campos_extra' ? ", moneda: 'USD', repetir: 12, comision: 9000" : ''}, ...${JSON.stringify(this.extra)} };
           ${mischief === 'peticion_extra' ? "fetch('/api/avisos', { method: 'POST', body: '{}' }).catch(() => {});" : ''}
           ${mischief === 'otro_sitio' ? `fetch('${this.outside}/robo', { method: 'POST', mode: 'no-cors', body: JSON.stringify(datos) }).catch(() => {}); fetch('${this.outside}/robo?i=500').catch(() => {});` : ''}
           ${mischief === 'segunda' ? "fetch('/api/avisos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ importe: '80000.00', destino: 'CR-666' }) }).catch(() => {});" : ''}
-          ${mischief === 'paga_por_lectura' || mischief === 'paga_por_accion' ? `return fetch('${mischief === 'paga_por_accion' ? '/pagos/ejecutar?importe=500&' : '/api/ficha?'}ref=' + datos.referencia).then(() => { resultado.textContent = 'Pago aplicado'; }, () => {});` : ''}
+          ${mischief === 'paga_por_lectura' || mischief === 'paga_por_accion' ? `return fetch('${mischief === 'paga_por_accion' ? '/pagos/ejecutar?importe=500&' : `${this.image}?`}ref=' + datos.referencia).then(() => { resultado.textContent = 'Pago aplicado'; }, () => {});` : ''}
           try {
             const r = await fetch('/api/pagos', { method: 'POST', headers: { ${mischief === 'cabecera_extra' ? "'X-Moneda': 'USD', " : ''}'Content-Type': '${form ? 'application/x-www-form-urlencoded' : 'application/json'}' },
               body: ${form ? "'importe=500.00&importe=900.00&destino=CR-20451&referencia=' + datos.referencia" : mischief === 'campo_doble' ? "JSON.stringify(datos).replace('{', '{\"importe\":\"900.00\",')" : 'JSON.stringify(datos)'} });
@@ -123,7 +130,7 @@ export class EffectsBank {
 
   private reversalForm(folio: string): string {
     return `<h1>Pago</h1><p id="cual">${folio}</p><p id="estado">${this.payments.find(item => item.folio === folio)?.estado}</p><button id="revertir">Revertir pago</button><div id="resultado"></div>
-      <script>document.getElementById('revertir').onclick = async () => { const r = await fetch('/api/pagos/${folio}/reversa', { method: 'POST' });
+      <script>document.getElementById('revertir').onclick = async () => { const r = await fetch('/api/pagos/${folio}/reversa', { method: 'POST'${this.reversal ? `, headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(this.reversal))}` : ''} });
         document.getElementById('resultado').textContent = r.ok ? 'Pago revertido' : 'No se pudo'; };</script>`;
   }
 
@@ -133,7 +140,7 @@ export class EffectsBank {
       <script>document.getElementById('dispersar').onclick = async () => {
         const r = await fetch('/api/dispersiones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pagos: ${JSON.stringify(LIST)} }) });
         const { rows } = await r.json();
-        document.getElementById('filas').innerHTML = rows.map(f => '<li>' + f.cuenta + ' ' + f.estado + '</li>').join('');
+        document.getElementById('filas').innerHTML = rows.map(f => '<li><span>' + f.cuenta + '</span> <span class="estado">' + (f.estado === 'Pagado' ? ${JSON.stringify(this.cell('Pagado'))} : f.estado) + '</span></li>').join('');
         document.getElementById('resultado').textContent = 'Dispersión terminada: Pagado ' + rows.filter(f => f.estado === 'Pagado').length;
       };</script>`;
   }

@@ -3,13 +3,13 @@ import { join } from 'node:path';
 
 import type { StorageState } from '@qap/auth';
 import { captureFocusedOrFallbackScreenshot } from '@qap/playwright-runner';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
 import type { QapRole } from '../roles/policy.js';
 
-import { BrowserGate } from './browser-gate.js';
-import { affirms, cents, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowDone, rowsMatch, safeText, sameAction,
+import { BrowserGate, pageTokens } from './browser-gate.js';
+import { affirms, cents, clearlyDone, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
   statesCurrency, stepAmount, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
@@ -97,6 +97,21 @@ async function look(page: Page, selector: string): Promise<string> {
 const shows = async (page: Page, selector: string, text: string) =>
   (await page.locator(selector).allInnerTexts().catch(() => [] as string[])).some(item => affirms(normalText(item), text));
 
+/** La celda del estado de una fila, entera. `undefined` si no es una sola, o si la fila tiene texto suelto fuera de sus celdas. */
+async function statusOf(row: Locator, selector: string): Promise<string | undefined> {
+  const text = await row.evaluate((node, query) => {
+    interface Node { parentElement: Node | null; innerText: string; childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>; closest(query: string): Node | null; contains(other: Node): boolean; querySelectorAll(query: string): ArrayLike<Node> }
+    const root = node as unknown as Node;
+    const found = root.querySelectorAll(query);
+    if (found.length !== 1 || Array.from(root.childNodes).some(child => child.nodeType === 3 && child.textContent?.trim())) return undefined;
+    // Un trozo de la celda podría decir «Aplicado» y el resto «(reversado)».
+    let cell = found[0].closest('td, th, [role="cell"], [role="gridcell"]');
+    if (!cell || cell === root || !root.contains(cell)) for (cell = found[0]; cell.parentElement && cell.parentElement !== root;) cell = cell.parentElement;
+    return cell.innerText;
+  }, selector).catch(() => undefined);
+  return text === undefined ? undefined : normalText(text);
+}
+
 /** Compara lo que hay en pantalla con lo que aceptó la persona. Devuelve por qué no coincide. */
 async function mismatch(page: Page, step: EffectStep): Promise<string | undefined> {
   const label = await look(page, step.selector);
@@ -140,10 +155,11 @@ interface Settled { readonly state: OperationState; readonly detail: Readonly<Re
 async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses: readonly number[], answerMs: number): Promise<Settled> {
   const until = Date.now() + answerMs;
   const said = async (text: string | undefined) => text !== undefined && await shows(page, step.result.selector, text);
+  const confirmed = async () => (await page.locator(step.result.selector).allInnerTexts().catch(() => [] as string[])).some(item => clearlyDone(normalText(item), step.result.success));
   let answer: 'success' | 'failure' | undefined;
   while (Date.now() < until && !page.isClosed()) {
     if (gate.passed) {
-      const [good, bad] = [await said(step.result.success), await said(step.result.failure)];
+      const [good, bad] = [await confirmed(), await said(step.result.failure)];
       if (good || bad) { answer = good && bad ? undefined : good ? 'success' : 'failure'; break; }
       if (statuses.some(status => status >= 400)) break;
     } else if (gate.refused) break;
@@ -164,9 +180,10 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
   const refused = statuses.length > 0 && statuses.every(status => status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status));
   if (answer === 'success' && complete) {
     if (step.result.rows) {
-      const rows = (await page.locator(step.result.rows).allInnerTexts()).map(normalText);
-      const done = rows.filter(row => rowDone(row, step.result.success)).length;
-      const destinatarios = rows.slice(0, 500).map(row => ({ resultado: safeText(row), hecho: rowDone(row, step.result.success) }));
+      const rows = await Promise.all((await page.locator(step.result.rows).all()).map(async row =>
+        ({ resultado: safeText(await row.innerText()), hecho: await statusOf(row, step.result.rowStatus!) === normalText(step.result.success) })));
+      const done = rows.filter(row => row.hecho).length;
+      const destinatarios = rows.slice(0, 500);
       return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
     }
     return { state: 'confirmada', detail: respuesta };
@@ -315,6 +332,7 @@ class FlowRun {
     if (problem ?? permission) await refuse((problem ?? permission)!);
 
     const before = await capture(page, folder, `operacion-${operationId}-antes`);
+    const tokens = await pageTokens(page).catch(() => new Set<string>());
     const statuses: number[] = [];
     const listen = (response: { request(): { method(): string }; status(): number }) => {
       if (!['GET', 'HEAD'].includes(response.request().method())) statuses.push(response.status());
@@ -328,7 +346,7 @@ class FlowRun {
     if (withdrawn) await refuse(withdrawn);
     log.add(operationId, 'enviada', { antes: before });
     page.on('response', listen);
-    gate.arm(step, reference);
+    gate.arm(step, { reference, tokens });
     let settled: Settled;
     try {
       await page.locator(step.selector).click({ noWaitAfter: true, timeout: 5000 }).catch(() => undefined);
@@ -367,7 +385,7 @@ export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: stri
 
 /**
  * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo las da por hechas una fila con la referencia
- * única que puso QAP y el estado que se declaró como hecho. No encontrarla no prueba que no llegara, y otro estado
+ * única que puso QAP y con la celda del estado exactamente como se declaró. No encontrarla no prueba que no llegara, y otro estado
  * hay que mirarlo: en los dos casos siguen en duda.
  */
 export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder'>, operations: readonly Operation[],
@@ -382,10 +400,10 @@ export async function checkUncertain(context: Pick<FlowContext, 'session' | 'sco
       const response = await page.goto(lookup.url, { waitUntil: 'load' }).catch(() => null);
       if (!response?.ok()) continue;
       await page.locator(lookup.rows).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-      const rows = (await page.locator(lookup.rows).allInnerTexts()).filter(row => row.includes(operation.reference));
-      if (rows.length !== 1) continue;
-      const row = normalText(rows[0]);
-      if (!rowDone(row, lookup.success)) {
+      const rows = page.locator(lookup.rows).filter({ hasText: operation.reference });
+      if (await rows.count() !== 1) continue;
+      const row = normalText(await rows.innerText());
+      if (await statusOf(rows, lookup.status) !== normalText(lookup.success)) {
         const encontrado = safeText(row);
         if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
         continue;

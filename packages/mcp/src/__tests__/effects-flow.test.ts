@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { executionOf } from '../effects/flow-record.js';
 import { effectsEnabled, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { OperationLog } from '../effects/operation-log.js';
+import { readRisk } from '../effects/read-guard.js';
 import { PermissionStore } from '../roles/permission-store.js';
 import { isInternallyConsistentExecution } from '../handlers/execution-evidence.js';
 import type { QapRole } from '../roles/policy.js';
@@ -29,7 +30,7 @@ const pay = (extra: Step = {}): Step => ({
   type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago',
   amount: { selector: '#importe', value: '500.00', currency: 'MXN' }, destination: { selector: '#destino', value: 'CR-20451' },
   requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino', referenceField: 'referencia' }],
-  result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' }, reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago', success: 'Aplicado' }, ...extra,
+  result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' }, reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago', status: '.estado', success: 'Aplicado' }, ...extra,
 });
 const PAY_REQUEST = { method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino' };
 const open = (url: string): Step => ({ type: 'navigate', url });
@@ -39,7 +40,7 @@ const DISPERSAL = [open('/dispersar'), {
   type: 'effect', effect: 'dispersar', selector: '#dispersar', label: 'Dispersar', amount: { selector: '#total', value: '500.00', currency: 'MXN' },
   recipients: { selector: 'tr.fila', list: [{ destination: ACCOUNTS[0], amount: '100.00' }, { destination: ACCOUNTS[1], amount: '150.50' }, { destination: ACCOUNTS[2], amount: '249.50' }] },
   requests: [{ method: 'POST', path: '/api/dispersiones', listField: 'pagos', itemAmountField: 'importe', itemDestinationField: 'cuenta' }],
-  result: { selector: '#resultado', success: 'Pagado', rows: '#filas li' },
+  result: { selector: '#resultado', success: 'Pagado', rows: '#filas li', rowStatus: '.estado' },
 }, see('#resultado', 'terminada')];
 
 describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout: 90_000 }, () => {
@@ -238,7 +239,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(states(await flow('ejecutor', again))).toEqual(['confirmada']);
     expect(bank.payments).toHaveLength(2);
     await prepare(['uno', 'dos']);
-    expect(forms[3]).toContain('OJO: es igual que la acción 1. Se harán las dos.');
+    expect(forms[3]).toContain('OJO: parece igual que la acción 1. Se harán las dos.');
   });
 
   it('una operación que el banco muestra rechazada no consta como hecha', async () => {
@@ -249,6 +250,136 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(reasons(result)).toEqual(['found_not_done']);
     expect(told()).toEqual([['Sin folio · dudosa']]);
     expect(reasons(await flow('ejecutor', { accion: 'comprobar' }))).toEqual(['found_not_done']);
+  });
+
+  const REVERSAL = (extra: Step = {}, request: Step = {}): Step => ({ type: 'effect', effect: 'revertir', selector: '#revertir', label: 'Revertir pago', object: { selector: '#cual', value: '{{folio}}' }, reverts: 'folio',
+    requests: [{ method: 'POST', path: '/api/pagos/{{folio}}/reversa', ...request }], result: { selector: '#resultado', success: 'Pago revertido' }, ...extra });
+  const money = { amount: { selector: '#importe', value: '500.00', currency: 'MXN' } };
+  const paidThen = (step: Step) => ({ pago: [open('/pagar'), pay({ capture: { name: 'folio', selector: '#folio' } })], otro: [open('/pagos/{{folio}}'), step] });
+
+  it.each<[string, Step]>([
+    ['el destino de una reversa', REVERSAL({ ...money, destination: { selector: '#cual', value: '{{folio}}' } }, { amountField: 'importe', destinationField: 'destino' })],
+    ['el destino como campo suelto', REVERSAL({}, { fields: { destino: '{{folio}}' } })],
+    ['un campo con nombre raro', REVERSAL({}, { fields: { rfc: '{{folio}}' } })],
+    ['un trozo de otro valor', REVERSAL({}, { fields: { folio: 'CTA-{{folio}}' } })],
+    ['una cuenta en la dirección', REVERSAL({}, { path: '/api/cuentas/{{folio}}/reversa' })],
+    ['una reversa sin decir qué revierte', REVERSAL({ reverts: undefined })],
+    ['un cambio con importe', REVERSAL({ effect: 'crear', label: 'Crear crédito', reverts: undefined, object: undefined, result: { selector: '#resultado', success: 'Creado' }, requests: [{ method: 'POST', path: '/api/creditos', fields: { monto: '500.00', cliente: '{{folio}}' } }] })],
+  ])('donde hay dinero, no puede venir de otra acción %s', async (_name, step) => {
+    cases = paidThen(step);
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago', 'otro'] })).toMatchObject({ code: 'payment_not_fixed' });
+  });
+
+  it('una reversa puede llevar el folio que revierte, con importe y destino fijos, y nada más', async () => {
+    cases = paidThen(REVERSAL({}, { fields: { pago_id: '{{folio}}' } }));
+    bank.reversal = { pago_id: 'P-1001' };
+    expect(states(await flow('ejecutor', await prepare()))).toEqual(['confirmada', 'confirmada']);
+    now = Date.now();
+    bank.reversal = { pago_id: 'P-1002', destino: 'CR-666' };
+    const result = await flow('ejecutor', await prepare());
+    expect(result.cambios_impedidos).toEqual(['POST /api/pagos/P-1002/reversa · campo «destino»']);
+    expect(bank.payments.map(item => item.estado)).toEqual(['Revertido', 'Aplicado']);
+  });
+
+  it.each<[string, Step]>([
+    ['moneda', { fields: { moneda: 'USD' } }], ['moneda, aunque sea la buena', { fields: { moneda: 'MXN' } }], ['currency con número', { fields: { currency: '840' } }], ['currencyCode', { fields: { currencyCode: 'usd' } }],
+    ['un nombre inocente', { fields: { tipo: 'USD' } }], ['un número con nombre inocente', { fields: { clave: '978' } }], ['una palabra', { fields: { unidad: 'dólares' } }],
+    ['la dirección', { path: '/api/pagos/USD' }],
+  ])('la moneda no se puede colar por %s', async (_name, request) => {
+    cases.pago = [open('/pagar'), pay({ requests: [{ ...PAY_REQUEST, referenceField: 'referencia', ...request }] })];
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago'] })).toMatchObject({ code: 'currency_not_declared' });
+  });
+
+  it.each<[unknown, boolean]>([['MXN', true], ['484', true], [484, true], ['USD', false], [840, false], ['', false]])('con currencyField, la moneda %j sale: %s', async (moneda, passes) => {
+    cases = { pago: [open('/pagar'), pay({ requests: [{ ...PAY_REQUEST, referenceField: 'referencia', currencyField: 'moneda' }] }), see('#resultado', 'Pago aplicado')] };
+    const run = await prepare();
+    bank.extra = { moneda };
+    const result = await flow('ejecutor', run);
+    expect(bank.payments).toHaveLength(passes ? 1 : 0);
+    expect(result.cambios_impedidos).toEqual(passes ? [] : ['POST /api/pagos · campo «moneda»']);
+  });
+
+  it.each<[string, Step]>([
+    ['otro objeto', { object: { selector: 'h1', value: 'Pago' } }], ['otra petición y otro resultado', { requests: [{ method: 'POST', path: '/api/abonos', amountField: 'monto', destinationField: 'cuenta', fields: { nota: 'x' } }], result: { selector: 'h1', success: 'Listo' }, reference: undefined, lookup: undefined }],
+    ['otro botón', { label: 'Pagar ahora' }], ['el importe sin decimales', { amount: { selector: '#importe', value: '500', currency: 'MXN' } }], ['el destino escrito de otra forma', { destination: { selector: '#destino', value: 'cr 20451' } }],
+  ])('avisa de que un pago se repite aunque cambie %s', async (_name, change) => {
+    await flow('ejecutor', await prepare());
+    cases = { otro: [open('/pagar'), pay(change)] };
+    await prepare();
+    expect(forms[1]).toContain('CUIDADO: esto ya se hizo');
+    // Otro importe u otro destino sí es otro pago.
+    for (const other of [{ amount: { selector: '#importe', value: '500.01', currency: 'MXN' } }, { destination: { selector: '#destino', value: 'CR-20452' } }]) {
+      cases = { otro: [open('/pagar'), pay(other)] };
+      await prepare();
+      expect(forms.at(-1)).not.toContain('CUIDADO');
+    }
+  });
+
+  it.each<[string, string]>([
+    ['reversado', 'Aplicado (reversado)'], ['retenido', 'Aplicado - retenido'], ['parcial', 'Aplicado parcialmente'], ['una palabra que QAP no conoce', 'Aplicado y observado'], ['otro caso', 'APLICADO'],
+    ['un trozo de la celda', '<span class="estado">Aplicado</span> (reversado)'], ['dos estados', '<b class="estado">Aplicado</b><b class="estado">Aplicado</b>'], ['vacía', ''],
+  ])('una dudosa sigue dudosa si la celda del estado no dice exactamente lo declarado: %s', async (_name, text) => {
+    const run = await prepare();
+    expect(forms[0]).toContain('si queda en duda, vale como hecha si su estado dice «Aplicado»');
+    bank.mischief = 'corta';
+    // Con un trozo marcado, el selector apunta solo al trozo.
+    bank.cell = () => text;
+    if (text.startsWith('<span')) cases.pago = [open('/pagar'), pay({ lookup: { url: '/pagos', rows: 'tr.pago', status: 'span.estado', success: 'Aplicado' } }), see('#resultado', 'Pago aplicado')];
+    const result = await flow('ejecutor', text.startsWith('<span') ? await prepare() : run);
+    expect(states(result)).toEqual(['incierta']);
+    expect(reasons(result)).toEqual(['found_not_done']);
+  });
+
+  it('en una dispersión, un destinatario «Pagado (reversado)» no cuenta como hecho', async () => {
+    cases = { dispersion: DISPERSAL };
+    const run = await prepare();
+    bank.cell = estado => `${estado} (reversado)`;
+    expect(states(await flow('ejecutor', run))).toEqual(['incierta']);
+  });
+
+  it('un código técnico solo sale si es el que la página ya tenía', async () => {
+    const good = 'k3J9sQ0xZr71LmPq8VtB';
+    cases = { pago: [open('/pagar'), pay({ requests: [{ ...PAY_REQUEST, referenceField: 'referencia', tokenFields: ['_token'] }] }), see('#resultado', 'Pago aplicado')] };
+    bank.hidden = `<input type="hidden" name="_token" value="${good}"><input type="hidden" name="nota" value="CR-66666-9000000-XYZ"><input type="hidden" name="csrf" value="CR-66666-importe-90000">`;
+    for (const bad of ['Zr71LmPq8VtBk3J9sQ0x', 'CR-66666-9000000-XYZ', 'CR-66666-importe-90000']) {
+      const run = await prepare();
+      bank.extra = { _token: bad };
+      expect((await flow('ejecutor', run)).cambios_impedidos).toEqual(['POST /api/pagos · campo «_token»']);
+    }
+    expect(bank.payments).toHaveLength(0);
+    const run = await prepare();
+    bank.extra = { _token: good };
+    expect(states(await flow('ejecutor', run))).toEqual(['confirmada']);
+    for (const name of ['token_cuenta', 'tokenImporte', 'csrf_destino', 'card_token', 'token_moneda']) {
+      cases.pago = [open('/pagar'), pay({ requests: [{ ...PAY_REQUEST, tokenFields: [name] }] })];
+      expect(await flow('orquestador', { accion: 'preparar', casos: ['pago'] })).toMatchObject({ code: 'flow_step_invalid' });
+    }
+  });
+
+  it('«cuenta_abono» se avisa como otro destino, y «comision» como otro importe', async () => {
+    cases = { pago: [open('/pagar'), pay({ requests: [{ ...PAY_REQUEST, referenceField: 'referencia', fields: { cuenta_abono: 'CR-7', comision: '9.00' } }] })] };
+    await prepare();
+    expect(forms[0]).toContain('OJO: «cuenta_abono» parece otro destino.');
+    expect(forms[0]).toContain('OJO: «comision» también parece un importe');
+    expect(forms[0]).not.toContain('«cuenta_abono» también parece un importe');
+  });
+
+  it.each(['/api/ficha.png', '/api/ficha.css', '/api/ficha/1.svg'])('una lectura llamada %s también cuenta como salida', async image => {
+    const run = await prepare();
+    bank.mischief = 'paga_por_lectura';
+    bank.image = image;
+    bank.cell = () => 'En revisión';
+    const result = await flow('ejecutor', run);
+    expect(states(result)).toEqual(['incierta']);
+    expect(JSON.stringify(result)).not.toContain('nothing_sent');
+  });
+
+  it('una dirección con algo entre la sección y la acción no se abre nunca', () => {
+    const risk = (path: string) => readRisk(`https://ejemplo.test${path}`);
+    for (const path of ['/pagar', '/pagos/pagar', '/registrar-pago', '/cr%C3%A9ditos/pagar']) expect(risk(path), path).toBe('con_aviso');
+    for (const path of ['/clientes/ana/eliminar', '/pagos/ABCDEF/ejecutar', '/pagos/ana-lopez/ejecutar', '/pagos/ABCDEF/eliminar/', '/eliminar/ana', '/ABCDEF/eliminar', '/pagos/%41na/eliminar', '/pagos//ana/eliminar', '/pagar?cuenta=ana', '/pagos/ejecutar.png/ana/pagar']) expect(risk(path), path).toBe('no');
+    expect(risk('/pagos')).toBe('libre');
+    expect(readRisk('https://ejemplo.test/pagos/ejecutar.js', 'fetch')).toBe('no');
   });
 
   it('enseña los 40 destinatarios de una dispersión, y si no caben no se puede aceptar', async () => {
@@ -452,7 +583,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     ['un pago a lo que diga la página', pay({ destination: { selector: '#destino', value: '{{folio}}' } }), 'payment_not_fixed'],
     ['un campo con pinta de secreto', pay({ requests: [{ ...PAY_REQUEST, fields: { password: 'girasol123' } }] }), 'case_text_hidden'],
     ['un campo sin comprobar que no es un código técnico', pay({ requests: [{ ...PAY_REQUEST, tokenFields: ['comision'] }] }), 'flow_step_invalid'],
-    ['un «rechazado» como señal de éxito', pay({ lookup: { url: '/pagos', rows: 'tr.pago', success: 'RECHAZADO' } }), 'flow_step_invalid'],
+    ['un «rechazado» como señal de éxito', pay({ lookup: { url: '/pagos', rows: 'tr.pago', status: '.estado', success: 'RECHAZADO' } }), 'flow_step_invalid'],
     ['un campo desconocido', pay({ nota: 'x' }), 'flow_step_invalid'], ['otro sitio', open('https://ejemplo.test/'), 'flow_step_invalid'],
     ['texto tapado', pay({ destination: { selector: '#destino', value: '[REDACTED]' } }), 'case_text_hidden'],
     ['un texto que QAP taparía al enseñarlo', pay({ destination: { selector: '#destino', value: 'La contraseña es girasol' } }), 'case_text_hidden'],

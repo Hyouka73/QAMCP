@@ -115,16 +115,16 @@ La lista enseña cada petición con todos sus campos, y todos los destinatarios 
 | `referenceField` | La referencia que pone QAP |
 | `listField`, `itemAmountField`, `itemDestinationField` | Las cuentas e importes de la dispersión, sin nada más en cada una |
 | `fields` | Los demás campos, con su valor exacto |
-| `tokenFields` | Códigos contra envíos falsos (`csrf`, `token`…). Se enseñan como «sin comprobar»; QAP solo mira que lo parezcan |
+| `tokenFields` | Códigos contra envíos falsos (`csrf`, `token`…). Su valor tiene que ser el que la página o una cookie ya tenía antes de pulsar, y el nombre no puede sonar a cuenta, importe o moneda. Igual con la cabecera `x-csrf-token` |
 
 - Un campo de más, de menos o con otro valor frena la petición, y también una cabecera poco común. QAP dice cuál en `cambios_impedidos` y en el informe, sin copiar el valor.
 - Una petición con importe y destino solo se acepta en una acción que mueve dinero, y con los valores autorizados.
-- «$» no dice la moneda. Hace falta el código en pantalla, o `currencyField`.
-- Al pagar o dispersar, todo es fijo: nada puede salir de otra acción.
-- Una lectura (`GET`) pasa por la protección de enlaces. Si su nombre es una acción y señala un registro o lleva datos (`/pagos/7/ejecutar`), no se abre nunca. Si solo es un nombre (`/pagar`), se abre si la persona la vio en la lista.
-- Si no salió la petición esperada pero sí alguna lectura, la operación queda dudosa. Solo se dice «se impidió» si no salió nada.
-- Antes de repetir una acción igual, hecha o dudosa, avisa en la misma pregunta, venga del caso que venga. Si otra prueba la hizo después de aceptar, no se hace y hay que volver a preguntar.
-- Una operación dudosa solo pasa a hecha si la fila con su referencia dice lo declarado en `lookup.success` y nada lo contradice.
+- «$» no dice la moneda. Hace falta el código en pantalla, o `currencyField`, que es el único campo que puede nombrarla y tiene que coincidir (`MXN` o `484`).
+- En toda petición con dinero, todo es fijo. En una reversa solo puede venir de otra acción el folio que se revierte, en la dirección o en un campo que nombre esa operación.
+- Una lectura (`GET`) pasa por la protección de enlaces. Si su nombre es una acción y lleva datos, o hay algo más que una sección y la acción (`/pagos/7/ejecutar`, `/clientes/ana/eliminar`), no se abre nunca. Si solo es eso (`/pagar`, `/creditos/pagar`), se abre si la persona la vio en la lista.
+- Si no salió la petición esperada pero sí alguna lectura, aunque se llame como una imagen, la operación queda dudosa. Solo se dice «se impidió» si no salió nada.
+- Antes de repetir una acción igual, hecha o dudosa, avisa en la misma pregunta, venga del caso que venga. Con dinero compara tipo, importe, moneda y destino, e ignora lo demás. Si otra prueba la hizo después de aceptar, no se hace y hay que volver a preguntar.
+- Una operación dudosa solo pasa a hecha si, en la fila con su referencia, la celda `lookup.status` entera es exactamente `lookup.success`. La lista enseña ese texto. En una dispersión, igual con `result.rowStatus`.
 - El permiso se mira otra vez justo antes de pulsar. Retirar un flujo retira los tipos de acción que se dieron para él.
 
 ### En el informe de la prueba
@@ -179,6 +179,9 @@ El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
 - No se puede pagar a algo creado antes en la misma prueba, porque el destino lo decidiría la página.
 - Un valor que la página calcula cada vez, como una fecha con hora, no se puede declarar y frena la petición.
 - Una cookie puede llevar datos que QAP no mira.
+- Un código técnico que la página guarda solo en su programa, y no en un campo, una etiqueta `meta` o una cookie, frena la petición.
+- Un campo cuyo valor es el número de otra moneda (`840`) frena el pago aunque sea otra cosa.
+- Una pantalla de pago dentro de dos secciones (`/app/creditos/pagar`) no se abre por su dirección.
 - El túnel de `localhost` hacia otro sistema pasaría el límite a este equipo. No debe usarse.
 - Un sistema en varios dominios no funciona: solo se habla con el sistema registrado.
 - Un formulario que envía el dinero en un formato que QAP no lee (un archivo, varias partes) no sale.

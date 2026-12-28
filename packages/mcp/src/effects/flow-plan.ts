@@ -6,7 +6,7 @@ import { redactCredentials } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 import type { Effect } from '../roles/policy.js';
 
-import { isMoneyName, movesMoney, readRisk } from './read-guard.js';
+import { isCurrencyName, isFolioName, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
 
 /**
  * Una petición de cambio que la acción necesita. Cada una puede salir una sola vez, y solo si lleva exactamente los
@@ -22,13 +22,13 @@ export interface RequestSpec {
   readonly listField?: string;
   readonly itemAmountField?: string;
   readonly itemDestinationField?: string;
-  /** Campo con el código de la moneda autorizada. Hace falta si la pantalla solo enseña un signo como «$». */
+  /** El único campo que puede decir la moneda, y solo la autorizada: «MXN» o su número, 484. Hace falta si la pantalla solo enseña un signo como «$». */
   readonly currencyField?: string;
   /** Campo con la referencia que escribe QAP. */
   readonly referenceField?: string;
   /** Los demás campos, con su valor exacto. */
   readonly fields?: Readonly<Record<string, string>>;
-  /** Códigos técnicos contra envíos falsos. Cambian cada vez: QAP mira que lo parezcan, no su valor. */
+  /** Códigos técnicos contra envíos falsos. Cambian cada vez: tienen que ser los que la página ya tenía antes de pulsar. */
   readonly tokenFields?: readonly string[];
 }
 
@@ -48,11 +48,13 @@ export interface EffectStep {
   /** Una fila en pantalla por destinatario, con su cuenta y su importe. */
   readonly recipients?: { readonly selector: string; readonly list: readonly Recipient[] };
   readonly requests: readonly RequestSpec[];
-  readonly result: { readonly selector: string; readonly success: string; readonly failure?: string; readonly receipt?: string; readonly rows?: string };
+  readonly result: { readonly selector: string; readonly success: string; readonly failure?: string; readonly receipt?: string;
+    /** Una fila por destinatario, y la celda de su estado, que debe decir exactamente `success`. */
+    readonly rows?: string; readonly rowStatus?: string };
   /** Campo donde QAP escribe su referencia, para reconocer después la operación. */
   readonly reference?: string;
-  /** Dónde buscarla después, y qué dice su fila cuando de verdad se hizo. */
-  readonly lookup?: { readonly url: string; readonly rows: string; readonly success: string };
+  /** Dónde buscarla después, qué celda de su fila es el estado y qué dice, exactamente, cuando se hizo. */
+  readonly lookup?: { readonly url: string; readonly rows: string; readonly status: string; readonly success: string };
   /** Dato que otro paso usará como {{nombre}}. */
   readonly capture?: { readonly name: string; readonly selector: string };
   /** Nombre de la captura de la operación que se revierte. */
@@ -109,9 +111,11 @@ const namesOf = (item: RequestSpec) => [item.amountField, item.destinationField,
   .filter(name => name !== undefined);
 const paysWith = (item: RequestSpec) => Boolean((item.amountField && item.destinationField) || item.listField);
 
+const fieldsOf = (item: RequestSpec): NamedValue[] => [...namesOf(item).filter(name => item.fields?.[name] === undefined).map(name => [name] as const), ...Object.entries(item.fields ?? {})];
+
 /** Lo que delata el tipo de una acción: su botón, las peticiones que hace y los campos que llevan. */
 export const effectSignals = (label: string, requests: readonly RequestSpec[]) =>
-  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)), ...(requests.some(item => movesMoney(namesOf(item))) ? ['pagar'] : [])];
+  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)), ...(requests.some(item => movesMoney(fieldsOf(item))) ? ['pagar'] : [])];
 
 /** Lo declarado vale si es al menos tan delicado como lo que QAP reconoce. */
 export function effectMatches(declared: Effect, ...signals: readonly string[]): boolean {
@@ -129,6 +133,15 @@ export function cents(value: string): bigint | undefined {
 export const canonicalAmount = (total: bigint) => `${total / 100n}.${String(total % 100n).padStart(2, '0')}`;
 
 const COMMON_CODES = /\b(?:ars|aud|brl|cad|chf|clp|cny|cop|crc|eur|gbp|gtq|hnl|jpy|mxn|nio|pen|usd|uyu)\b/gi;
+const NUMBERS: Readonly<Record<string, string>> = { ARS: '032', AUD: '036', BRL: '986', CAD: '124', CHF: '756', CLP: '152', CNY: '156', COP: '170', CRC: '188', EUR: '978', GBP: '826', GTQ: '320',
+  HNL: '340', JPY: '392', MXN: '484', NIO: '558', PEN: '604', USD: '840', UYU: '858' };
+/** ¿Nombra este valor la moneda autorizada, por su código o por su número? */
+export const isCurrency = (value: unknown, currency: string): boolean => (typeof value === 'string' || typeof value === 'number') &&
+  (String(value).toUpperCase() === currency || (NUMBERS[currency] !== undefined && String(value).padStart(3, '0') === NUMBERS[currency]));
+const CODES = new Set(Intl.supportedValuesOf('currency'));
+const namesCurrency = (value: string) => CODES.has(value) || NUMBERS[value.toUpperCase()] !== undefined || /^(?:d[oó]lar(?:es)?|euros?|libras?|yen(?:es)?|[$€£¥]|(?:us|mx)\$)$/i.test(value);
+const otherCurrency = (value: string, currency: string) => !isCurrency(value, currency) && (namesCurrency(value) || Object.values(NUMBERS).includes(value));
+
 /** ¿Dice la pantalla qué moneda es? «$» no basta: lo usan muchas. */
 export const statesCurrency = (text: string, currency: string) => new RegExp(`\\b${currency}\\b`).test(text) || (text.includes('€') && currency === 'EUR') || (text.includes('£') && currency === 'GBP');
 
@@ -156,7 +169,7 @@ export function readAmount(text: string, currency: string): bigint | undefined {
   return cents(`${whole.replace(/[.,]/g, '')}.${decimal ? decimal[2] : '00'}`);
 }
 
-const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|revert|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo/;
+const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|devoluc|revert|revers|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo|parcial|partial|revis|review|reten|held|contracarg|chargeback|programad|scheduled/;
 /** ¿Dice el texto que se hizo? «No aplicado» o «Desaplicado» no lo dicen. */
 export function affirms(text: string, success: string): boolean {
   for (let at = text.indexOf(success); at >= 0; at = text.indexOf(success, at + 1)) {
@@ -165,8 +178,8 @@ export function affirms(text: string, success: string): boolean {
   }
   return false;
 }
-/** Una fila de un listado: dice que se hizo y nada más la contradice. */
-export const rowDone = (row: string, success: string) => affirms(row, success) && !NOT_DONE.test(plain(row.replace(success, ' ')));
+/** El mensaje de la pantalla dice que se hizo y nada más lo contradice. */
+export const clearlyDone = (row: string, success: string) => affirms(row, success) && !NOT_DONE.test(plain(row.replace(success, ' ')));
 
 /** ¿Hay en la pantalla una fila para cada destinatario, con su cuenta y su importe, y ninguna más? */
 export function rowsMatch(rows: readonly string[], list: readonly Recipient[], currency: string): boolean {
@@ -194,6 +207,8 @@ export const safeText = (text: string, max = 160) => maskNumbers(sanitizeDossier
 type Raw = Readonly<Record<string, unknown>>;
 const FIELD_NAME = /^[\p{L}_][\p{L}\d_.[\] -]{0,79}$/u;
 const TOKEN_NAME = /csrf|xsrf|token|nonce|authenticity|verification/i;
+/** Un código técnico que se llama como una cuenta, un importe o una moneda no es un código técnico. */
+export const isTokenName = (name: string) => TOKEN_NAME.test(name) && !isPlaceName(name) && !isMoneyName(name) && !isCurrencyName(name);
 const isRecord = (value: unknown): value is Raw => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 class Reader {
@@ -253,6 +268,28 @@ function reading(reader: Reader): Reading {
   return { selector: reader.text('selector'), value: reader.text('value', 120) };
 }
 
+/** La moneda se dice en un solo sitio, el que QAP compara. Otra, con el nombre que sea, no se puede declarar. */
+function checkCurrency(step: EffectStep): void {
+  const named = step.requests.flatMap(item => [item.amountField, item.destinationField, item.referenceField, item.listField, item.itemAmountField, item.itemDestinationField, ...(item.tokenFields ?? []), ...Object.keys(item.fields ?? {})])
+    .find(name => name !== undefined && isCurrencyName(name));
+  const other = step.amount && step.requests.flatMap(item => [...Object.entries(item.fields ?? {}).filter(([, value]) => otherCurrency(value, step.amount!.currency)).map(([name]) => name),
+    ...item.path.split('/').filter(part => namesCurrency(part) && !isCurrency(part, step.amount!.currency))])[0];
+  if (named ?? other) throw new FlowPlanError('currency_not_declared', `Paso «${safeText(step.label, 60)}»: «${safeText((named ?? other)!, 60)}» habla de la moneda. Solo puede decirla «currencyField», y tiene que ser la autorizada.`);
+}
+
+/**
+ * Donde hay dinero, nada lo decide la página: el destino y los demás datos son los que vio la persona. En una reversa
+ * puede venir de antes una sola cosa, el folio de la operación que revierte, y solo donde se nombra esa operación.
+ */
+function checkFixed(step: EffectStep): void {
+  if (!['pagar', 'dispersar', 'revertir'].includes(step.effect) && !step.amount && !step.requests.some(item => fieldsOf(item).some(isMoneyField))) return;
+  const folio = step.effect === 'revertir' && step.reverts ? `{{${step.reverts}}}` : undefined;
+  const rest = folio === undefined ? step : { ...step, object: step.object?.value === folio ? undefined : step.object, requests: step.requests.map(item => ({ ...item,
+    path: item.path.split('/').filter((part, at, all) => part !== folio || isPlaceName(all[at - 1])).join('/'),
+    fields: Object.entries(item.fields ?? {}).filter(([name, value]) => value !== folio || !isFolioName(name)) })) };
+  if (JSON.stringify(rest).includes('{{')) throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: donde hay dinero, el destino y los demás datos tienen que ser fijos. En una reversa solo puede venir de otra acción el folio que se revierte.`);
+}
+
 function parseEffect(reader: Reader, origin: string, effects: readonly Effect[]): EffectStep {
   reader.known('type', 'effect', 'selector', 'label', 'amount', 'destination', 'object', 'recipients', 'requests', 'result', 'reference', 'lookup', 'capture', 'reverts');
   const effect = reader.one('effect', effects);
@@ -260,11 +297,11 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   const amount = reader.has('amount') ? reader.child('amount') : undefined;
   amount?.known('selector', 'value', 'currency');
   const result = reader.child('result');
-  result.known('selector', 'success', 'failure', 'receipt', 'rows');
+  result.known('selector', 'success', 'failure', 'receipt', 'rows', 'rowStatus');
   const recipients = reader.has('recipients') ? reader.child('recipients') : undefined;
   recipients?.known('selector', 'list');
   const lookup = reader.has('lookup') ? reader.child('lookup') : undefined;
-  lookup?.known('url', 'rows', 'success');
+  lookup?.known('url', 'rows', 'status', 'success');
   const capture = reader.has('capture') ? reader.child('capture') : undefined;
   capture?.known('name', 'selector');
   const step: EffectStep = compact({
@@ -286,13 +323,14 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
         itemDestinationField: item.field('itemDestinationField'), currencyField: item.field('currencyField'), referenceField: item.field('referenceField'),
         fields: item.pairs('fields'), tokenFields: item.names('tokenFields') });
     }),
-    result: compact({ selector: result.text('selector'), success: result.text('success', 120), failure: result.optional('failure', 120), receipt: result.optional('receipt'), rows: result.optional('rows') }),
+    result: compact({ selector: result.text('selector'), success: result.text('success', 120), failure: result.optional('failure', 120), receipt: result.optional('receipt'), rows: result.optional('rows'), rowStatus: result.optional('rowStatus') }),
     reference: reader.optional('reference'),
-    lookup: lookup && { url: lookup.address('url', origin), rows: lookup.text('rows'), success: lookup.text('success', 60) },
+    lookup: lookup && { url: lookup.address('url', origin), rows: lookup.text('rows'), status: lookup.text('status'), success: lookup.text('success', 60) },
     capture: capture && { name: capture.text('name', 30), selector: capture.text('selector') },
     reverts: reader.optional('reverts', 30),
   });
   if (step.amount && (cents(step.amount.value) === undefined || !/^[A-Z]{3}$/.test(step.amount.currency))) reader.fail('amount');
+  if (step.result.rows ? !step.result.rowStatus : step.result.rowStatus) reader.fail('result');
   if (step.capture && !/^[a-z][a-z0-9_]*$/.test(step.capture.name)) reader.fail('capture');
   // Sin saber cuánto y a quién, o sin poder comprobarlo en lo que sale, no se mueve dinero.
   if (money && !step.amount) reader.fail('amount');
@@ -308,13 +346,13 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   if (step.requests.some(item => ((item.amountField || item.listField) && !step.amount) || (item.destinationField && !step.destination) ||
       (item.listField && (!step.recipients || !item.itemAmountField || !item.itemDestinationField)) ||
       (item.currencyField && !item.amountField && !item.listField) || (item.referenceField && !step.reference) ||
-      (item.tokenFields ?? []).some(name => !TOKEN_NAME.test(name)) || new Set(namesOf(item)).size !== namesOf(item).length ||
+      (item.tokenFields ?? []).some(name => !isTokenName(name)) || new Set(namesOf(item)).size !== namesOf(item).length ||
       // Lo que lleva importe y destino tiene que ser el importe y el destino autorizados, no otros escritos aparte.
-      (movesMoney(namesOf(item)) && !paysWith(item)))) reader.fail('requests');
+      (movesMoney(fieldsOf(item)) && !paysWith(item)))) reader.fail('requests');
   // «Rechazado» no puede ser la señal de que un pago se hizo.
   if (!['revertir', 'borrar'].includes(effect) && [step.result.success, step.lookup?.success ?? ''].some(text => NOT_DONE.test(plain(text)))) reader.fail('success');
-  // Un destino que decide la página no es un destino que la persona haya visto.
-  if (money && JSON.stringify(step).includes('{{')) throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: al pagar, el destino y los demás datos tienen que ser fijos, no salir de otra acción.`);
+  checkCurrency(step);
+  checkFixed(step);
   if (!effectMatches(effect, ...effectSignals(step.label, step.requests))) {
     throw new FlowPlanError('effect_kind_mismatch', `Paso «${safeText(step.label, 60)}»: QAP reconoce «${classifyEffect(...effectSignals(step.label, step.requests))}», no «${effect}».`);
   }
@@ -390,11 +428,20 @@ export const operationData = (step: EffectStep): Record<string, string | number>
 export const stepAmount = (step: EffectStep) => (step.amount ? canonicalAmount(cents(step.amount.value)!) : null);
 
 interface Done { readonly effect: Effect; readonly amount: string | null; readonly currency: string | null; readonly label: string; readonly data: Readonly<Record<string, string | number>> }
-const identity = ({ effect, amount, currency, label, data: { destino, objeto, destinatarios } }: Done) =>
-  JSON.stringify([effect, amount, currency, destino, objeto, destinatarios, destino ?? objeto ?? destinatarios ?? label]);
-/** ¿Es la misma acción, venga del caso que venga? Compara lo enmascarado: ante dos cuentas parecidas, avisa. */
-export const sameAction = (done: Done, step: EffectStep) =>
-  identity(done) === identity({ effect: step.effect, amount: stepAmount(step), currency: step.amount?.currency ?? null, label: safeText(step.label), data: operationData(step) });
+const bare = (value: string | number) => String(value).normalize('NFKC').replace(/[^\p{L}\d]/gu, '').toLowerCase();
+/**
+ * ¿Es la misma acción, venga del caso que venga? Con dinero cuentan el tipo, el importe, la moneda y el destino, y nada
+ * más: otro botón u otro dato no la hacen distinta. Ante la duda dice que sí, porque solo sirve para avisar.
+ */
+export function sameAction(done: Done, step: EffectStep): boolean {
+  if (done.effect !== step.effect) return false;
+  const [one, two] = [done.data, operationData(step)];
+  const differ = (key: 'destino' | 'objeto') => one[key] !== undefined && two[key] !== undefined && bare(one[key]) !== bare(two[key]);
+  const amount = stepAmount(step);
+  if (done.amount !== null && amount !== null) return done.amount === amount && done.currency === step.amount!.currency && !differ('destino');
+  if (differ('destino') || differ('objeto')) return false;
+  return (one.destino !== undefined && two.destino !== undefined) || (one.objeto !== undefined && two.objeto !== undefined) || bare(done.label) === bare(safeText(step.label));
+}
 
 /** Las acciones y todo lo que envían, tal como lo lee la persona. Lo que no se pueda enseñar entero no se puede aceptar. */
 export function describeActions(plan: FlowPlan): string {
@@ -424,7 +471,7 @@ export function describeActions(plan: FlowPlan): string {
         if (hidesText(safeText(`${name}: ${value}`, 400))) throw new FlowPlanError('case_text_hidden', `El campo «${name}» parece un secreto. QAP no lo enseña, así que no se puede autorizar.`);
         return `${name} = ${value ? shown(value) : 'vacío'}`;
       }),
-      ...(item.tokenFields ?? []).map(name => `${name} = código técnico de la página, sin comprobar`),
+      ...(item.tokenFields ?? []).map(name => `${name} = código técnico que ya tenía la página`),
     ];
     return `   Envía ${item.method} ${inside(item.path, 300)}${parts.length ? `: ${parts.join('; ')}` : ', sin datos'}`;
   };
@@ -437,17 +484,20 @@ export function describeActions(plan: FlowPlan): string {
     if (step.object) parts.push(`sobre ${shown(step.object.value)}`);
     if (step.reverts) parts.push(`revierte la acción ${from.get(step.reverts)}`);
     if (step.effect === 'enviar' || step.effect === 'dispersar' || step.effect === 'borrar') parts.push('puede que no se pueda deshacer');
+    if (step.lookup) parts.push(`si queda en duda, vale como hecha si su estado dice «${inside(step.lookup.success)}»`);
     const paying = step.requests.filter(paysWith).length;
     if (step.amount && step.effect !== 'revertir') totals.set(step.amount.currency, (totals.get(step.amount.currency) ?? 0n) + cents(step.amount.value)! * BigInt(Math.max(1, paying)));
     const block = [parts.join(' · '), ...(step.recipients?.list ?? []).map((item, at) => `   ${at + 1}) ${shown(item.destination)} ${canonicalAmount(cents(item.amount)!)}`),
       ...step.requests.map(item => sends(step, item)),
       ...(paying > 1 ? [`   OJO: manda el importe y el destino en ${paying} peticiones. Si cada una paga, se pagará ${paying} veces.`] : [])];
     for (const [name, value] of step.requests.flatMap(item => Object.entries(item.fields ?? {}))) {
-      if (isMoneyName(name) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
+      if (!value) continue;
+      if (isPlaceName(name)) block.push(`   OJO: «${name}» parece otro destino.`);
+      if (isMoneyField([name, value]) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
     }
     const twin = plan.actions.slice(0, index).findIndex(other => sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,
       label: safeText(other.step.label), data: operationData(other.step) }, step));
-    if (twin >= 0) block.push(`   OJO: es igual que la acción ${twin + 1}. Se harán las dos.`);
+    if (twin >= 0) block.push(`   OJO: parece igual que la acción ${twin + 1}. Se harán las dos.`);
     if (step.capture) from.set(step.capture.name, index + 1);
     return block;
   });

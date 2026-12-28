@@ -21,7 +21,7 @@ const MOTIVES: Readonly<Record<string, string>> = {
   expected_not_met: 'La pantalla no mostró lo esperado.',
   flow_not_authorized: 'El permiso se retiró o caducó antes de pulsar.',
   found_by_reference: 'Se encontró después en el sistema por su referencia.',
-  found_not_done: 'Está en el sistema con su referencia, pero su estado no dice que se hiciera.',
+  found_not_done: 'Está en el sistema con su referencia, pero su estado no dice exactamente que se hiciera.',
   interrumpida: 'La ejecución se cortó antes de saber si se hizo.',
   label_changed: 'El botón no decía lo autorizado.',
   no_answer: 'El sistema no contestó.',

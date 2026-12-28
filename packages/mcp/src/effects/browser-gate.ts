@@ -1,13 +1,13 @@
 import type { Page } from 'playwright-core';
 
-import { cents, maskNumbers, safeText, type EffectStep, type RequestSpec } from './flow-plan.js';
-import { isAsset, readRisk } from './read-guard.js';
+import { cents, isCurrency, isTokenName, maskNumbers, safeText, type EffectStep, type RequestSpec } from './flow-plan.js';
+import { readRisk } from './read-guard.js';
 
 const READS = new Set(['GET', 'HEAD']);
 
 interface Armed {
   readonly step: EffectStep;
-  readonly reference: string;
+  readonly known: Known;
   readonly routed: Set<RequestSpec>;
   readonly sent: Set<RequestSpec>;
   readonly denied: Set<RequestSpec>;
@@ -22,6 +22,8 @@ export interface Traffic {
   readonly reads: number;
   readonly stopped: readonly string[];
 }
+/** Lo que QAP sabe antes de pulsar: su referencia y los códigos técnicos que ya tenía la página. */
+export interface Known { readonly reference: string; readonly tokens: ReadonlySet<string> }
 interface Sent { readonly headers: Readonly<Record<string, string>>; readonly body: string }
 
 /** Cabeceras que ponen el navegador y las herramientas web corrientes. Otra podría llevar un dato que nadie ha visto. */
@@ -57,8 +59,20 @@ function parseBody(type: string, body: string, list: string | undefined): Leaf[]
 
 const scalar = (value: unknown) => (value !== null && typeof value === 'object' ? undefined : String(value));
 const isMoney = (value: unknown, total: bigint | undefined) => total !== undefined && (typeof value === 'number' || typeof value === 'string') && cents(String(value)) === total;
-/** Un código técnico: largo, sin espacios y que no sea un número ni un importe. */
-const isToken = (value: unknown) => typeof value === 'string' && /^[\w+/=.:-]{16,}$/.test(value) && !/^[\d.,-]+$/.test(value);
+/** Un código técnico: largo, sin espacios, que no sea un número y que no nombre una cuenta ni un importe. */
+const looksRandom = (value: string) => /^[\w+/=.:|-]{16,}$/.test(value) && !/^[\d.,-]+$/.test(value) && !/import|monto|amount|cuenta|account|clabe|destin/i.test(value);
+
+/** Los códigos técnicos que la página o sus cookies tienen ya, con nombre de código técnico. */
+export async function pageTokens(page: Page): Promise<ReadonlySet<string>> {
+  const written = await page.locator('input[name], meta[name][content]').evaluateAll(nodes => nodes.map(node => {
+    const element = node as unknown as { value?: string; getAttribute(name: string): string | null };
+    return [element.getAttribute('name') ?? '', element.getAttribute('content') ?? element.value ?? ''] as const;
+  }));
+  const cookies = (await page.context().cookies(page.url())).flatMap(({ name, value }) => {
+    try { return [[name, value], [name, decodeURIComponent(value)]] as const; } catch { return [[name, value]] as const; }
+  });
+  return new Set([...written, ...cookies].flatMap(([name, value]) => (isTokenName(name) && looksRandom(value) ? [value] : [])));
+}
 
 /** Las mismas cuentas con los mismos importes, en cualquier orden, y nada más en cada una. */
 function listProblem(step: EffectStep, spec: RequestSpec, value: unknown): string | undefined {
@@ -78,17 +92,18 @@ function listProblem(step: EffectStep, spec: RequestSpec, value: unknown): strin
 }
 
 /** Nombre de lo primero que no coincide con lo que aceptó la persona. Sin nada que objetar, `undefined`. */
-export function requestProblem(step: EffectStep, spec: RequestSpec, reference: string, { headers, body }: Sent): string | undefined {
+export function requestProblem(step: EffectStep, spec: RequestSpec, { reference, tokens }: Known, { headers, body }: Sent): string | undefined {
   const expected = new Map<string, (value: unknown) => boolean>();
   const want = (name: string | undefined, matches: (value: unknown) => boolean) => { if (name !== undefined) expected.set(name, matches); };
   want(spec.amountField, value => isMoney(value, step.amount && cents(step.amount.value)));
   want(spec.destinationField, value => step.destination !== undefined && scalar(value) === step.destination.value);
-  want(spec.currencyField, value => value === step.amount?.currency);
+  want(spec.currencyField, value => step.amount !== undefined && isCurrency(value, step.amount.currency));
   want(spec.referenceField, value => value === reference);
   for (const [name, fixed] of Object.entries(spec.fields ?? {})) want(name, value => scalar(value) === fixed);
-  for (const name of spec.tokenFields ?? []) want(name, isToken);
+  for (const name of spec.tokenFields ?? []) want(name, value => typeof value === 'string' && tokens.has(value));
 
-  const odd = Object.keys(headers).find(name => !HEADERS.test(name));
+  // La cabecera contra envíos falsos lleva el mismo código que el campo, y se comprueba igual.
+  const odd = Object.keys(headers).find(name => !HEADERS.test(name) || (/^x-(?:csrf|xsrf)/i.test(name) && !tokens.has(headers[name])));
   if (odd) return `cabecera «${safeText(odd, 60)}»`;
   let content: Leaf[] | undefined;
   try { content = parseBody(headers['content-type'] ?? '', body, spec.listField); } catch { /* No se entiende. */ }
@@ -127,7 +142,7 @@ export class BrowserGate {
       let owned = false;
       try { owned = request.frame().page() === page; } catch { /* Lo que no es de esta página no sale. */ }
       const content = () => ({ headers: request.headers(), body: request.postDataBuffer()?.toString('utf8') ?? '' });
-      if (!owned || !gate.allows('routed', request.url(), request.method(), content)) return route.abort('blockedbyclient');
+      if (!owned || !gate.allows('routed', request.url(), request.method(), request.resourceType(), content)) return route.abort('blockedbyclient');
       if (READS.has(request.method())) return route.continue();
       // Sin reintentos ni redirecciones: una redirección vuelve al navegador, que la pide y pasa otra vez por aquí.
       try { await route.fulfill({ response: await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 0 }) }); }
@@ -136,8 +151,8 @@ export class BrowserGate {
     context.on('page', popup => { void popup.close().catch(() => undefined); });
     // Playwright solo enseña la primera petición de una cadena de redirecciones; aquí se miran todas.
     const network = await context.newCDPSession(page);
-    network.on('Fetch.requestPaused', ({ requestId, request, redirectedRequestId }) => {
-      const command = (!redirectedRequestId || READS.has(request.method)) && gate.allows('sent', request.url, request.method)
+    network.on('Fetch.requestPaused', ({ requestId, request, resourceType, redirectedRequestId }) => {
+      const command = (!redirectedRequestId || READS.has(request.method)) && gate.allows('sent', request.url, request.method, resourceType)
         ? network.send('Fetch.continueRequest', { requestId })
         : network.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       void command.catch(() => { void context.close().catch(() => undefined); });
@@ -146,20 +161,21 @@ export class BrowserGate {
     return gate;
   }
 
-  private allows(layer: 'routed' | 'sent', address: string, method: string, content?: () => Sent): boolean {
+  private allows(layer: 'routed' | 'sent', address: string, method: string, kind: string, content?: () => Sent): boolean {
     let url: URL;
     try { url = new URL(address); } catch { return false; }
     if (url.origin !== this.origin || url.username || url.password) return false;
     const armed = this.armed;
     if (READS.has(method)) {
-      const risk = readRisk(url.href);
+      const risk = readRisk(url.href, kind);
       if (risk === 'no' || (risk === 'con_aviso' && !this.openings.includes(url.pathname))) return this.stop(method, url, 'su dirección parece una acción');
-      if (armed && !isAsset(url)) armed.reads += 1;
+      // También las imágenes: un nombre que acaba en «.png» no prueba que solo se lea.
+      if (armed) armed.reads += 1;
       return true;
     }
     const spec = armed?.step.requests.find(item => item.method === method && item.path === url.pathname && !url.search && !armed[layer].has(item));
     if (armed && spec) {
-      const problem = content && requestProblem(armed.step, spec, armed.reference, content());
+      const problem = content && requestProblem(armed.step, spec, armed.known, content());
       if (!problem) { armed[layer].add(spec); return true; }
       armed.denied.add(spec);
       return this.stop(method, url, problem);
@@ -174,7 +190,7 @@ export class BrowserGate {
     return false;
   }
 
-  arm(step: EffectStep, reference: string): void { this.armed = { step, reference, routed: new Set(), sent: new Set(), denied: new Set(), stopped: [], reads: 0 }; }
+  arm(step: EffectStep, known: Known): void { this.armed = { step, known, routed: new Set(), sent: new Set(), denied: new Set(), stopped: [], reads: 0 }; }
   /** ¿Pudo salir algo? Solo no, si QAP leyó la petición y no la dejó salir. */
   get passed(): boolean {
     const { armed } = this;
