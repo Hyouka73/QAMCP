@@ -5,7 +5,7 @@ import path from 'node:path';
 import { restrictChromiumPage, type StorageState } from '@qap/auth';
 import type { IRunner } from '@qap/engine';
 import { FileSystemStorage, LockManager, DependencyGraphResolver } from '@qap/knowledge';
-import { addressKey, isActionAddress } from '@qap/shared';
+import { addressKey, isActionAddress, launchOwnBrowser } from '@qap/shared';
 import type {
   TestPlan,
   TestOptions,
@@ -378,16 +378,10 @@ export class PlaywrightRunner implements IRunner {
       try {
         const { chromium } = await import('playwright-core');
         checkCancellation();
-        const channels = (options.interactiveReadOnly || options.readOnlyOrigin) ? [undefined, 'chrome', 'msedge'] : [undefined];
-        for (const channel of channels) {
+        browser = await launchOwnBrowser(channel => {
           checkCancellation();
-          try {
-            browser = await chromium.launch({ channel, headless: isHeadless, slowMo: options.slow_mo ?? 0 });
-            break;
-          } catch (error) {
-            if (channel === channels.at(-1)) throw error;
-          }
-        }
+          return chromium.launch({ ...(channel ? { channel } : {}), headless: isHeadless, slowMo: options.slow_mo ?? 0 });
+        });
       } catch (launchErr: unknown) {
         isInfrastructureError = true;
         infrastructureErrorMessage = launchErr instanceof Error ? launchErr.message : String(launchErr);

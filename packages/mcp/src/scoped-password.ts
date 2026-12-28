@@ -6,6 +6,7 @@ import { isAuthPath, type AuthProfile, type EnvironmentRecord } from '@qap/share
 import type { QapApplicationService } from './application/application-service.js';
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
 import { loginAttempts, type AttemptResult } from './login-attempts.js';
+import { withoutPassword } from './secret-text.js';
 import { captureVerifiedPassword } from './verified-handoff.js';
 
 export function scopedRoute(route: unknown, origin: string): string | undefined {
@@ -159,7 +160,7 @@ export async function authenticateScopedPassword(
   let committed = false;
   try {
   if (!service.withProjectOperation(authorized)) return blocked(await cleanup() ? 'capability_access_revoked' : 'credential_cleanup_failed');
-  const timeout = typeof args.timeout_ms === 'number' && Number.isFinite(args.timeout_ms) ? args.timeout_ms : 30_000;
+  const timeout = typeof args.timeout_ms === 'number' && Number.isFinite(args.timeout_ms) ? args.timeout_ms : 45_000;
   let captured: Awaited<ReturnType<typeof captureVerifiedPassword>>;
   let submitted = false;
   // Written before the password leaves, so that a crash or a cut connection also counts as an unknown result.
@@ -192,6 +193,7 @@ export async function authenticateScopedPassword(
     if (!captured.state || !captured.verificationPath) {
       return blocked(captured.code ?? 'authentication_required', {
       ...(captured.failureReason ? { login_result: captured.failureReason } : {}),
+      ...(captured.notice ? { login_notice: [password, ...(previous.username_in_vault ? [loginName] : [])].reduce(withoutPassword, captured.notice) } : {}),
       ...(submitted && captured.failureReason !== 'credentials_rejected' ? { login_unconfirmed: true } : {}),
       perfil: id, secretSaved: false, downgraded_to_anonymous: false,
       });

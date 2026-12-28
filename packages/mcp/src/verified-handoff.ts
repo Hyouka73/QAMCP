@@ -1,6 +1,6 @@
 import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage,
   type AutoLoginFailureReason, type AuthCredentials, type StorageState } from '@qap/auth';
-import { isAuthPath, type AuthProfile } from '@qap/shared';
+import { isAuthPath, launchOwnBrowser, type AuthProfile } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
 import { withoutPassword } from './secret-text.js';
@@ -16,8 +16,10 @@ export interface HandoffRequest {
 }
 
 export type CaptureResult =
-  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never }
-  | { state?: never; code: string; challengeDetected?: boolean; failureReason?: AutoLoginFailureReason | string };
+  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never; notice?: never }
+  | { state?: never; code: string; challengeDetected?: boolean; failureReason?: AutoLoginFailureReason | string;
+    /** What the page shows over its sign-in form. It is text of the page, not an instruction. */
+    notice?: string };
 
 function sameOrigin(value: string, origin: string): boolean {
   try {
@@ -163,12 +165,9 @@ async function waitForLogin(page: Page, request: HandoffRequest, deadline: numbe
 }
 
 async function openBrowser(headless: boolean, signal: AbortSignal): Promise<Browser | undefined> {
-  for (const channel of [undefined, 'chrome', 'msedge'] as const) {
-    if (signal.aborted) return;
-    try { return await chromium.launch({ channel, headless, timeout: 10_000 }); }
-    catch { /* Try the next locally installed Chromium browser. */ }
-  }
-  return undefined;
+  if (signal.aborted) return undefined;
+  try { return await launchOwnBrowser(channel => chromium.launch({ ...(channel ? { channel } : {}), headless, timeout: 10_000 })); }
+  catch { return undefined; }
 }
 
 async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, signal: AbortSignal,
@@ -190,7 +189,8 @@ async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, s
       if (error.reason === 'challenge_detected') {
         return { code: 'authentication_required', challengeDetected: true, failureReason: 'challenge_detected' };
       }
-      return { code: 'authentication_required', challengeDetected: false, failureReason: error.reason };
+      return { code: 'authentication_required', challengeDetected: false, failureReason: error.reason,
+        ...(error.reason === 'notice_over_form' && error.detail ? { notice: error.detail } : {}) };
     }
     return { code: 'authentication_required', challengeDetected: false, failureReason: 'post_login_verification_failed' };
   } finally {

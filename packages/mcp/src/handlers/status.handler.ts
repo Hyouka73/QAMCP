@@ -834,7 +834,7 @@ export class StatusHandler implements IMcpToolHandler {
     const installAccion: SiguienteAccion = {
       tipo: 'trabajo',
       comando: PLAYWRIGHT_INSTALL_COMMAND,
-      descripcion: `Instalar navegador Chromium para Playwright sin consultar al usuario. Ejecuta '${PLAYWRIGHT_INSTALL_COMMAND}'.`,
+      descripcion: `Falta el navegador que usa QAP. Díselo a la persona e instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}'.`,
     };
 
     if (!initialized) {
@@ -875,7 +875,7 @@ export class StatusHandler implements IMcpToolHandler {
                 advertencias_archivos: fileWarnings,
                 siguiente_accion: statusNextAction,
                 _guidance_for_assistant: !browserCheck.disponible
-                  ? `Ejecuta '${PLAYWRIGHT_INSTALL_COMMAND}' sin consultar al usuario.`
+                  ? `Dile a la persona que falta el navegador de QAP e instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}'.`
                   : 'NO expliques listas de pasos futuros. Haz al usuario la pregunta con ask_question: ' + (preg?.texto || ''),
               },
               null,

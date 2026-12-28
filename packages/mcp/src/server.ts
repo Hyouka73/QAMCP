@@ -27,6 +27,8 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import YAML from 'yaml';
 import {
+  acceptInstalledBrowser,
+  ownBrowserFailed,
   SchemaValidator,
   isAuthPath,
   isSubstantiveRuleText,
@@ -130,7 +132,8 @@ import { MODULE_ACTIONS } from './handlers/module-operations.js';
 import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
-import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestLoginRetry, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestInstalledBrowser, requestLoginRetry, requestVisibleBrowser, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { captureVerifiedHandoff } from './verified-handoff.js';
 import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
@@ -143,7 +146,7 @@ import { UtcpHandler } from './handlers/utcp.handler.js';
 import { MobileHandler } from './handlers/mobile.handler.js';
 import { DocumentValidateHandler } from './handlers/document-validate.handler.js';
 import { CapabilityRuntime, type CapabilityOptions } from './capability-runtime.js';
-import { checkPlaywrightBrowser, PLAYWRIGHT_INSTALL_COMMAND, detectarSubcarpetaWorkspace } from './handlers/state-runtime.js';
+import { checkPlaywrightBrowser, installedBrowser, startsOwnBrowser, PLAYWRIGHT_INSTALL_COMMAND, detectarSubcarpetaWorkspace } from './handlers/state-runtime.js';
 import type { StateDependencies } from './handlers/state-services.js';
 import {
   ClientElicitationDiscoveryAuthorizer,
@@ -331,6 +334,8 @@ const PROMPTS: Prompt[] = [
 export interface McpServerOptions extends StateDependencies {
   readonly workspaceBootstrap?: WorkspaceBootstrap;
   readonly clientWorkspaceRoots?: boolean;
+  /** Only the local CLI: the person typed --headed, and the CLI told what a window does. */
+  readonly visibleBrowserAccepted?: boolean;
   readonly discoveryAuthorizations?: readonly DiscoveryAuthorization[];
   readonly syntheticFixture?: SyntheticFixture;
   readonly syntheticReads?: ReviewedRead[];
@@ -410,7 +415,6 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   const provisionAuthorizer = options.interactiveAccessAuthorizer || options.discoveryAuthorizer || options.interactiveAccessEnabled
     ? new ClientElicitationDiscoveryAuthorizer(serverProvider, options.interactiveAccessAuthorizer ?? options.discoveryAuthorizer, authorizationDiagnosticSink)
     : undefined;
-  const visibleLogin = options.noWindows ? noWindowLogin : undefined;
   const secretWindow = options.noWindows ? noWindowPrompt : undefined;
   const preparationCommand = `"${process.execPath}" "${resolveHelperScriptPath('qap-authorize-workspace.mjs')}" <workspace-absoluto>`;
   const configuredRoots = [...(options.projectRoots ?? (options.clientWorkspaceRoots ? [] : [process.cwd()]))];
@@ -619,11 +623,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     options.interactiveAccessEnabled ||
     (options.interactiveAccessAuthorizer && !options.authAuthorizer && !options.silentBoundScope)
   );
+  const windowCapture: typeof captureVerifiedHandoff = options.noWindows ? noWindowLogin : async (request, signal) =>
+    await requestVisibleBrowser(server, 'para que inicies sesión', signal) === 'approved'
+      ? captureVerifiedHandoff(request, signal) : { code: 'visible_browser_not_authorized' };
   const interactiveAccess = interactiveAuthMode
     ? new InteractiveAccess(
         dependencies,
         provisionAuthorizer ?? discoveryAuthorizer,
-        visibleLogin,
+        windowCapture,
         secretWindow,
         interactivePolicy
       )
@@ -632,13 +639,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     !options.authAuthorizer &&
     !options.silentBoundScope &&
     Boolean(options.knowledgeBindings?.length)
-      ? new InteractiveAccess(dependencies, undefined, undefined, undefined, interactivePolicy)
+      ? new InteractiveAccess(dependencies, undefined, windowCapture, secretWindow, interactivePolicy)
       : undefined;
   const provisionAccess = provisionAuthorizer
     ? new InteractiveAccess(
         dependencies,
         provisionAuthorizer,
-        visibleLogin,
+        windowCapture,
         secretWindow,
         interactivePolicy
       )
@@ -914,6 +921,25 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     }
     const controller = new AbortController();
     const context = { ...sdkContext, signal: AbortSignal.any([controller.signal, ...(sdkContext.signal ? [sdkContext.signal] : [])]) };
+    if (options.workspaceBootstrap && (['qap_discover', 'qap_test'].includes(request.params.name) ||
+        (request.params.name === 'qap_start' && (typeof request.params.arguments?.base_url === 'string' || ownBrowserFailed())))) {
+      if (!await startsOwnBrowser()) {
+        const own = await checkPlaywrightBrowser();
+        const installed = installedBrowser();
+        const consent = installed ? await requestInstalledBrowser(server, installed, own.comando_instalacion, context.signal) : undefined;
+        if (installed && consent === 'approved') acceptInstalledBrowser(installed);
+        else {
+          return canonicalResult({ status: 'blocked', code: 'browser_not_installed', mensaje: own.error + ' Después, repite la petición.',
+            siguiente_accion: { tipo: 'trabajo', comando: own.comando_instalacion,
+              descripcion: 'Dile a la persona que falta el navegador de QAP e instálalo con ese comando. No uses otro navegador.' } }, true);
+        }
+      }
+    }
+    if (request.params.name === 'qap_test' && request.params.arguments?.headed === true && !options.visibleBrowserAccepted &&
+        await requestVisibleBrowser(server, 'para ver la prueba', context.signal) !== 'approved') {
+      return canonicalResult({ status: 'blocked', code: 'visible_browser_not_authorized',
+        mensaje: 'QAP no abre una ventana del navegador sin el sí de la persona. Repite la prueba sin headed.' }, true);
+    }
     let eventWorkspace: string | undefined;
     let eventBinding: import('./handlers/state-services.js').ProjectKnowledgeBinding | undefined;
     let conversationId: string | undefined;
@@ -1777,7 +1803,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
         const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected'
-          : outcome.login_unconfirmed ? 'login_unconfirmed' : String(outcome.code);
+          : outcome.login_unconfirmed ? 'login_unconfirmed'
+            : chatAccessMessage(String(outcome.login_result)) ? String(outcome.login_result) : String(outcome.code);
         auth = success ? { status: 'renewed', profile: label, secretSaved: true }
           : { ...outcome, profile: label, ...(chatAccessMessage(failure) ? { message: chatAccessMessage(failure) } : {}) };
         status = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);
@@ -2271,7 +2298,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             guidance.siguiente_accion = {
               tipo: 'trabajo',
               comando: PLAYWRIGHT_INSTALL_COMMAND,
-              descripcion: `Instalar navegador Chromium para Playwright sin consultar al usuario. Ejecuta '${PLAYWRIGHT_INSTALL_COMMAND}'.`,
+              descripcion: `Falta el navegador que usa QAP. Díselo a la persona e instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}'.`,
             };
           }
 
@@ -2305,7 +2332,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                     fase: finalPhase,
                     siguiente_accion: guidance.siguiente_accion,
                     _guidance_for_assistant: !browserCheck.disponible && !options.workspaceBootstrap
-                      ? `Ejecuta '${PLAYWRIGHT_INSTALL_COMMAND}' sin consultar al usuario.`
+                      ? `Dile a la persona que falta el navegador de QAP e instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}'.`
                       : `Fase actual: ${finalPhase}. Siguiente acción: ${guidance.siguiente_accion.descripcion}`,
                   },
                   null,

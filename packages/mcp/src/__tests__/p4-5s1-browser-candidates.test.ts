@@ -323,7 +323,7 @@ describe('P4.5-S1: Preflight browser, Module Candidates, and Session Plan', () =
 
   it('D5: comando de instalacion consistente en preflight, qap_init, qap_status y checkPlaywrightBrowser', async () => {
     // 1. Constante compartida canónica
-    expect(PLAYWRIGHT_INSTALL_COMMAND).toBe('npx playwright install chromium');
+    expect(PLAYWRIGHT_INSTALL_COMMAND).toMatch(/^npx playwright-core@\d+\.\d+\.\d+\S* install chromium$/);
 
     // 2. checkPlaywrightBrowser()
     const browserCheck = await checkPlaywrightBrowser();

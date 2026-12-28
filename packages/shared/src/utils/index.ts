@@ -36,3 +36,4 @@ export { carriesCredential, containsKnownSecret, namesSecret, redactCredentials 
 
 // Which links and addresses act when they are opened
 export { addressKey, addressRisk, assetNameAllowed, isActionAddress, linkRisk, textRisk, type LinkRisk, type ObservedLinkName } from './link-safety.js';
+export * from './browser-choice.js';

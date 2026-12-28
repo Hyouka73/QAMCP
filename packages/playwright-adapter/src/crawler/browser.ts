@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 
+import { launchOwnBrowser } from '@qap/shared';
 import type { Browser } from 'playwright-core';
 
 import type { CrawlerDependencies, CrawlerLimits } from './types.js';
@@ -33,22 +34,22 @@ export async function startDenyProxy(onConnection: () => void) {
 
 export async function launchIsolated(proxy: string, choice: CrawlerDependencies['browser'], timeout: number): Promise<Browser> {
   const { chromium } = await import('playwright-core');
-  const choices = choice ? [choice] : [{ channel: 'chrome' as const }, { channel: 'msedge' as const }, {}];
   const deadline = Date.now() + timeout;
-  for (const selected of choices) {
-    if (Date.now() >= deadline) break;
-    try {
-      return await chromium.launch({ headless: true, timeout: Math.max(1, deadline - Date.now()),
-        ...(selected.channel ? { channel: selected.channel } : {}),
-        ...(selected.executable_path ? { executablePath: selected.executable_path } : {}),
-        proxy: { server: proxy, bypass: '<-loopback>' },
-        args: ['--disable-background-networking', '--disable-component-update', '--disable-sync',
-          '--dns-prefetch-disable', '--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-          // Older content-shell and current Chrome use different switch names. Both are
-          // required here; the dynamic egress test verifies STUN at a real UDP receiver.
-          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-          '--webrtc-ip-handling-policy=disable_non_proxied_udp'] });
-    } catch { /* only supported clean Chromium channels; never a user profile */ }
-  }
+  const launch = (selected: NonNullable<CrawlerDependencies['browser']>) => {
+    if (Date.now() >= deadline) throw new Error('BROWSER_UNAVAILABLE');
+    return chromium.launch({ headless: true, timeout: Math.max(1, deadline - Date.now()),
+      ...(selected.channel ? { channel: selected.channel } : {}),
+      ...(selected.executable_path ? { executablePath: selected.executable_path } : {}),
+      proxy: { server: proxy, bypass: '<-loopback>' },
+      args: ['--disable-background-networking', '--disable-component-update', '--disable-sync',
+        '--dns-prefetch-disable', '--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+        // Older content-shell and current Chrome use different switch names. Both are
+        // required here; the dynamic egress test verifies STUN at a real UDP receiver.
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp'] });
+  };
+  try {
+    return await (choice ? launch(choice) : launchOwnBrowser(async channel => launch(channel ? { channel } : {})));
+  } catch { /* The person gets the way to install the browser; never a user profile. */ }
   throw new Error('BROWSER_UNAVAILABLE');
 }

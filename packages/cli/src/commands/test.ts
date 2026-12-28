@@ -83,6 +83,9 @@ export async function handleTest(
   }
 
 
+  if (options.headed && process.platform === 'win32') {
+    console.error('Aviso: con --headed, Windows puede contar un fallo de contraseña cada vez que se abre la ventana. Con varios seguidos, bloquea tu cuenta unos minutos.');
+  }
   await withLocalQapClient(async client => {
     const codes: number[] = [];
     for (const module of modules) {

@@ -15,7 +15,11 @@ describe('las pruebas usan el Chromium de Playwright', () => {
     await expect(chromium.launch({ channel, headless: true })).rejects.toThrow(/doesn't exist|is not found/);
   });
 
-  it('QAP abre el de Playwright', async () => {
+  it('tampoco el Chromium completo de Playwright, que abre una ventana', async () => {
+    await expect(chromium.launch({ headless: false })).rejects.toThrow(/doesn't exist/);
+  });
+
+  it('QAP abre el reducido', async () => {
     const proxy = await startDenyProxy(() => undefined);
     try {
       for (const open of [() => launchIsolated(proxy.url, undefined, 20_000), () => launchBrowser()]) await (await open()).close();

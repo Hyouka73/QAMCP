@@ -36,6 +36,7 @@ import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import { binding, isObject, projectRoot, result, validateBase, type StateDependencies } from './handlers/state-services.js';
 import { withProjectOperation } from './project-reset.js';
+import { PLAYWRIGHT_INSTALL_COMMAND } from './handlers/state-runtime.js';
 import { captureVerifiedAuto, captureVerifiedHandoff, verifyStoredSession, type HandoffRequest } from './verified-handoff.js';
 
 export interface InteractiveScope {
@@ -234,9 +235,13 @@ const RECOVERY: Record<string, string> = {
   credentials_rejected: 'Las credenciales fueron rechazadas por el formulario de login; verifica el usuario y aprovisiona la contraseña correcta.',
   login_form_not_found: 'No se encontró un formulario de inicio de sesión válido en login_route; revisa login_route y form_selectors.',
   submit_button_disabled: 'El botón de envío del formulario permaneció deshabilitado; revisa los campos requeridos o form_selectors.',
+  login_button_unclear: 'El formulario tiene varios botones y ninguno dice claramente que inicia la sesión; indica form_selectors.submit.',
+  notice_over_form: 'La página muestra un aviso encima del formulario. QAP no envió la contraseña ni aceptó nada; léelo y resuélvelo tú en el sistema.',
   login_navigation_failed: 'No se pudo cargar la ruta de login dentro del origen autorizado.',
   post_login_verification_failed: 'El inicio de sesión no alcanzó una ruta protegida con el selector esperado.',
   challenge_detected: 'Se detectó un reto interactivo (MFA o CAPTCHA) en el formulario; solicita handoff para intervención humana.',
+  browser_not_available: `El navegador que usa QAP no está instalado o no arranca. Instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}' y repite la petición.`,
+  visible_browser_not_authorized: 'QAP no abre una ventana del navegador sin el sí de la persona. Puede dar la cuenta y la contraseña en el chat, con qap_start, y entrar sin ventanas.',
   authentication_diagnostics_enabled: 'Desactiva la depuración de Playwright en el host y vuelve a conectar.',
   profile_already_exists: 'El perfil ya existe; usa action: "update" para actualizarlo o selecciona otro identificador/alias.',
   profile_not_found: 'No se encontró un perfil que coincida con los criterios; créalo con action: "create" o verifica qap_auth_list.',
@@ -1660,6 +1665,8 @@ export class InteractiveAccess {
           'credentials_rejected',
           'login_form_not_found',
           'submit_button_disabled',
+          'login_button_unclear',
+          'notice_over_form',
           'login_navigation_failed',
           'post_login_verification_failed',
         ].includes(String(captured.failureReason))
@@ -1667,6 +1674,7 @@ export class InteractiveAccess {
           : captured.code;
         return interactiveBlocked(effectiveCode, {
           ...(captured.failureReason !== undefined ? { failure_reason: captured.failureReason } : {}),
+          ...(captured.notice ? { login_notice: captured.notice } : {}),
           ...(captured.challengeDetected !== undefined ? { challenge_detected: captured.challengeDetected } : {}),
           ...(captured.challengeDetected === true ? { intervention_reason: 'mfa_or_captcha_detected' } : {}),
         });

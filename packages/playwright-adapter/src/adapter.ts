@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import type { IDiscoverer } from '@qap/engine';
-import { isAuthPath } from '@qap/shared';
+import { isAuthPath, launchOwnBrowser } from '@qap/shared';
 import type { ModuleSpec, Module } from '@qap/shared';
 
 export interface AuthCredentials {
@@ -199,47 +199,17 @@ export interface DiscoveredForm {
 }
 
 
-/**
- * Estrategia de lanzamiento de navegador en cascada multiplataforma.
- * 1. Intenta canal 'chrome' instalado en el sistema (Windows / macOS).
- * 2. Si falla: intenta canal 'msedge' instalado en el sistema.
- * 3. Si falla: intenta Chromium por defecto de Playwright.
- * 4. Si todos fallan por falta de binarios (Executable doesn't exist), captura el error
- *    y lanza una excepción clara indicando que no se encontró un navegador compatible en el sistema.
- */
+/** Abre el navegador de Playwright. El instalado en el equipo solo se usa si la persona lo aceptó. */
 export async function launchBrowser(options: LaunchBrowserOptions = {}): Promise<Browser> {
   const { chromium } = await import('playwright-core');
-  const isHeadless = !options.headed;
-
-  // 1. Intentar Chrome del sistema
+  const headless = !options.headed;
   try {
-    return await chromium.launch({ channel: 'chrome', headless: isHeadless });
-  } catch (chromeErr) {
-    // 2. Si falla: intentar Microsoft Edge del sistema
-    try {
-      return await chromium.launch({ channel: 'msedge', headless: isHeadless });
-    } catch (edgeErr) {
-      // 3. Si falla: intentar Chromium por defecto empaquetado por Playwright
-      try {
-        return await chromium.launch({ headless: isHeadless });
-      } catch (defaultErr) {
-        // 4. Si todos fallan por falta de binarios (Executable doesn't exist)
-        const chromeMsg = chromeErr instanceof Error ? chromeErr.message : String(chromeErr);
-        const edgeMsg = edgeErr instanceof Error ? edgeErr.message : String(edgeErr);
-        const defaultMsg = defaultErr instanceof Error ? defaultErr.message : String(defaultErr);
-
-        const isMissingBinary =
-          /executable doesn't exist/i.test(chromeMsg) ||
-          /executable doesn't exist/i.test(edgeMsg) ||
-          /executable doesn't exist/i.test(defaultMsg);
-
-        const detail = isMissingBinary
-          ? "No se encontró un navegador compatible en el sistema (Google Chrome, Microsoft Edge ni Chromium de Playwright). Instala Google Chrome o ejecuta 'npx playwright install chromium'."
-          : `No se pudo iniciar ningún navegador compatible en el sistema. Errores: Chrome (${chromeMsg}), Edge (${edgeMsg}), Chromium (${defaultMsg})`;
-
-        throw new Error(detail, { cause: defaultErr });
-      }
-    }
+    return await launchOwnBrowser(channel => chromium.launch({ ...(channel ? { channel } : {}), headless }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(/executable doesn't exist/i.test(message)
+      ? "No se encontró un navegador compatible en el sistema: falta el de Playwright. Instálalo con 'npx playwright-core install chromium'."
+      : `No se pudo iniciar el navegador de Playwright: ${message}`, { cause: error });
   }
 }
 

@@ -127,7 +127,7 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
     const response = await handler.execute({ targetPath: root });
     const text = response.content[0];
     if (text.type !== 'text') throw new Error('Expected text');
-    expect(JSON.parse(text.text)).toMatchObject({ preflight: { navegador_qap: 'falta' }, siguiente_accion: { tipo: 'trabajo', comando: 'npx playwright install chromium' } });
+    expect(JSON.parse(text.text)).toMatchObject({ preflight: { navegador_qap: 'falta' }, siguiente_accion: { tipo: 'trabajo', comando: expect.stringMatching(/^npx playwright-core@\S+ install chromium$/) } });
     expect(browser).toHaveBeenCalledTimes(1); expect(view).not.toHaveBeenCalled();
     expect(readdirSync(root)).toEqual([]);
   });
