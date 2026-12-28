@@ -1,4 +1,5 @@
 // Aplicación de ejemplo para hablar con el orquestador sin tocar ningún sistema real. Se cierra con Ctrl+C.
+import console from 'node:console';
 import { createServer } from 'node:http';
 
 const pedidos = '<main><h1>Pedidos</h1><p>ORD-101 - En camino</p><p>ORD-102 - Entregado</p><button id="nuevo" type="button">Nuevo pedido</button></main>';

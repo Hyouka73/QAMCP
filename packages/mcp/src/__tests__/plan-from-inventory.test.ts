@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { isEmptyRequest, planFromInventory, takePlanRequest } from '../application/plan-from-inventory.js';
 
 type Input = Parameters<typeof planFromInventory>[0];
-const plan = (request: string, only?: string[]) => planFromInventory({ request, only, context: { _version: '1.0', project_name: 'demo' } as Input['context'],
+const plan = (request: string, only?: string[]) => planFromInventory({ request, only, context: { _version: '1.0', project_name: 'demo' },
   coverage: { candidate_modules: [{ key: 'cartera', path: '/cartera' }, { key: 'pagos', path: '/pagos' }] } as unknown as Input['coverage'] });
 const objective = (request: string, only?: string[]): string => {
   const made = plan(request, only);

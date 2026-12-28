@@ -4,10 +4,12 @@
 //   node cambiar-conexion.mjs --deshacer <carpeta de la copia>               vuelve a como estaba (en una terminal aparte)
 // Si «claude» no se encuentra, añade --claude <ruta del programa>.
 import { spawnSync } from 'node:child_process';
+import console from 'node:console';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { URL, fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values: opciones } = parseArgs({ options: { qap: { type: 'string' }, aplicar: { type: 'boolean' }, deshacer: { type: 'string' }, claude: { type: 'string' } } });

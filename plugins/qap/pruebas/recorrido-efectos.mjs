@@ -1,11 +1,14 @@
 // Acciones con efecto, con los programas de verdad: dos conexiones del plugin y un banco de ejemplo en este equipo.
 // Mata al ejecutor a mitad de un pago. No abre ventanas, no usa los datos de QAP ni el almacén de contraseñas del equipo.
 import assert from 'node:assert/strict';
+import console from 'node:console';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import process from 'node:process';
+import { setTimeout } from 'node:timers';
+import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 
 const PLUGIN = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const MCP = join(PLUGIN, '../../packages/mcp');

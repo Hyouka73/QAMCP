@@ -1,12 +1,14 @@
 // Recorrido con los cuatro roles del plugin contra una aplicación local de ejemplo. No abre ventanas ni usa los
 // datos de QAP del equipo. La respuesta de la persona al formulario se simula; Claude Code no interviene.
 import assert from 'node:assert/strict';
+import console from 'node:console';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import process from 'node:process';
+import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 
 import '../../../scripts/bundled-browser.mjs';
 
