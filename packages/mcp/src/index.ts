@@ -24,12 +24,8 @@ export * from './workspace-authorizer.js';
 export * from './discovery-authorizer.js';
 export * from './application/index.js';
 export { ProjectHandler } from './handlers/project.handler.js';
-export {
-  computeModuleSemanticHash,
-  isSensitiveModuleVariableName,
-  REDACTED_MODULE_VARIABLE,
-  redactModuleVariableValue,
-} from './handlers/module-operations.js';
+export { computeModuleSemanticHash } from './handlers/module-operations.js';
+export { isSensitiveModuleVariableName, REDACTED_MODULE_VARIABLE, redactModuleVariableValue } from '@qap/shared';
 export { resolveOrProvisionHostSessionKey } from './host-session-key.js';
 export { acknowledgeProjectInitialization, acquireProjectOperation, assertProjectOperation, withProjectOperation, ProjectOperationError, localProjectResetOptions, ProjectReset, readProjectResetState, resetHostDirectory } from './project-reset.js';
 export { windowsProjectResetAuthorizer } from './project-reset-dialog.js';

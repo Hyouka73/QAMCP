@@ -160,7 +160,7 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
       const definitions = viewerPath(projectRoot, parts);
       const defs = definitions ? validateDefinitions(definitions) :
         { valid: false, modules: [], flows: [], capabilities: [], guardrails: [], errors: [] };
-      json(res, { success: true, ...defs, errors: defs.errors.map(() => 'Definición no válida') }, head);
+      json(res, { success: true, ...redactSensitiveTexts(defs), errors: defs.errors.map(() => 'Definición no válida') }, head);
       return;
     }
     if (pathname === '/api/graph') {
@@ -170,7 +170,7 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
     }
     if (pathname === '/api/runs') {
       const runs = withRunDatabase(projectRoot, db => db.listRuns()) ?? [];
-      json(res, { success: true, count: runs.length, runs }, head);
+      json(res, { success: true, count: runs.length, runs: redactSensitiveTexts(runs) }, head);
       return;
     }
     const runId = pathname.startsWith('/api/runs/') ? pathname.slice('/api/runs/'.length) : '';
@@ -178,7 +178,7 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
       assertViewerTree(projectRoot, [...RUNTIME, 'runs', runId]);
       const run = withRunDatabase(projectRoot, db => db.getRun(runId));
       if (run) {
-        json(res, { success: true, run }, head);
+        json(res, { success: true, run: redactSensitiveTexts(run) }, head);
         return;
       }
     }

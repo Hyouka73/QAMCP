@@ -1,3 +1,5 @@
+import { redactSensitiveTexts } from '@qap/shared';
+
 import type { CanonicalSessionModuleReport } from './canonical-closure-service.js';
 
 /** Markdown is documentary output, not a source of authorizations or executions. */
@@ -20,7 +22,7 @@ export function renderCanonicalSessionReport(
     '**Cobertura de ejecución:** no certificada por este reporte. Los resultados de qap_test requieren sus propias evidencias físicas.',
     '',
   ];
-  for (const item of reports) {
+  for (const item of redactSensitiveTexts(reports)) {
     lines.push('## Módulo: ' + clean(item.module), '');
     lines.push('- Estado canónico autorizado: **' + clean(item.state) + '**');
     lines.push('- Decisión: ' + clean(item.decision_id));

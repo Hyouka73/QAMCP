@@ -22,7 +22,7 @@ import type { IMcpToolHandler } from '../dispatcher.js';
 
 import { MODULE_ACTIONS, runModuleAction } from './module-operations.js';
 import { withAuthorizedRoot } from './root-operation.js';
-import { definition, isObject, result, type StateDependencies } from './state-services.js';
+import { definition, isObject, redactedResult as result, type StateDependencies } from './state-services.js';
 
 const PROJECT_ACTIONS = [
   'create',

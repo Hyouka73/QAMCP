@@ -35,6 +35,7 @@ import {
   isValidRoleName,
   filterValidRoles,
   normalizeSlug,
+  redactSensitiveTexts,
   type AuthProfile,
   type CanonicalExecutionSummary,
   type ModuleLifecycleState,
@@ -2409,7 +2410,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             const project = applicationService?.findActiveProjectByRoot(rootDir);
             const known = project && applicationService?.listIngestedDocuments(project.project_id)
               .find(d => d.doc_id === currentContext.source_of_truth?.ref);
-            if (known) return canonicalResult({ status: 'success', reused: true, provenance: known,
+            if (known) return canonicalResult({ status: 'success', reused: true, provenance: redactSensitiveTexts(known),
               siguiente_accion: { tipo: 'trabajo', tool: 'qap_start', descripcion: 'Continúa con el inventario ya registrado.' } });
             inputDocPath = currentContext.source_of_truth.ref;
           }
@@ -2514,7 +2515,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
 
           const suggestedModules = extractedRoutes.map((r) => {
-            const cleanName = r.replace(/^\//, '').replace(/\//g, '-').replace(/[^a-zA-Z0-9_-]/g, '') || 'modulo';
+            // El nombre pasa a ser la clave del módulo: sin la consulta ni un secreto de la ruta, que ya no se podrían ocultar.
+            const cleanName = redactSensitiveTexts(r.replace(/[?#].*$/, '')).replace(/^\//, '').replace(/\//g, '-').replace(/[^a-zA-Z0-9_-]/g, '') || 'modulo';
             return {
               module: cleanName,
               path: r.startsWith('/') ? r : `/${r}`,
@@ -2847,13 +2849,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                     status: 'success',
                     directorio_objetivo: rootDir,
                     fase: lifecycleState.phase,
-                    propuestas_extraidas: {
+                    propuestas_extraidas: redactSensitiveTexts({
                       objetivo: extractedObjective || undefined,
                       roles: (currentContext.roles || []).filter((r: any) => r.source === 'inferred'),
                       flujos_criticos: (currentContext.critical_flows || []).filter((f: any) => f.source === 'inferred'),
                       notas: extractedNotes || undefined,
                       rutas: extractedRoutes,
-                    },
+                    }),
                     provenance: ingestedDocRecord ? {
                       doc_id: ingestedDocRecord.doc_id,
                       source_ref: ingestedDocRecord.source_ref,
@@ -2868,13 +2870,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                           }).length
                         : 0,
                     } : undefined,
-                    discrepancies: pendingDiscrepancies,
-                    modulos_sugeridos_para_plan: suggestedModules,
-                    modulos_candidatos_generados: candidateGenResult?.candidatesFile?.candidates || [],
-                    module_candidates: persistedCandidates,
-                    candidatos_rechazados: candidateGenResult?.rejectedCandidates || [],
-                    flujos_descartados: candidateGenResult?.flujos_descartados || [],
-                    roles_descartados: discardedIngestRoles,
+                    ...redactSensitiveTexts({
+                      discrepancies: pendingDiscrepancies,
+                      modulos_sugeridos_para_plan: suggestedModules,
+                      modulos_candidatos_generados: candidateGenResult?.candidatesFile?.candidates || [],
+                      module_candidates: persistedCandidates,
+                      candidatos_rechazados: candidateGenResult?.rejectedCandidates || [],
+                      flujos_descartados: candidateGenResult?.flujos_descartados || [],
+                      roles_descartados: discardedIngestRoles,
+                    }),
                     format_limits: scopeLimits,
                     ...(advertencias.length ? { advertencias } : {}),
                     faltantes,

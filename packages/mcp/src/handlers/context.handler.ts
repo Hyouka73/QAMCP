@@ -3,7 +3,7 @@ import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import YAML from 'yaml';
-import { SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruthType } from '@qap/shared';
+import { redactSensitiveTexts, SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruthType } from '@qap/shared';
 import { FileSystemStorage } from '@qap/knowledge';
 import { canExitOnboarding, generarRenderTexto, guardPregunta, type Pregunta } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -127,7 +127,7 @@ export class ContextHandler implements IMcpToolHandler {
                 fase: 'ONBOARDING',
                 transicion_automatica: false,
                 faltantes: [],
-                context: existingContext,
+                context: redactSensitiveTexts(existingContext),
                 siguiente_accion: {
                   tipo: 'entrevista',
                   descripcion: 'Selecciona los campos que requieren corrección.',
@@ -489,7 +489,7 @@ export class ContextHandler implements IMcpToolHandler {
     }
     if (correctionsState && correctionsState.pending.length > 0) {
       const nextPendingField = correctionsState.pending[0];
-      const q = buildCorrectionQuestion(nextPendingField, existingContext);
+      const q = redactSensitiveTexts(buildCorrectionQuestion(nextPendingField, existingContext));
       guidance.siguiente_accion = {
         tipo: 'entrevista',
         descripcion: `Corrección solicitada por el usuario para el campo '${nextPendingField}'. Preséntala al usuario usando la herramienta interactiva ask_question.`,
@@ -510,7 +510,7 @@ export class ContextHandler implements IMcpToolHandler {
               transicion_automatica: autoTransitioned,
               faltantes: autoTransitioned ? [] : gateRes.faltantes,
               ignored_downgrades: ignoredDowngrades.length > 0 ? ignoredDowngrades : undefined,
-              context: existingContext,
+              context: redactSensitiveTexts(existingContext),
               ...(advertencias.length ? { advertencias } : {}),
               siguiente_accion: guidance.siguiente_accion,
             },
