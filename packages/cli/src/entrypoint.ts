@@ -16,7 +16,7 @@
 
 import { realpathSync } from 'node:fs';
 
-import { acknowledgeProjectInitialization, acquireProjectOperation, readProjectResetState, resetHostDirectory } from '@qap/mcp';
+import { acknowledgeProjectInitialization, acquireProjectOperation, readProjectResetState, resetHostDirectory, warnTcpConnectCrash } from '@qap/mcp';
 
 import { CliError, handleFatalError } from './errors.js';
 import { closeProjectGate, openProjectGate } from './lib/project-gate.js';
@@ -28,6 +28,8 @@ async function main(): Promise<void> {
   program.hook('preAction', (_program, command) => {
     // The MCP invocation acquires its own project authority.
     if (command.name() === 'discover' && (command.opts().amend || command.opts().phase === 'repo-map')) return;
+    // Son los que se conectan a la aplicación; `mcp` avisa al arrancar el servidor.
+    if (['test', 'run'].includes(command.name())) warnTcpConnectCrash();
     if (['mcp', 'clean', 'register', 'test', 'run'].includes(command.name())) return;
     const host = resetHostDirectory();
     const root = realpathSync(process.cwd());

@@ -48,6 +48,7 @@ qap-monorepo/
 
 ## Requisitos
 
+- En Windows, mejor Node.js 24.16.0 o posterior (en la rama 26, la 26.1.0): las anteriores pueden cerrar QAP de golpe al abrir una conexión de red.
 - Node.js ≥ 22.16.0 con `node:sqlite` y FTS5. Verificado con Node `22.16.0` y pnpm `11.3.0`.
 - El visor HTTP local se inicia con `qap serve` cuando el operador configura `QAP_VIEWER_ACCESS_TOKEN` en el host. El navegador solicita el usuario `qap` y el token local.
 - Chromium administrado por Playwright para ejecutar pruebas de navegador.

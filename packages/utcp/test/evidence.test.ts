@@ -183,16 +183,33 @@ describe('extractos', () => {
     }
   });
 
-  it.each([
-    ['llaves sin cerrar', '{'.repeat(200_000)], ['llaves con clave', '{"a":'.repeat(50_000)], ['comillas escapadas', `"${'\\"'.repeat(100_000)}\\`],
-    ['etiquetas', '<a '.repeat(80_000)], ['atributos', `<a ${'b'.repeat(200_000)}`], ['nombre largo', 'a'.repeat(300_000)], ['porcentajes', '%25'.repeat(80_000)],
-    ['espacios', `token${' '.repeat(200_000)}`], ['iguales', '='.repeat(200_000)], ['corchetes con cadenas', '["'.repeat(100_000)],
-    ['entidades', '&amp;'.repeat(60_000)], ['arrobas', '://a'.repeat(60_000)],
-  ])('una entrada hostil tiene coste acotado: %s', (_name, text) => {
-    const started = performance.now();
+  /** Milisegundos de CPU, que no cuentan lo que el proceso espera a que otros programas le dejen el procesador. */
+  const cpuMs = (text: string): number => {
+    const before = process.cpuUsage();
     redactText(text);
-    expect(performance.now() - started).toBeLessThan(3_000);
-  });
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1_000;
+  };
+  /**
+   * El riesgo es un coste cuadrático, que bloquearía el servidor. Un límite en segundos medía además la velocidad y la
+   * carga del equipo; aquí se compara el coste al multiplicar la entrada por 8: si es lineal crece unas 8 veces y si es
+   * cuadrático, unas 64. Por debajo de `NEGLIGIBLE_MS` no importa cómo crezca, y la medida no es fiable.
+   */
+  const GROWTH = 8;
+  const MAX_COST_GROWTH = 24;
+  const NEGLIGIBLE_MS = 400;
+  it.each<[name: string, count: number, build: (count: number) => string]>([
+    ['llaves sin cerrar', 200_000, (n) => '{'.repeat(n)], ['llaves con clave', 50_000, (n) => '{"a":'.repeat(n)],
+    ['comillas escapadas', 100_000, (n) => `"${'\\"'.repeat(n)}\\`], ['etiquetas', 80_000, (n) => '<a '.repeat(n)],
+    ['atributos', 200_000, (n) => `<a ${'b'.repeat(n)}`], ['nombre largo', 300_000, (n) => 'a'.repeat(n)],
+    ['porcentajes', 80_000, (n) => '%25'.repeat(n)], ['espacios', 200_000, (n) => `token${' '.repeat(n)}`],
+    ['iguales', 200_000, (n) => '='.repeat(n)], ['corchetes con cadenas', 100_000, (n) => '["'.repeat(n)],
+    ['entidades', 60_000, (n) => '&amp;'.repeat(n)], ['arrobas', 60_000, (n) => '://a'.repeat(n)],
+  ])('el coste de una entrada hostil no crece más que su tamaño: %s', (_name, count, build) => {
+    const small = Math.min(...[1, 2, 3].map(() => cpuMs(build(count / GROWTH))));
+    const large = cpuMs(build(count));
+    expect(large).toBeLessThan(Math.max(NEGLIGIBLE_MS, small * MAX_COST_GROWTH));
+  }, 60_000);
   it('más allá de la profundidad admitida oculta el fragmento en vez de mostrarlo', () => {
     let text = `access_token=${SECRET}`;
     for (let i = 0; i < 14; i += 1) text = `x=${encodeURIComponent(text)}`;

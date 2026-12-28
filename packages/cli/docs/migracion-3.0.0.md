@@ -14,6 +14,8 @@ Compara la 2.1.2, la última versión publicada en npm, con la 3.0.0.
 
 El mínimo es 22.16.0. La 2.1.2 no declaraba ninguno y se compilaba para Node 18. npm avisa si la versión no cumple, pero solo impide la instalación con `engine-strict`.
 
+En Windows usa la 24.16.0 o posterior; si estás en la rama 26, la 26.1.0 o posterior. Las anteriores, y toda la rama 22 hasta la 22.24.0, tienen un defecto de Node que de vez en cuando cierra el proceso al abrir una conexión de red (código `0xc0000409`, sin mensaje). Si el servidor MCP se cierra así, vuelve a conectarlo. El servidor, `qap run` y `qap test` avisan al arrancar con una versión afectada, pero funcionan igual.
+
 ## Carpetas autorizadas
 
 La 2.1.2 trabajaba en cualquier carpeta. Ahora el servidor MCP y los comandos que lo usan exigen que esté autorizada en el equipo:

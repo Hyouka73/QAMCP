@@ -3,8 +3,8 @@
 **Causa confirmada el 2026-12-27: un defecto de libuv, corregido en Node 24.16.0 y 26.1.0.** No está en el código de QAP ni se puede evitar desde él. Afecta en Windows a cualquier proceso de Node que abra una conexión TCP.
 
 - `uv__is_fast_loopback_fail_supported` llama a `RtlGetVersion` en cada `connect` sin inicializar `dwOSVersionInfoSize`. Si ese campo contiene por azar 284 (el tamaño de `OSVERSIONINFOEXW`), Windows escribe hasta el byte 282 de una estructura de 276 y salta la protección de pila. Con 0, 276 y 12345 solo escribe hasta el 21.
-- Versiones con el defecto en su código fuente: 24.15.0, 26.0.0 y la rama 22.x, incluida la 22.24.0, la última el 2026-12-27. Lo corrige el cambio `aabb7651de` de libuv, que Node incorporó en [nodejs/node#62561](https://github.com/nodejs/node/pull/62561).
-- Por eso el CI usa una versión corregida (lo exige `test/ci-node.test.ts`).
+- Versiones con el defecto en su código fuente: 24.0.0, 24.14.0, 24.15.0, 25.9.0, 26.0.0 y, de la rama 22.x, la 22.16.0, la 22.22.0, la 22.23.0 y la 22.24.0, la última el 2026-12-27. Lo corrige el cambio `aabb7651de` de libuv, que Node incorporó en [nodejs/node#62561](https://github.com/nodejs/node/pull/62561).
+- Por eso el CI usa una versión corregida (lo exige `packages/mcp/src/__tests__/node-tcp-crash.test.ts`), y el servidor MCP, `qap run` y `qap test` avisan por stderr al arrancar con una afectada.
 
 | Prueba del 2026-12-27, sin semilla | 24.15.0 | 24.22.1 |
 | --- | --- | --- |

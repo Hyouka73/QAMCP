@@ -93,6 +93,7 @@ import {
   type IWorkspaceAuthorizer,
 } from './workspace-authorizer.js';
 import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
+import { warnTcpConnectCrash } from './node-tcp-crash.js';
 import {
   type IAuthAuthorizer,
   type PersistedAuthAuthorization,
@@ -5564,6 +5565,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 }
 
 export async function startMcpServer(options?: McpServerOptions): Promise<void> {
+  warnTcpConnectCrash();
   // Programmatic hosts can inject independently owned review gateways. The
   // standard Stdio entrypoint uses an explicit, host-owned manifest if present.
   const composition = options
