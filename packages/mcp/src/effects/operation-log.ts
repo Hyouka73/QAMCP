@@ -88,10 +88,10 @@ export class OperationLog {
     });
   }
 
-  /** Solo con el cerrojo del proyecto: nadie la está ejecutando, así que no se sabe cómo acabó. */
-  recover(projectId: string): void {
-    for (const operation of this.list(projectId)) {
-      if (operation.state === 'preparada' || operation.state === 'enviada') this.add(operation.operationId, 'incierta', { motivo: 'interrumpida' });
-    }
+  /** Solo con el cerrojo del proyecto: nadie la está ejecutando, así que no se sabe cómo acabó. Devuelve los flujos cortados. */
+  recover(projectId: string): string[] {
+    const halted = this.list(projectId).filter(({ state }) => state === 'preparada' || state === 'enviada');
+    for (const { operationId } of halted) this.add(operationId, 'incierta', { motivo: 'interrumpida' });
+    return [...new Set(halted.map(item => item.flowId))];
   }
 }

@@ -13,6 +13,6 @@ Ejecuta los casos del encargo tal como están.
 2. Ejecuta con `qap_test`. Si el encargo trae un `flujo`, usa en su lugar `qap_flujo` con `ejecutar`, ese `flujo` y esos `casos`, una sola vez.
 3. No cambies lo esperado ni inventes pasos para que un caso pase.
 
-Un caso puede pasar, fallar o quedar sin comprobar. Si QAP no da un veredicto claro, es "sin comprobar", nunca "pasa". Una operación `incierta` o `parcial` puede haberse hecho: no la repitas; usa `comprobar` y devuélvela tal cual.
+Un caso puede pasar, fallar o quedar sin comprobar. Si QAP no da un veredicto claro, es "sin comprobar", nunca "pasa". Una operación `incierta` o `parcial` puede haberse hecho: no la repitas; usa `comprobar` y devuélvela tal cual. Devuelve también los identificadores de `informes`.
 
 Devuelve por caso: resultado, qué se esperaba, qué se vio, dónde está la evidencia y, si se bloqueó, el código exacto.

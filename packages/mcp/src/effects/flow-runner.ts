@@ -21,7 +21,20 @@ export interface CaseReport {
   readonly paso?: number;
   readonly sin_ejecutar?: number;
 }
-export interface FlowReport { readonly casos: readonly CaseReport[]; readonly cambios_impedidos: readonly string[] }
+/** Lo que pasó en un paso, para el informe. Una acción con efecto solo apunta a su operación. */
+export interface StepTrace {
+  readonly index: number;
+  readonly action: string;
+  readonly selector?: string;
+  readonly expected?: string;
+  readonly observed?: string;
+  readonly ok: boolean;
+  readonly motive?: string;
+  readonly operationId?: string;
+  readonly startedAt: string;
+  readonly finishedAt: string;
+}
+export interface FlowReport { readonly casos: readonly CaseReport[]; readonly cambios_impedidos: readonly string[]; readonly pasos: ReadonlyMap<string, readonly StepTrace[]> }
 
 export interface FlowContext {
   readonly store: PermissionStore;
@@ -151,6 +164,10 @@ class FlowRun {
   private readonly values = new Map<string, string>();
   /** Captura → operación que la produjo, para enlazar las reversas. */
   private readonly origins = new Map<string, string>();
+  readonly traces = new Map<string, StepTrace[]>();
+
+  private operationId: string | undefined;
+  private seen: { expected: string; observed: string } | undefined;
 
   constructor(private readonly page: Page, private readonly gate: BrowserGate, private readonly context: FlowContext,
     private readonly plan: FlowPlan, private readonly flowId: string) {}
@@ -161,7 +178,7 @@ class FlowRun {
     try {
       for (; index < steps.length; index += 1) {
         this.context.signal.throwIfAborted();
-        await this.runStep(caseId, index, steps[index]);
+        await this.traced(caseId, index, steps[index]);
       }
       // Sin una comprobación de lo esperado no hay nada que dar por bueno.
       return steps.some(step => step.type === 'assert') ? { caso: caseId, resultado: 'pasa' } : { caso: caseId, resultado: 'sin_comprobar', motivo: 'no_assertion' };
@@ -169,6 +186,29 @@ class FlowRun {
       const stop = error instanceof Stop ? error : unsure(this.context.signal.aborted ? 'cancelled' : 'technical_error');
       return { caso: caseId, resultado: stop.outcome, motivo: stop.reason, paso: index + 1, sin_ejecutar: steps.length - index - 1 };
     }
+  }
+
+  /** El valor escrito en un campo no se anota: podría ser una contraseña. */
+  private async traced(caseId: string, index: number, step: FlowStep): Promise<void> {
+    const list = this.traces.get(caseId) ?? [];
+    this.traces.set(caseId, list);
+    const startedAt = new Date().toISOString();
+    this.operationId = undefined;
+    this.seen = undefined;
+    const add = (motive?: string) => {
+      const operationId = this.operationId;
+      const finishedAt = new Date().toISOString();
+      list.push({ index, action: step.type === 'effect' ? step.effect : step.type, ok: motive === undefined, startedAt, finishedAt,
+        ...('selector' in step ? { selector: safeText(step.selector) } : {}), ...(motive ? { motive } : {}), ...(operationId ? { operationId } : {}),
+        ...(step.type === 'assert' && this.seen ? this.seen : {}) });
+      // El «no» del sistema es una comprobación con su resultado, no solo una acción que no salió.
+      if (step.type === 'effect' && motive === 'system_refused' && this.seen) {
+        list.push({ index, action: 'assert', selector: safeText(step.result.selector), ...this.seen, ok: false, motive, startedAt: finishedAt, finishedAt });
+      }
+    };
+    try { await this.runStep(caseId, index, step); }
+    catch (error) { add(error instanceof Stop ? error.reason : this.context.signal.aborted ? 'cancelled' : 'technical_error'); throw error; }
+    add();
   }
 
   private async runStep(caseId: string, index: number, raw: FlowStep): Promise<void> {
@@ -199,10 +239,21 @@ class FlowRun {
       const texts = (await page.locator(step.selector).allInnerTexts()).map(normalText);
       return texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected))));
     };
-    while (!await holds()) {
-      if (Date.now() > until) throw new Stop('falla', 'expected_not_met');
+    const presence = step.assertion_type === 'exists' || step.assertion_type === 'visible';
+    const wanted = presence ? step.assertion_type === 'exists' ? 'existe' : 'visible' : safeText(step.expected ?? '');
+    for (;;) {
+      const good = await holds();
+      if (good || Date.now() > until) {
+        this.seen = { expected: wanted, observed: presence ? good ? wanted : `no ${wanted}` : await this.text(step.selector) };
+        if (good) return;
+        throw new Stop('falla', 'expected_not_met');
+      }
       await page.waitForTimeout(100);
     }
+  }
+
+  private async text(selector: string): Promise<string> {
+    return safeText((await this.page.locator(selector).allInnerTexts().catch(() => [] as string[])).join(' ')) || '(sin texto)';
   }
 
   private async runEffect(caseId: string, index: number, step: EffectStep): Promise<void> {
@@ -236,12 +287,15 @@ class FlowRun {
         label: safeText(step.label), page: maskNumbers(new URL(page.url()).pathname), amount: step.amount ? canonicalAmount(cents(step.amount.value)!) : null,
         currency: step.amount?.currency ?? null, data, reference, reverts,
       });
+      this.operationId = operationId;
     }
-    const refuse = (motivo: string): never => {
-      if (motivo !== 'action_already_used') log.add(operationId, 'rechazada', { motivo });
+    const refuse = async (motivo: string): Promise<never> => {
+      if (motivo !== 'action_already_used') {
+        log.add(operationId, 'rechazada', { motivo, despues: await capture(page, folder, `operacion-${operationId}-no-hecha`).catch(() => null) });
+      }
       throw unsure(motivo);
     };
-    if (problem ?? permission) refuse((problem ?? permission)!);
+    if (problem ?? permission) await refuse((problem ?? permission)!);
 
     const before = await capture(page, folder, `operacion-${operationId}-antes`);
     const statuses: number[] = [];
@@ -250,8 +304,8 @@ class FlowRun {
     };
     // Todo pudo cambiar mientras se pedía permiso: se vuelve a mirar pegado al clic. Aún no ha podido salir nada.
     const late = await mismatch(page, step).catch(() => 'screen_changed');
-    if (late) refuse(late);
-    if (signal.aborted) refuse('cancelled');
+    if (late) await refuse(late);
+    if (signal.aborted) await refuse('cancelled');
     log.add(operationId, 'enviada', { antes: before });
     page.on('response', listen);
     gate.arm(step);
@@ -266,7 +320,10 @@ class FlowRun {
     const receipt = step.result.receipt && settled.state === 'confirmada'
       ? normalText(await page.locator(step.result.receipt).first().innerText({ timeout: 3000 }).catch(() => '')) : '';
     log.add(operationId, settled.state, { ...settled.detail, ...(receipt ? { folio: receipt.length > 60 || /\d{13,}/.test(receipt) ? safeText(receipt) : receipt } : {}), despues: after });
-    if (settled.state === 'fallida') throw new Stop('falla', 'system_refused');
+    if (settled.state === 'fallida') {
+      this.seen = { expected: safeText(step.result.success), observed: await this.text(step.result.selector) };
+      throw new Stop('falla', 'system_refused');
+    }
     if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? 'request_not_allowed' : `operation_${settled.state}`);
     if (step.capture) {
       const value = await look(page, step.capture.selector);
@@ -284,7 +341,7 @@ export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: stri
     const run = new FlowRun(page, gate, context, plan, flowId);
     const casos: CaseReport[] = [];
     for (let position = 0; position < plan.cases.length; position += 1) casos.push(await run.runCase(position));
-    return { casos, cambios_impedidos: [...new Set(gate.stopped)] };
+    return { casos, cambios_impedidos: [...new Set(gate.stopped)], pasos: run.traces };
   });
 }
 

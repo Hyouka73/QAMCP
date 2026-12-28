@@ -13,6 +13,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import { EFFECTS, FLOW_TOOL, type QapRole } from '../roles/policy.js';
 
 import { describeActions, FlowPlanError, planFlow, type EffectStep, type FlowPlan } from './flow-plan.js';
+import { casesFromLog, type RecordedCase } from './flow-record.js';
 import { checkUncertain, runFlow, stepDigest } from './flow-runner.js';
 import { OperationLog, type Operation } from './operation-log.js';
 
@@ -23,6 +24,8 @@ export interface FlowSource {
   caseById(projectId: string, caseId: string): ServiceTestCaseRecord | null;
   /** `undefined`: la cuenta no tiene una sesión comprobada y vigente. */
   session(projectId: string, account: string): StorageState | undefined;
+  /** Guarda lo ocurrido como una ejecución más, para `qap_report`. Devuelve sus identificadores. */
+  record(projectId: string, folder: string, cases: readonly RecordedCase[], operations: readonly Operation[]): Promise<string[]>;
 }
 
 export const flowTool: Tool = {
@@ -76,6 +79,15 @@ function planOf(source: FlowSource, scope: PermissionScope, ids: readonly string
 /** Las inciertas que siguen sin aclarar; volver a hacerlas podría repetir un pago. */
 const uncertain = (operations: readonly Operation[]) => operations.filter(item => item.state === 'incierta' || item.state === 'parcial');
 
+/** Un informe que no se pudo guardar no borra lo que ya se hizo: se avisa y el registro de operaciones sigue. */
+async function report({ source, scope, folder }: Context, cases: readonly RecordedCase[], operations: readonly Operation[]): Promise<Record<string, unknown>> {
+  if (cases.length === 0) return {};
+  try {
+    const informes = await source.record(scope.projectId, folder, cases, operations);
+    return { informes, siguiente: 'Enseña lo ocurrido con qap_report y cada "executionId" de "informes".' };
+  } catch { return { aviso_informe: 'El resultado no se pudo guardar para el informe. Las operaciones sí están anotadas: usa "consultar".' }; }
+}
+
 export async function handleFlow(context: Context, args: Record<string, unknown>): Promise<CallToolResult> {
   const { store, scope, source, signal, role } = context;
   if (!isLocal(scope.origin)) return blocked('effects_not_available', 'Las acciones que cambian datos aún no están disponibles para este sistema.');
@@ -89,16 +101,20 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
 
   const log = new OperationLog(store.location);
   let release: (() => void) | undefined;
+  let recovered: Record<string, unknown> = {};
   try {
     try {
       // Una sola ejecución por proyecto; el sistema operativo suelta el cerrojo si el proceso muere.
       release = acquireProjectOperation(join(store.location, 'effect-runs', scope.projectId));
-      log.recover(scope.projectId);
+      for (const cut of log.recover(scope.projectId)) {
+        const operations = log.list(scope.projectId, cut);
+        recovered = { ...recovered, ...await report(context, casesFromLog(operations, 'interrumpida'), operations) };
+      }
     } catch (error) {
       if (!(error instanceof ProjectOperationError)) throw error;
       if (args.accion !== 'consultar') return blocked('flow_running', 'Ya hay una prueba con cambios en marcha en este proyecto. Espera a que termine.');
     }
-    if (args.accion === 'consultar') return reply({ status: 'ok', operaciones: log.list(scope.projectId, flowId).map(publicOperation) });
+    if (args.accion === 'consultar') return reply({ status: 'ok', operaciones: log.list(scope.projectId, flowId).map(publicOperation), ...recovered });
 
     if (args.accion === 'preparar') {
       release?.();
@@ -116,7 +132,9 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
         try { for (const { step } of planOf(source, scope, [id]).actions) steps.set(stepDigest(step), step); } catch { /* El caso cambió: no se sabe dónde mirar. */ }
       }
       await checkUncertain(run, doubtful, steps);
-      return reply({ status: 'ok', operaciones: log.list(scope.projectId).filter(item => doubtful.some(other => other.operationId === item.operationId)).map(publicOperation) });
+      const looked = log.list(scope.projectId).filter(item => doubtful.some(other => other.operationId === item.operationId));
+      const cleared = looked.filter(item => item.state === 'confirmada');
+      return reply({ status: 'ok', operaciones: looked.map(publicOperation), ...recovered, ...await report(context, casesFromLog(cleared, 'found_by_reference'), log.list(scope.projectId)) });
     }
     if (args.accion !== 'ejecutar' || !flowId) return reply({ status: 'error', code: 'invalid_arguments' }, true);
     const granted = await store.flow(flowId);
@@ -124,11 +142,16 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
     if (!granted || granted.projectId !== scope.projectId) return blocked('flow_not_authorized', 'Este flujo no tiene un permiso vigente.');
     const plan = planOf(source, scope, ids);
     if (plan.digest !== granted.digest) return blocked('flow_changed', 'Los casos no son los que aceptó la persona. Hay que prepararlo de nuevo.');
-    const report = await runFlow(run, plan, flowId);
+    const before = log.list(scope.projectId, flowId);
+    const { pasos, ...outcome } = await runFlow(run, plan, flowId);
     const steps = new Map(plan.actions.map(({ step }) => [stepDigest(step), step]));
     if (!signal.aborted) await checkUncertain(run, log.list(scope.projectId, flowId), steps).catch(() => undefined);
     const operaciones = log.list(scope.projectId, flowId);
-    return reply({ status: 'ok', flujo: flowId, ...report, operaciones: operaciones.map(publicOperation),
+    // Repetir la orden no cuenta como otra prueba, pero sí lo que se aclare al volver a mirar.
+    const cleared = operaciones.filter(item => item.state === 'confirmada' && uncertain(before).some(old => old.operationId === item.operationId));
+    const done = outcome.casos.filter(item => item.motivo !== 'action_already_used').map(item => ({ report: item, steps: pasos.get(item.caso) ?? [] }));
+    const saved = await report(context, [...done, ...casesFromLog(cleared, 'found_by_reference').filter(({ report: { caso } }) => !done.some(item => item.report.caso === caso))], operaciones);
+    return reply({ status: 'ok', flujo: flowId, ...outcome, operaciones: operaciones.map(publicOperation), ...recovered, ...saved,
       ...(uncertain(operaciones).length ? { aviso: 'Hay operaciones que no se sabe si se hicieron del todo. No las repitas: díselo a la persona y que decida.' } : {}) });
   } catch (error) {
     if (error instanceof FlowPlanError) return blocked(error.code, error.detail);

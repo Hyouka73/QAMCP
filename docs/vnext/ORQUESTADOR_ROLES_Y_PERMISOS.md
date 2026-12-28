@@ -105,6 +105,23 @@ Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. 
 
 Nadie autoriza lo que no ve: un caso con texto tapado (`[REDACTED]`) no se puede aprobar ni preparar. Las cuentas salen con sus 4 últimos dígitos; si dos destinos distintos se vieran iguales, la prueba no se prepara.
 
+### En el informe de la prueba
+
+Hay un solo registro de ejecuciones. Un flujo se guarda como una ejecución más de `qap_test` (`.qa/executions/<id>.json`, mismo esquema, un archivo por módulo) y `qap_report` la enseña igual. `qap_flujo` devuelve los identificadores en `informes`.
+
+Cada operación es un paso del caso:
+
+| Campo | Contenido |
+|---|---|
+| `action` | Tipo: pagar, revertir, dispersar… |
+| `expected` | Botón, importe y destino autorizados, enmascarados |
+| `observed` | `Folio P-1001 · hecha`, o `Sin folio · …` |
+| `status` | `passed` si se hizo, `failed` si el sistema la rechazó, `dudosa` o `no autorizada` |
+| `message` | Estado, referencia, motivo y, en una dispersión, a quién no llegó |
+| `screenshot` | Pantalla después de la acción, o la que había si no se pulsó |
+
+Los estados son hecha, revertida, dudosa, no autorizada y rechazada por el sistema. Un caso sin resultado claro sale como no ejecutado, y el motivo avisa si aun así se movió algo. Una ejecución guardada no se cambia: si el programa se corta, la siguiente llamada guarda una con lo que quedó en duda, y si después se aclara, guarda otra.
+
 ### Diferencias con el diseño
 
 El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
@@ -124,7 +141,6 @@ El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
 
 - Una acción que cambia datos con una petición de lectura (`GET`) no se detiene en la red; un botón reconocido como tal, sí.
 - Un sistema en varios dominios no funciona: solo se habla con el sistema registrado.
-- El resultado queda en el registro de operaciones, no en el informe de pruebas ni en el estado del caso.
 - Un formulario que envía el dinero en un formato que QAP no lee (un archivo, varias partes) no sale.
 
 Objetivo: probar un flujo completo de un sistema financiero de pruebas (alta, pago, reversa, dispersión) con un solo permiso, sin parar en cada paso y con todo anotado.

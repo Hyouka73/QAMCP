@@ -101,7 +101,15 @@ try {
   assert.deepEqual(banco.changes, ['POST /api/pagos', 'POST /api/pagos/P-1001/reversa']);
   assert.equal(preguntas.length, 1);
   ok('Paga y revierte con una sola pregunta; el banco cuenta un pago y una reversa');
-  await ejecutor('qap_flujo', primero);
+  const informe = async id => { const r = bien(await orquestador('qap_report', { executionId: id, format: 'all' })); return { ...r, html: readFileSync(r.reports.html, 'utf8') }; };
+  assert.equal(hecho.informes?.length, 1, JSON.stringify(hecho));
+  const visto = await informe(hecho.informes[0]);
+  assert.equal(visto.result, 'passed');
+  for (const texto of ['Folio P-1001 · revertida', 'Sin folio · hecha', '500.00 MXN']) assert.ok(visto.html.includes(texto), texto);
+  assert.equal(visto.html.split('src="data:image/png').length - 1, 2);
+  if (process.env.QAP_GUARDAR_INFORME) cpSync(visto.reports.html, process.env.QAP_GUARDAR_INFORME);
+  ok('El informe de la prueba enseña cada operación con su folio, su estado y su imagen');
+  assert.equal((await ejecutor('qap_flujo', primero)).informes, undefined);
   assert.equal(banco.changes.length, 2);
   ok('Repetir la misma orden no vuelve a pagar');
 
@@ -117,11 +125,14 @@ try {
   const dudosa = await ejecutor('qap_flujo', { accion: 'consultar', flujo: segundo.flujo });
   assert.deepEqual(estados(dudosa), ['incierta'], JSON.stringify(dudosa));
   ok('Muerto a mitad de un pago: al volver, la operación está en duda');
+  assert.ok((await informe(dudosa.informes[0])).html.includes('Sin folio · dudosa'));
+  ok('El informe del pago cortado también lo enseña como dudoso');
   const vuelta = await ejecutor('qap_flujo', segundo);
   assert.equal(banco.payments.length, 2);
   assert.deepEqual(vuelta.casos.map(x => x.motivo), ['action_already_used'], JSON.stringify(vuelta));
   assert.deepEqual(estados(vuelta), ['confirmada'], JSON.stringify(vuelta));
-  ok('No lo repite: lo encuentra en el banco por su referencia y lo da por hecho');
+  assert.ok((await informe(vuelta.informes[0])).html.includes('Sin folio · hecha'));
+  ok('No lo repite: lo encuentra en el banco por su referencia y lo da por hecho, también en el informe');
 
   bien(await orquestador('qap_flujo', { accion: 'retirar', flujo: segundo.flujo }));
   const tercero = await preparar();

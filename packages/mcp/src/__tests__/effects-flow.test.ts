@@ -6,12 +6,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ElicitRequestSchema, ListToolsRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import type { ServiceTestCaseRecord } from '@qap/shared';
+import { SchemaValidator, type ExecutionResult, type ServiceTestCaseRecord } from '@qap/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { executionOf } from '../effects/flow-record.js';
 import { effectsEnabled, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { OperationLog } from '../effects/operation-log.js';
 import { PermissionStore } from '../roles/permission-store.js';
+import { isInternallyConsistentExecution } from '../handlers/execution-evidence.js';
 import type { QapRole } from '../roles/policy.js';
 import { RoleTransport } from '../roles/role-transport.js';
 
@@ -42,11 +44,19 @@ const DISPERSAL = [open('/dispersar'), {
 describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout: 90_000 }, () => {
   let base: string, folder: string, bank: EffectsBank, vault: ReturnType<typeof memoryVault>, store: PermissionStore, now: number;
   let cases: Record<string, Step[]>;
+  let recorded: ExecutionResult[];
   let forms: string[], answer: () => ElicitResult | Promise<ElicitResult>;
   const closers: Array<() => Promise<void>> = [];
   const source: FlowSource = {
     caseById: (_project, id) => (cases[id] ? { case_id: id, version: 1, title: id, steps: cases[id], conformity_status: 'approved', confirmed_at: '2026-12-28T00:00:00Z' } as unknown as ServiceTestCaseRecord : null),
     session: (_project, account) => (account === 'caja' ? { cookies: [], origins: [] } : undefined),
+    record(_project, _folder, items, operations) {
+      const result = executionOf('pagos', 'local', items, operations, new Map());
+      expect(new SchemaValidator().validateExecutionResult(result)).toMatchObject({ valid: true });
+      expect(isInternallyConsistentExecution(result)).toBe(true);
+      recorded.push(result);
+      return Promise.resolve([result.execution_id]);
+    },
   };
   const scope = (account: string | null = null) => ({ projectId: 'proj-1', origin: bank.origin, account });
 
@@ -61,6 +71,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     bank = await new EffectsBank().start();
     cases = { pago: PAYMENT };
     forms = [];
+    recorded = [];
     answer = () => YES;
   });
   afterEach(async () => { for (const close of closers.splice(0)) await close(); bank.stop(); rmSync(base, { recursive: true, force: true, maxRetries: 5 }); });
@@ -87,6 +98,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
   const states = (result: Answer) => (result.operaciones as Array<{ estado: string }>).map(item => item.estado);
   const reasons = (result: Answer) => (result.operaciones as Array<{ historial: Array<{ motivo?: string }> }>).map(item => item.historial.at(-1)?.motivo);
 
+  /** Lo que el informe dice de cada operación. */
+  const told = () => recorded.map(run => run.cases.flatMap(item => (item.steps ?? []).filter(step => step.message?.startsWith('Operación')).map(step => step.observed)));
+
   it('paga, revierte y dispersa con una sola pregunta, y lo anota todo', async () => {
     cases = {
       pago: [open('/pagar'), pay({ capture: { name: 'folio', selector: '#folio' } }), see('#resultado', 'Pago aplicado')],
@@ -103,6 +117,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(first).toMatchObject({ accion: 'pagar', importe: '500.00 MXN', referencia: bank.payments[0].referencia, historial: [{ estado: 'preparada' }, { estado: 'enviada' }, { estado: 'confirmada', folio: 'P-1001' }] });
     expect(second.revierte).toBe(first.operacion);
     expect((third.historial as Answer[]).at(-1)!.destinatarios).toHaveLength(3);
+    expect(told()).toEqual([['Folio P-1001 · revertida', 'Sin folio · hecha', 'Sin folio · hecha']]);
+    expect(recorded[0]).toMatchObject({ result: 'passed', summary: { total: 3, passed: 3 } });
+    for (const item of recorded[0].cases) for (const step of item.steps!.filter(({ message }) => message)) expect(readdirSync(join(folder, '.qa', 'reports', 'screenshots'))).toContain(step.screenshot!.split('/').at(-1));
     expect(forms).toHaveLength(1);
     expect(forms[0]).toContain('1. PAGAR · botón «Registrar pago» · 500.00 MXN · a «CR-20451»');
     expect(forms[0]).toContain('revierte la acción 1');
@@ -110,7 +127,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(readdirSync(join(folder, '.qa', 'reports', 'screenshots')).length).toBe(6);
     // Ni el formulario, ni la respuesta, ni la base llevan una cuenta entera.
     const stored = readdirSync(join(base, 'host'), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => readFileSync(join(entry.parentPath, entry.name), 'latin1')).join('');
-    for (const account of ACCOUNTS) for (const text of [forms[0], JSON.stringify(result), stored]) expect(text.includes(account)).toBe(false);
+    for (const account of ACCOUNTS) for (const text of [forms[0], JSON.stringify(result), JSON.stringify(recorded), stored]) expect(text.includes(account)).toBe(false);
   });
 
   it.each<[string, Mischief, string]>([
@@ -125,6 +142,8 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(states(result)).toEqual(['rechazada']);
     expect(reasons(result)).toEqual([reason]);
     expect(result.casos).toMatchObject([{ resultado: 'sin_comprobar', motivo: reason, sin_ejecutar: 1 }]);
+    expect(told()).toEqual([['Sin folio · no autorizada']]);
+    expect(recorded[0].cases[0]).toMatchObject({ result: 'not_run', steps: [{}, { screenshot: expect.stringContaining('no-hecha') as string }] });
     expect(bank.changes).toEqual([]);
   });
 
@@ -175,12 +194,15 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
       expect((operation.historial as Answer[]).map(item => item.estado)).toEqual(['preparada', 'enviada', 'incierta', 'confirmada']);
       expect((operation.historial as Answer[]).at(-1)).toMatchObject({ motivo: 'found_by_reference' });
       expect(result.casos).toMatchObject([{ resultado: 'sin_comprobar', motivo: 'operation_incierta' }]);
+      expect(told()).toEqual([['Sin folio · hecha']]);
+      expect(recorded[0]).toMatchObject({ result: 'error', cases: [{ result: 'not_run', not_run_reason: expect.stringContaining('hay operaciones que se hicieron') as string }] });
       // Ni otra vez, ni dos a la vez, ni con QAP recién abierto.
       const again = () => flow('ejecutor', run, { from: new PermissionStore(join(base, 'host'), vault, () => now) });
       for (const repeated of [await again(), ...await Promise.all([again(), again()])]) {
         if (repeated.status === 'ok') expect(repeated.casos).toMatchObject([{ motivo: 'action_already_used' }]);
         else expect(repeated.code).toBe('flow_running');
       }
+      expect(recorded).toHaveLength(1);
       expect(bank.changes).toEqual(['POST /api/pagos']);
     });
 
@@ -192,6 +214,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(states(result)).toEqual(['incierta']);
     expect(result.aviso).toContain('No las repitas');
     expect(states(await flow('ejecutor', { accion: 'comprobar' }))).toEqual(['incierta']);
+    expect(told()).toEqual([['Sin folio · dudosa']]);
     await prepare();
     expect(forms[1]).toContain('CUIDADO');
     expect(bank.payments).toHaveLength(1);
@@ -203,6 +226,8 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     const result = await flow('ejecutor', run);
     expect(states(result)).toEqual(['fallida']);
     expect(result.casos).toMatchObject([{ resultado: 'falla', motivo: 'system_refused' }]);
+    expect(told()).toEqual([['Sin folio · rechazada por el sistema']]);
+    expect(recorded[0].cases[0]).toMatchObject({ result: 'failed', steps: [{}, { status: 'failed' }, { action: 'assert', status: 'failed', expected: 'Pago aplicado' }] });
   });
 
   it('una dispersión con un destinatario rechazado queda parcial, con el resultado de cada uno', async () => {
@@ -213,6 +238,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(states(result)).toEqual(['parcial']);
     expect((result.operaciones as Array<{ historial: Answer[] }>)[0].historial.at(-1)!.destinatarios).toMatchObject([{ hecho: true }, { hecho: false }, { hecho: true }]);
     expect(result.aviso).toContain('No las repitas');
+    expect(told()).toEqual([['Sin folio · dudosa (hecha solo en parte)']]);
+    expect(recorded[0].cases[0].steps![1].message).toContain('2 de 3 destinatarios hechos. Sin hacer: ');
+    expect(JSON.stringify(recorded)).not.toContain(ACCOUNTS[1]);
     expect(bank.changes).toHaveLength(1);
   });
 
@@ -265,6 +293,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(() => log.prepare(scope(), { operationId: 'otra', flowId: 'f', actionIndex: 0, caseId: 'pago', stepIndex: 1, stepDigest: 'x', effect: 'pagar', label: 'Pagar', page: '/', amount: null, currency: null, data: {}, reference: '', reverts: null })).toThrow();
     log.close();
     expect(states(await flow('orquestador', { accion: 'consultar' }))).toEqual(['incierta', 'incierta']);
+    expect(told()).toEqual([['Sin folio · dudosa', 'Sin folio · dudosa']]);
+    await flow('orquestador', { accion: 'consultar' });
+    expect(recorded).toHaveLength(1);
   });
 
   it('sin permiso, caducado, con otra cuenta, otros casos o casos cambiados no hace nada', async () => {
