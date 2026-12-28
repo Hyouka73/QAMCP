@@ -10,7 +10,7 @@ import type { QapApplicationService } from '../application/application-service.j
 import { resolveContainedPath } from '../application/safe-storage.js';
 
 import { validateReportEvidence, verifyCommittedEvidence } from './report.handler.js';
-import { binding, redactedResult as result, type ProjectKnowledgeBinding, type StateDependencies } from './state-services.js';
+import { binding, result, type ProjectKnowledgeBinding, type StateDependencies } from './state-services.js';
 import type { SyntheticFixture } from './test.handler.js';
 
 type Revision = KnowledgeRecord<'continuity'>;

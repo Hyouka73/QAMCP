@@ -7,7 +7,7 @@ import { assertSafeHostPath, isPathWithin, UnsafeStoragePathError } from '../app
 import { ProjectOperationError } from '../project-reset.js';
 import { logTechnicalDiagnostic } from '../technical-diagnostics.js';
 
-import { redactedResult as result, type StateDependencies } from './state-services.js';
+import { result, type StateDependencies } from './state-services.js';
 
 /** Raíz autorizada, válida mientras dura la operación, y la concesión que la autorizó. */
 export interface ModuleScope {

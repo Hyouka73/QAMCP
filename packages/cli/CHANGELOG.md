@@ -24,6 +24,7 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Novedades
 
+- El servidor MCP, los reportes y el visor ocultan las frases que llevan un secreto. Los datos guardados en `.qa` no se cifran.
 - En Windows, `mcp`, `run` y `test` avisan por stderr si la versión de Node puede cerrarse de golpe al abrir conexiones de red. Se recomienda la 24.16.0 o posterior.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.

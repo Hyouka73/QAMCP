@@ -128,6 +128,16 @@ Al eliminar una ejecución se borran su archivo, sus reportes y su carpeta, y su
 
 `update` no estaba implementado en la 2.1.2 y `rollback` no existía. Los dos piden confirmación. Sin terminal interactiva y sin `--yes` terminan con código 2 y no escriben nada; `update --dry-run` y un módulo sin diferencias terminan con 0.
 
+## Secretos en las respuestas
+
+El servidor MCP, los reportes y el visor sustituyen por `[REDACTED]` la frase que contiene una contraseña, un token u otro secreto, aunque proceda de un documento que cargaste.
+
+- **Solo afecta a lo que se muestra.** Los datos de `.qa` y de la base de QAP se guardan sin cifrar, con el texto original. Los reportes generados con una versión anterior tampoco cambian.
+- Reconoce el secreto por la palabra que lo acompaña (`contraseña: …`, «la contraseña es …», `--password …`) o por su forma (`Bearer …`, un JWT, una clave de API conocida). No reconoce un secreto suelto, ni frases indirectas como «escribe … cuando pida la contraseña».
+- Puede ocultar alguna frase que no lleva ningún secreto.
+
+No pongas contraseñas reales en los documentos que cargues.
+
 ## Límites
 
 La 2.1.2 no tenía estos topes:

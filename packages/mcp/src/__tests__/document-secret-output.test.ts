@@ -103,7 +103,7 @@ describe('los secretos de un documento o de la memoria no salen en las respuesta
   it.each(['qap_status', 'qap_start'])('%s', async (name) => {
     const status = await call(name);
     expectHidden(status);
-    expect(status.payload.ingested_documents[0].extracted).toMatchObject({ objective: '[REDACTED]', roles: ['[REDACTED]'] });
+    expect(status.payload.ingested_documents[0].extracted).toMatchObject({ objective: 'Administrar pedidos. [REDACTED]', roles: ['[REDACTED]'] });
   }, 60_000);
 
   it.each(['resume', 'select', 'candidates', 'discrepancies'])('qap_project %s', async (action) => {
@@ -130,6 +130,14 @@ describe('los secretos de un documento o de la memoria no salen en las respuesta
     const found = await call('qap_project', { action: 'search_selectors', module_key: 'facturas', query: 't' });
     expectHidden(found);
     expect(found.payload.matches).toContainEqual({ module: 'facturas', key: 'total', selector: '#total' });
+  });
+
+  it('qap_plan: el título y la pregunta de un caso', async () => {
+    const proposals = [{ title: `Entrar con password: ${secret('Titulo')}`, oracle_source: 'user', risk_level: 'low', steps: [{ action: 'goto', url: '/facturas' }] }];
+    expectHidden(await call('qap_plan', { module: 'facturas', case_workflow: { action: 'propose_from_observations', proposals } }));
+    const review = await call('qap_plan', { module: 'facturas', case_workflow: { action: 'review' } });
+    expectHidden(review);
+    expect(review.payload.pending_oracle).toEqual([expect.objectContaining({ title: '[REDACTED]' })]);
   });
 
   it('qap_context_set', async () => {

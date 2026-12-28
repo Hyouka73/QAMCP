@@ -11,7 +11,7 @@ import {
   generateMarkdownReport,
 } from '@qap/reporter';
 import { hasCommittedRun } from '@qap/playwright-runner';
-import { redactSensitiveTexts, SchemaValidator, type ExecutionResult } from '@qap/shared';
+import { SchemaValidator, type ExecutionResult } from '@qap/shared';
 
 import { resolveContainedPath } from '../application/safe-storage.js';
 import { McpToolError, type IMcpToolHandler, type McpInvocationContext } from '../dispatcher.js';
@@ -447,11 +447,11 @@ export class ReportHandler implements IMcpToolHandler {
       executionId,
       module: evidence.module,
       result: evidence.result,
-      summary: redactSensitiveTexts(evidence.summary),
+      summary: evidence.summary,
       ...(resolvedAttemptId ? { attempt_id: resolvedAttemptId } : {}),
-      ...(resolvedArtifacts ? { artifacts: redactSensitiveTexts(resolvedArtifacts) } : {}),
-      ...(evidence.timeline ? { timeline: redactSensitiveTexts(evidence.timeline) } : {}),
-      ...(canonicalExecutionSummary ? { canonical_execution_summary: redactSensitiveTexts(canonicalExecutionSummary) } : {}),
+      ...(resolvedArtifacts ? { artifacts: resolvedArtifacts } : {}),
+      ...(evidence.timeline ? { timeline: evidence.timeline } : {}),
+      ...(canonicalExecutionSummary ? { canonical_execution_summary: canonicalExecutionSummary } : {}),
       ...(publication
         ? {
             publication: {

@@ -3,7 +3,7 @@ import { resolve, relative, isAbsolute, join, dirname, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 
 import YAML from 'yaml';
-import { redactSensitiveTexts, SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruth } from '@qap/shared';
+import { SchemaValidator, type ProjectContext, type ContextSource, type BusinessRole, type CriticalFlow, type SourceOfTruth } from '@qap/shared';
 import type { IKnowledgeStore, KnowledgeKind } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -99,10 +99,6 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 export function result(value: unknown, isError = false): CallToolResult {
   return { isError, content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
-}
-/** Como `result`, para respuestas con texto de documentos o de la memoria del proyecto: oculta los que contienen un secreto. */
-export function redactedResult(value: unknown, isError = false): CallToolResult {
-  return result(redactSensitiveTexts(value), isError);
 }
 export function definition(name: string) {
   const tool = TOOLS.find(item => item.name === name);

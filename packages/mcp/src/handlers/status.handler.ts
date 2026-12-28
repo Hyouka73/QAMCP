@@ -3,7 +3,7 @@ import { resolve, join, basename, isAbsolute, relative } from 'node:path';
 import { Script, createContext } from 'node:vm';
 
 import YAML from 'yaml';
-import { SchemaValidator, filterValidRoles, isAuthPath, normalizeSlug, redactSensitiveTexts, type LifecycleState, type ProjectContext, type AuthProfile, type RuleEntry, type CategoryWaiver, type ModuleCandidate, type SessionPlanItem } from '@qap/shared';
+import { SchemaValidator, filterValidRoles, isAuthPath, normalizeSlug, type LifecycleState, type ProjectContext, type AuthProfile, type RuleEntry, type CategoryWaiver, type ModuleCandidate, type SessionPlanItem } from '@qap/shared';
 import { FileSystemStorage, detectarServiciosConEvidencia, generarScan, detectarDocumentosProyecto } from '@qap/knowledge';
 import { ProcessingLimitError, canExitOnboarding, canExitScoping, obtenerSiguientePreguntaOnboarding, computeApplicableCategories, computeCoverage, generateNextInterviewBatch, type ViewDiscoveryContext } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -12,7 +12,7 @@ import { readProfiles } from '@qap/auth';
 import { ApplicationServiceError } from '../application/application-service.js';
 import { sanitizeTargetPathname, type DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
 import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectInitialInventory } from '../application/initial-inventory.js';
-import { redactAction, getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
+import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
 import type { InteractiveAccess } from '../interactive-access.js';
 import { ProjectOperationError } from '../project-reset.js';
@@ -1196,7 +1196,7 @@ export class StatusHandler implements IMcpToolHandler {
       (currentPhase !== 'WORKING' || guidance.siguiente_accion.tipo !== 'trabajo')) {
       guidance.siguiente_accion = {
         tipo: 'decision',
-        descripcion: redactSensitiveTexts(resumeSnapshot.pending_decision.prompt),
+        descripcion: resumeSnapshot.pending_decision.prompt,
         tool: guidance.siguiente_accion.tool,
       };
     }
@@ -1299,11 +1299,8 @@ export class StatusHandler implements IMcpToolHandler {
       detectedService,
       _guidance_for_assistant: `Fase actual: ${currentPhase}. Siguiente acción: ${guidance.siguiente_accion.descripcion}`,
     };
-    // La acción y su resumen ya vienen redactados: sus frases fijas («inicio de sesión: …») se tomarían por un secreto.
-    const shown = (value: Record<string, unknown>) => ({ ...redactSensitiveTexts(value),
-      siguiente_accion: redactAction(value.siguiente_accion as SiguienteAccion), _guidance_for_assistant: value._guidance_for_assistant });
     const respond = (value: Record<string, unknown>) =>
-      ({ context: parsedContext, response: { content: [{ type: 'text' as const, text: JSON.stringify(shown(value), null, 2) }] } });
+      ({ context: parsedContext, response: { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] } });
     implicated = '.qa/project';
     try { return respond(payload); } catch (error) {
       degrade(error);

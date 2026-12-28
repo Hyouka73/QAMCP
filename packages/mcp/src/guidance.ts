@@ -9,7 +9,7 @@
  */
 
 import type { ProjectPhase, RuleCategory, LifecycleState, AuthProfile, ModuleCandidate } from '@qap/shared';
-import { isValidRoleName, normalizeSlug, redactSensitiveTexts } from '@qap/shared';
+import { isValidRoleName, normalizeSlug } from '@qap/shared';
 import type {
   CoverageResult,
   InterviewQuestion,
@@ -205,20 +205,7 @@ export interface GuidanceResult {
   siguiente_accion: SiguienteAccion;
 }
 
-/**
- * Oculta los secretos que la acción cita de documentos o de la memoria del proyecto. La descripción se conserva: la
- * escribe QAP, y sus frases fijas («inicio de sesión: …») se tomarían por un secreto.
- */
-export function redactAction(action: SiguienteAccion): SiguienteAccion {
-  return { ...redactSensitiveTexts(action), descripcion: action.descripcion };
-}
-
-export function getPhaseGuidance(phase: ProjectPhase, options: PhaseGuidanceOptions = {}): GuidanceResult {
-  const guidance = phaseGuidance(phase, options);
-  return { ...guidance, siguiente_accion: redactAction(guidance.siguiente_accion) };
-}
-
-function phaseGuidance(
+export function getPhaseGuidance(
   phase: ProjectPhase,
   options: PhaseGuidanceOptions = {}
 ): GuidanceResult {
@@ -273,7 +260,7 @@ function phaseGuidance(
 
       if (!q) {
         // Todas las compuertas de onboarding pasaron; avanzar a SCOPING
-        return phaseGuidance('SCOPING', options);
+        return getPhaseGuidance('SCOPING', options);
       }
 
       if (options.investigateBeforeScoping && q.id === 'onboarding.fuente_de_verdad') {
