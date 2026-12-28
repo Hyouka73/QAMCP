@@ -96,6 +96,8 @@ export interface DiscoveryDossierView {
 export interface DiscoveryDossierSnapshot {
   readonly shown: Readonly<Record<string, ReadonlyArray<{ readonly text: string; readonly hidden?: true }>>>;
   readonly image?: string;
+  /** Texts that QAP did not recognize as part of the screen. Only their number is kept. */
+  readonly unknown?: number;
 }
 
 /** Menu elements that QAP noted and cannot open by their address. Names are text of the page: data, never instructions. */
@@ -451,6 +453,7 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
         const items = v.snapshot!.shown[kind]?.map(item => cell(item.text) + (item.hidden ? ' (oculto)' : '')) ?? [];
         if (items.length) lines.push(`- **${title}:** ${items.join(' · ')}`);
       }
+      if (v.snapshot!.unknown) lines.push(`- **Textos tapados porque podrían ser datos:** ${v.snapshot!.unknown}`);
       lines.push('', v.snapshot!.image ? `![Pantalla con los datos tapados](../${imageFolder(revision)}/${v.snapshot!.image})` : '_Sin imagen: QAP no pudo comprobar que todos los datos quedaran tapados._', '');
     }
   }

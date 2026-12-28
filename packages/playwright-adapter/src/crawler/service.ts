@@ -14,6 +14,7 @@ import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
 import { PageData, takeSnapshot } from './page-snapshot.js';
+import { ScreenTexts } from './screen-words.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -175,6 +176,7 @@ export class BlackBoxCrawler {
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
     const pageData = new PageData();
+    const screenTexts = new ScreenTexts();
     const assetBudget = emptyBudget();
     const dataBudget = emptyBudget();
     let browser: Browser | undefined;
@@ -315,7 +317,11 @@ export class BlackBoxCrawler {
                   ? subCapture.headers['content-type']
                   : (reqUrl.pathname.endsWith('.js') ? 'application/javascript; charset=utf-8'
                     : reqUrl.pathname.endsWith('.json') ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
-                if (inventory && subCapture.status === 200 && req.resourceType() === 'script' && /\.(?:js|mjs)$/i.test(reqUrl.pathname)) refused.names.learn(subCapture.body.toString());
+                if (inventory && subCapture.status === 200 && req.resourceType() === 'script' && /\.(?:js|mjs)$/i.test(reqUrl.pathname)) {
+                  const source = subCapture.body.toString();
+                  refused.names.learn(source);
+                  screenTexts.learn(source);
+                }
                 await route.fulfill({
                   status: subCapture.status,
                   body: subCapture.body,
@@ -469,7 +475,7 @@ export class BlackBoxCrawler {
           route.state = 'visited'; route.view_id = view.id; result.views.push(view);
           // The menu names the sections of the system. Any other link is compared with them.
           if (inventory) for (const link of dom.links) {
-            if (link.place !== 'menu' && link.place !== 'menu_plegado' && !link.menu) continue;
+            if (link.part !== 'seccion') continue;
             try { const url = new URL(link.href); if (url.origin === target.origin && publicPath(url)) refused.names.learnSection(url.pathname); } catch { /* Not an address. */ }
           }
           const candidates = new Map<string, number>();
@@ -511,9 +517,9 @@ export class BlackBoxCrawler {
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const samePage = linked.href === current.href;
-            if (inventory && link.menu && samePage && link.hash) leaveOut(link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
+            if (inventory && link.menu && samePage && link.hash) leaveOut(link.part === 'rastro' ? undefined : link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
             const candidate = inventory && link.row ? record(linked.href, item.depth + 1) : recordNavigation(linked, item.depth + 1);
-            if (inventory && !link.row && linked.origin === target.origin && printable(linked)) {
+            if (inventory && !link.row && link.part !== 'rastro' && linked.origin === target.origin && printable(linked)) {
               const name = link.text || link.name.names[0];
               // "/clientes/17" is one record: its name may belong to a person.
               if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
@@ -550,7 +556,7 @@ export class BlackBoxCrawler {
               : candidate.observed_public_pathname !== undefined && (candidate.link_place !== undefined || permitted);
             if (inventory && link.menu && !samePage && !offered) {
               const kind = linked.origin !== target.origin ? 'otro_sitio' : linked.search ? 'con_parametros' : 'no_publicable';
-              leaveOut(kind === 'no_publicable' ? undefined : link.text || link.name.names[0], kind);
+              leaveOut(kind === 'no_publicable' || link.part === 'rastro' ? undefined : link.text || link.name.names[0], kind);
             }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });
@@ -581,7 +587,7 @@ export class BlackBoxCrawler {
           this.observe(input, result, view, evidenceId);
           // Last, because it leaves the page covered.
           if (inventory && route.state === 'visited' && !navigationSignal.aborted) {
-            const snapshot = await takeSnapshot(page, pageData, redact, Math.min(5000, limits.navigation_timeout_ms)).catch(() => undefined);
+            const snapshot = await takeSnapshot(page, pageData, redact, Math.min(5000, limits.navigation_timeout_ms), screenTexts).catch(() => undefined);
             if (snapshot) (result.snapshots ??= []).push({ view_id: view.id, ...snapshot });
           }
         } catch (error) {

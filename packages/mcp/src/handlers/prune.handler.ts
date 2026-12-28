@@ -2,13 +2,14 @@ import { existsSync } from 'node:fs';
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
+import { discoveryImages } from '../application/discovery-images.js';
 import { resolveContainedPath } from '../application/safe-storage.js';
 
 import { applyPrune, planPrune, type PruneOptions } from './prune-operations.js';
 import { withAuthorizedRoot } from './root-operation.js';
 import { isObject, result, type StateDependencies } from './state-services.js';
 
-const FLAGS = ['dryRun', 'includeScreenshots', 'includeHashes', 'includeExecutions'] as const;
+const FLAGS = ['dryRun', 'includeScreenshots', 'includeHashes', 'includeExecutions', 'onlyDiscoveryImages'] as const;
 const LIMITS = ['maxEntries', 'maxBytes'] as const;
 const KEYS: ReadonlySet<string> = new Set(['targetPath', 'olderThanDays', ...FLAGS, ...LIMITS]);
 
@@ -41,6 +42,12 @@ export async function executePrune(rawArgs: unknown, rootDir: string, dependenci
   if (!options) return result({ status: 'error', code: 'invalid_arguments', message: 'Argumentos inválidos para qap_prune.' }, true);
   return withAuthorizedRoot(dependencies, rootDir, 'prune_failed', async ({ root }) => {
     const { dryRun } = options;
+    if ((rawArgs as { onlyDiscoveryImages?: boolean }).onlyDiscoveryImages) {
+      const images = discoveryImages(root);
+      if (!dryRun) images.remove();
+      return { status: 'success', directorio_objetivo: rootDir, dryRun, ...(dryRun ? { read_only: true } : {}), discoveryImagesCount: images.count, bytesFreed: images.bytes,
+        message: 'Solo las imágenes de la exploración. Los textos y los documentos se conservan, y sus enlaces a esas imágenes dejan de abrir.' };
+    }
     if (!options.includeExecutions && !options.includeHashes && !existsSync(resolveContainedPath(root, '.qa/runtime'))) {
       return { status: 'success', directorio_objetivo: rootDir, message: 'No hay directorio runtime para podar.', freedBytes: 0 };
     }

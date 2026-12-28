@@ -4,6 +4,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { PageData, takeSnapshot } from '../crawler/page-snapshot.js';
+import { ScreenTexts } from '../crawler/screen-words.js';
 
 const servers: Server[] = [];
 let browser: Browser;
@@ -46,6 +47,10 @@ describe('snapshot of a section', () => {
     ['a title that contains a record', '<h2>Expediente de Persona Inventada</h2>', [{ cliente: 'Persona Inventada' }]],
     ['any title when an answer cannot be read', '<h2>Persona Inventada</h2>', ['<b>fragmento</b>']],
     ['a title that also is in a row', '<h2>Persona Inventada</h2><table><tr><td>Persona Inventada</td></tr></table>', []],
+    ['part of a name that travels longer', '<h2>Persona Inventada</h2>', [{ cliente: 'Persona Inventada Completa' }]],
+    ['a title that no answer brought', '<h2>Persona Inventada</h2>', []],
+    ['a button and a field', '<button>Ver a Persona Inventada</button><input placeholder="Persona Inventada">', []],
+    ['the menu', '<nav><a href="/x">Persona Inventada</a></nav>', []],
     ['a greeting', '<h1>Bienvenida, Persona Inventada</h1>', []],
     ['a title with a value', '<h3>Cliente: Persona Inventada</h3>', []],
     ['cards that repeat', '<div><div class="card"><h3>Persona Inventada</h3></div><div class="card"><h3>Otra Persona</h3></div></div>', []],
@@ -65,7 +70,7 @@ describe('snapshot of a section', () => {
       document.querySelector('#tarde')!.textContent = 'Persona Inventada';
       await Promise.resolve();
       return [getComputedStyle(document.querySelector('canvas')!).visibility, getComputedStyle(document.querySelector('input')!).webkitTextFillColor, document.querySelector('#tarde')!.textContent];
-    })).toEqual(['hidden', 'rgba(0, 0, 0, 0)', '███████ █████████']);
+    })).toEqual(['hidden', 'rgba(0, 0, 0, 0)', '██████']);
   });
 
   it.each([
@@ -76,6 +81,26 @@ describe('snapshot of a section', () => {
     const { snapshot, shown } = await look('<h1>Pantalla</h1>' + html);
     expect(snapshot.image).toBeUndefined();
     expect(shown).toBe('{"encabezados":[{"text":"Pantalla"}]}');
+  });
+
+  it('covers amounts and accounts in a title, always with the same length', async () => {
+    const { left, snapshot } = await look('<h1>Pantalla</h1><h2>Saldo 12.50</h2><h2>Cartera 1.2 millones</h2><h3>Cuenta 12-34-56-78-90</h3><p>Uno</p>');
+    expect(left.split(/\n+/)).toEqual(['Pantalla', '██████', '██████', '██████', '██████']);
+    expect(snapshot.unknown).toBe(3);
+  });
+
+  it('shows small icons and no other drawing', async () => {
+    const { page, snapshot } = await look('<h1>Pantalla</h1><svg id="icono" width="16" height="16"><path d="M0 0h9v9z"/></svg><svg id="firma" width="200" height="80"><path style="visibility:visible" d="M0 0h99v9z"/></svg>');
+    expect(snapshot.image).toBeDefined();
+    expect(await page.evaluate(() => ['#icono path', '#firma', '#firma path'].map(item => getComputedStyle(document.querySelector(item)!).visibility))).toEqual(['visible', 'hidden', 'hidden']);
+  });
+
+  it('shows a text that the system wrote in its own code', async () => {
+    const texts = new ScreenTexts();
+    texts.learn('x="Tablero de Zafra"');
+    const { page } = await look('');
+    await page.setContent('<h1>Tablero de Zafra</h1>');
+    expect((await takeSnapshot(page, new PageData(), text => text, 5000, texts)).shown.encabezados).toEqual([{ text: 'Tablero de Zafra' }]);
   });
 
   it('says which texts belong to a window that nobody opened', async () => {

@@ -135,7 +135,8 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
     choice_pending: choicePending,
     ...(choosable.length ? { enlaces_anotados: choosable.slice(0, maxListedLinks).map(listed), enlaces_anotados_total: choosable.length } : {}),
     ...(excluded.length ? { enlaces_descartados: excluded.slice(0, maxListedLinks).map(route => ({ ...listed(route), motivo: route.reason })),
-      enlaces_descartados_total: excluded.length } : {}),
+      enlaces_descartados_total: excluded.length,
+      aviso_descartados: 'Son secciones que QAP no vio: su nombre se parece al de una acción, aunque puede que solo sean un listado o un reporte. Dilo así al contar lo explorado.' } : {}),
     ...(unopened?.total ? { menu_sin_abrir: unopened.items.slice(0, maxListedLinks).map(item => ({ nombre: item.name, motivo: item.kind,
       ...(item.action ? { parece_accion: true } : {}) })), menu_sin_abrir_total: unopened.total } : {}),
     ...(dossier?.inventory?.blocked_requests ? { peticiones_sin_datos: dossier.inventory.blocked_requests.items.slice(0, 40).map(item => ({

@@ -208,7 +208,7 @@ export class WorkspaceBootstrap {
     put('project/context.yaml', YAML.stringify(scaffoldContext(root)));
     put('project/environments.yaml', YAML.stringify(scaffoldEnvironments()));
     if (!legacy) put('project/lifecycle.json', JSON.stringify({ _version: '1', phase: 'ONBOARDING', session: { id: '', started_at: new Date().toISOString(), plan: [] }, modules: {}, history: [] }));
-    put('.gitignore', 'cache/\nexecutions/\n');
+    put('.gitignore', 'cache/\nexecutions/\ndiscovery/\n');
     if (this.appService) {
       let project = this.appService.findActiveProjectByRoot(root);
       if (!project) {

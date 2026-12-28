@@ -8,6 +8,7 @@ export interface PruneCommandOptions {
   maxEntries?: string | number;
   includeScreenshots?: boolean;
   includeHashes?: boolean;
+  onlyDiscoveryImages?: boolean;
   dryRun?: boolean;
 }
 
@@ -55,6 +56,12 @@ export async function handlePrune(options: PruneCommandOptions = {}): Promise<Pr
       markedHistoryEntriesCount: 0,
       isDryRun,
     };
+  }
+
+  if (options.onlyDiscoveryImages) {
+    const { discoveryImagesCount, bytesFreed } = await callModuleTool('qap_prune', { dryRun: isDryRun, onlyDiscoveryImages: true }) as unknown as { discoveryImagesCount: number; bytesFreed: number };
+    process.stdout.write(`${isDryRun ? '[DRY RUN] Imágenes de la exploración que se eliminarían' : '✔ Imágenes de la exploración eliminadas'}: ${discoveryImagesCount} (${bytesFreed} bytes). Los textos y documentos se conservan.\n`);
+    return { candidateRunsCount: 0, candidateArtifactsCount: discoveryImagesCount, candidateBytes: bytesFreed, isDryRun };
   }
 
   const {

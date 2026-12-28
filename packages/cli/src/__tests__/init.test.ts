@@ -84,7 +84,7 @@ describe('Suite de Comandos CLI Init', () => {
       expect(existsSync(join(tempDir, '.qa', 'config.json'))).toBe(false);
     });
 
-    it('debe generar .qa/.gitignore ignorando exclusivamente executions/ y cache/', async () => {
+    it('debe generar .qa/.gitignore ignorando exclusivamente executions/, cache/ y discovery/', async () => {
       const configPath = join(tempDir, 'config.json');
       writeFileSync(
         configPath,
@@ -100,6 +100,7 @@ describe('Suite de Comandos CLI Init', () => {
       const content = readFileSync(gitignorePath, 'utf-8');
       expect(content).toContain('executions/');
       expect(content).toContain('cache/');
+      expect(content).toContain('discovery/');
       expect(content).not.toContain('modules/');
       expect(content).not.toContain('project/');
     });

@@ -770,6 +770,7 @@ export const TOOLS: Tool[] = [
         maxBytes: { type: 'integer', minimum: 0, description: 'Cuota en bytes de .qa/runtime/runs. Solo elimina videos y trazas de corridas sin fijar, de la más antigua a la más reciente' },
         includeScreenshots: { type: 'boolean', default: false, description: 'Elimina también las capturas de pantalla (.png, .jpg) de las corridas sin fijar' },
         includeHashes: { type: 'boolean', default: false, description: 'Elimina los archivos de .qa/cache/hashes con más de 24 horas' },
+        onlyDiscoveryImages: { type: 'boolean', default: false, description: 'Elimina solo las imágenes de las secciones exploradas (.qa/discovery/imagenes) y no poda nada más. Con dryRun, solo las cuenta' },
         includeExecutions: { type: 'boolean', default: false, description: 'Aplica maxEntries y olderThanDays a .qa/executions y marca execution_exists: false en el historial de .qa/cache/history de las ejecuciones y corridas eliminadas' },
       },
     },

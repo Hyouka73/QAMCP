@@ -1,9 +1,13 @@
 import type { Page } from 'playwright-core';
 
+import { isPlainScreenText, ScreenTexts } from './screen-words.js';
+
 export type ShownKind = 'encabezados' | 'columnas' | 'etiquetas' | 'botones' | 'pestanas' | 'campos';
 export interface PageSnapshot {
   /** What the page says about itself. Each text says whether it was visible: a hidden one belongs to a window that nobody opened. */
   shown: Partial<Record<ShownKind, Array<{ text: string; hidden?: true }>>>;
+  /** Texts of the screen that QAP did not recognize as its own. They are counted and never written down. */
+  unknown?: number;
   /** The screen as it was left, with everything that is not one of those texts or the menu covered. */
   image?: Buffer;
 }
@@ -17,7 +21,7 @@ const SCREEN_KEYS = /^(?:cols|columns|columnas|headers|encabezados)$/i;
 export class PageData {
   private readonly texts = new Set<string>();
   private readonly phrases = new Set<string>();
-  /** Too much to compare, or an answer of this section that QAP cannot read: nothing outside the menu is trusted. */
+  /** Too much to compare, or an answer of this section that QAP cannot read: only the fixed words of a screen are trusted. */
   unknown = false;
 
   add(body: string): void {
@@ -137,11 +141,14 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
     return false;
   };
   let left = 20_000;
+  // Always the same length: it does not tell how long a name or an amount is.
+  const BLOCK = '██████';
+  const small = (el: Element) => { const box = el.getBoundingClientRect(); return box.width <= 32 && box.height <= 32; };
   const cover = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement;
       const data = node.textContent ?? '';
-      if (/[^\s█]/.test(data) && !(parent && /^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(parent.tagName)) && !keeps(node)) node.textContent = data.replace(/\S/gu, '█');
+      if (/[^\s█]/.test(data) && !(parent && /^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(parent.tagName)) && !keeps(node)) node.textContent = BLOCK;
       return;
     }
     if (node instanceof Element) {
@@ -149,14 +156,16 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
       if (node instanceof HTMLInputElement && /^(?:submit|button|reset)$/.test(node.type) && kindOf(node) && allowed.has('botones:' + shownText(node))) node.setAttribute('data-qap-shown', '');
       // Text painted by the style sheet, and components whose content cannot be read.
       for (const part of ['::before', '::after']) if (/[\p{L}\d]{2,}/u.test(getComputedStyle(node, part).content.replace(/^(?:none|normal)$/, ''))) node.setAttribute('data-qap-covered', '');
+      // A drawing may be a signature or a code to scan. Only small icons are shown.
+      if (node.tagName.toLowerCase() === 'svg' && small(node)) node.setAttribute('data-qap-icon', '');
       if (node.shadowRoot) watch(node.shadowRoot);
     }
     for (const child of Array.from(node.childNodes)) cover(child);
   };
-  const HIDDEN = 'img,picture,video,canvas,iframe,frame,object,embed,svg text,svg image';
+  const HIDDEN = 'img,picture,video,canvas,iframe,frame,object,embed,svg:not([data-qap-icon]),svg:not([data-qap-icon]) *,svg text,svg image';
   const FIELDS = 'input:not([data-qap-shown]),textarea,select';
   const css = `${HIDDEN}{visibility:hidden!important}
-    *,*::before,*::after{background-image:none!important}
+    *,*::before,*::after{background-image:none!important;border-image:none!important;list-style-image:none!important}
     [data-qap-covered]::before,[data-qap-covered]::after{content:""!important}
     ::marker{color:transparent!important}
     ${FIELDS}{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}
@@ -181,7 +190,7 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
   if (mode === 'cover') { watch(document); return texts; }
   const seen = (el: Element) => getComputedStyle(el).visibility === 'visible' && el.getClientRects().length > 0;
   for (const root of roots()) {
-    const inSight = Array.from(root.querySelectorAll(HIDDEN)).some(seen) ||
+    const inSight = Array.from(root.querySelectorAll(HIDDEN)).some(seen) || Array.from(root.querySelectorAll('svg')).some(el => seen(el) && !small(el)) ||
       Array.from(root.querySelectorAll(FIELDS)).some(el => seen(el) && !/^(?:rgba\(0, 0, 0, 0\)|transparent)$/.test(getComputedStyle(el).webkitTextFillColor));
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let text = inSight;
@@ -194,10 +203,6 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
   }
   return texts;
 }
-
-/** Greetings and "Cliente: Ana" carry the name of a person even when no answer brought it. */
-const readable = (text: string) => text.length >= 2 && text.length <= 90 && /\p{L}{2}/u.test(text) && !/\d{3}|@|[$€£]|\{\{|█|:\s*\S/u.test(text) &&
-  !/^\W*(?:hola|bienvenid|buen[oa]s|hi|hello|welcome)(?![a-z])/i.test(text.replace(/bienvenid[oa]s?/i, 'bienvenid'));
 
 interface DomNode { shadowRoots?: Array<DomNode & { shadowRootType?: string }>; children?: DomNode[]; contentDocument?: DomNode }
 /** A closed component draws content that nobody outside can read or cover. */
@@ -212,12 +217,14 @@ function hasClosedPart(root: DomNode): boolean {
 }
 
 /** Last look at the page: it is left covered and is of no use afterwards. */
-export async function takeSnapshot(page: Page, data: PageData, redact: (text: string) => string, timeout: number): Promise<PageSnapshot> {
+export async function takeSnapshot(page: Page, data: PageData, redact: (text: string) => string, timeout: number, system = new ScreenTexts()): Promise<PageSnapshot> {
   // The browser runs the source of the function, and some builds wrap names with this helper.
   await page.evaluate('globalThis.__name ??= value => value');
   const read = await page.evaluate(structure, { mode: 'read' as const, permitted: [] });
   data.collect(read.filter(({ kind }) => kind === 'dato').map(({ text }) => text));
-  const found = read.filter(({ kind, text }) => kind !== 'dato' && readable(text) && redact(text) === text && ((kind === 'menu' && data.unknown) || !data.has(text)));
+  // Only what is known to be of the screen is shown. Anything else may be a record, wherever it is, also in the menu.
+  const found = read.filter(({ kind, text }) => kind !== 'dato' && redact(text) === text && (isPlainScreenText(text) || (system.has(text) && !data.has(text))));
+  const unknown = new Set(read.filter(item => !['dato', 'menu'].includes(item.kind) && item.text && !found.includes(item)).map(({ text }) => text)).size;
   const shown: PageSnapshot['shown'] = {};
   for (const { kind, text, hidden } of found) {
     if (kind === 'menu') continue;
@@ -225,15 +232,16 @@ export async function takeSnapshot(page: Page, data: PageData, redact: (text: st
     const known = list.find(item => item.text === text);
     if (known) { if (!hidden) delete known.hidden; } else if (list.length < MAX_TEXTS) list.push({ text, ...(hidden ? { hidden: true } : {}) });
   }
+  const rest = unknown ? { unknown } : {};
   const permitted = [...new Set(found.map(({ kind, text }) => kind + ':' + text))];
   try {
     await page.evaluate(structure, { mode: 'cover' as const, permitted });
     const image = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', timeout });
     // The image is kept only if nothing was left in sight.
-    if ((await page.evaluate(structure, { mode: 'check' as const, permitted })).length) return { shown };
+    if ((await page.evaluate(structure, { mode: 'check' as const, permitted })).length) return { shown, ...rest };
     const session = await page.context().newCDPSession(page);
     const { root } = await session.send('DOM.getDocument', { depth: -1, pierce: true });
     await session.detach();
-    return hasClosedPart(root) ? { shown } : { shown, image };
-  } catch { return { shown }; }
+    return hasClosedPart(root) ? { shown, ...rest } : { shown, ...rest, image };
+  } catch { return { shown, ...rest }; }
 }
