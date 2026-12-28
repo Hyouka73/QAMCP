@@ -10,7 +10,9 @@ function parseBody(type: string, body: string): unknown {
   if (/\bjson\b/i.test(type)) return JSON.parse(body) as unknown;
   if (!/application\/x-www-form-urlencoded/i.test(type)) return undefined;
   const fields: Record<string, string> = {};
-  for (const [name, value] of new URLSearchParams(body)) {
+  const pairs: Array<[string, string]> = [];
+  new URLSearchParams(body).forEach((value, name) => { pairs.push([name, value]); });
+  for (const [name, value] of pairs) {
     // Un campo repetido se podría leer de dos maneras.
     if (Object.hasOwn(fields, name)) return undefined;
     fields[name] = value;

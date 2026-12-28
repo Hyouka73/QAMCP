@@ -181,15 +181,19 @@ class FlowRun {
       if (!response || response.status() >= 400) throw unsure('page_not_available');
       return;
     }
+    if (step.type === 'assert') return this.check(step);
     if (step.type === 'fill') { await page.locator(step.selector).fill(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
     if (step.type === 'select') { await page.locator(step.selector).selectOption(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
     if (step.type === 'waitFor') { await page.locator(step.selector).first().waitFor({ state: 'visible' }).catch(() => { throw unsure('element_not_found'); }); return; }
-    if (step.type === 'click') {
+    {
       // Un clic sin declarar no puede ser una acción con efecto disfrazada.
       if (classifyEffect(await look(page, step.selector)) !== 'unknown') throw unsure('undeclared_effect');
       await page.locator(step.selector).click();
-      return;
     }
+  }
+
+  private async check(step: Extract<FlowStep, { type: 'assert' }>): Promise<void> {
+    const { page } = this;
     const until = Date.now() + 5000;
     const holds = async () => {
       if (step.assertion_type === 'exists') return await page.locator(step.selector).count() > 0;
