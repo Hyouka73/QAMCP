@@ -13,6 +13,7 @@ import { ApplicationServiceError } from '../application/application-service.js';
 import { sanitizeTargetPathname, type DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
 import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectInitialInventory } from '../application/initial-inventory.js';
 import { currentInventory as inventoryInUse, unobservedCases } from '../application/observe-pending.js';
+import { knownFlows } from '../application/prior-cases.js';
 import { pendingConfirmations } from '../application/plan-from-inventory.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
@@ -1287,6 +1288,7 @@ export class StatusHandler implements IMcpToolHandler {
       ...(pendingLoginAccess ? { pending_login_access: true } : {}),
       ...(coverage ? { onboarding_inventory: { ...coverage, revision_id: currentInventory?.revision_id } } : {}),
       ...(planned && pending.length ? { por_confirmar: pending } : {}),
+      ...(planned ? knownFlows(serviceCases) : {}),
       siguiente_accion: guidance.siguiente_accion,
       scan,
       hallazgos_workspace: hallazgos,

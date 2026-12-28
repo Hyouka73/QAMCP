@@ -70,6 +70,11 @@
         "additionalProperties": false,
         "required": ["type"],
         "properties": {
+          "prior_case": {
+            "type": "string",
+            "pattern": "^[^@\\s]{1,120}@[1-9]\\d{0,8}$",
+            "description": "Case and version (id@version) this step was taken from. It prepares the test and is not what it checks"
+          },
           "type": {
             "type": "string",
             "enum": ["navigate", "fill", "click", "assert", "waitFor", "screenshot", "capture", "switch_auth", "evaluate", "intercept_network"],

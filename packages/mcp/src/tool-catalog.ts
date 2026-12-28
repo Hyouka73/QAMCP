@@ -594,6 +594,8 @@ export const TOOLS: Tool[] = [
                   risk_level: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
                   risk_accepted: { type: 'boolean' },
                   steps: { type: 'array', maxItems: 100, items: { type: 'object' } },
+                  casos_previos: { type: 'array', maxItems: 10, items: { type: 'string' },
+                    description: 'Ids de casos ya aprobados de este proyecto que hay que recorrer antes, en orden. QAP usa sus pasos guardados como preparación: no los vuelve a explorar ni cuentan como prueba, y si uno falla el caso queda bloqueado, no fallido.' },
                 },
               },
             },

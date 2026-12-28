@@ -39,6 +39,8 @@ export interface ExecutedStep {
   focused_screenshot?: boolean;
   artifact_error?: string | null;
   redacted_selectors_count?: number;
+  /** Case and version ("id@version") this step prepared the test with. It is not part of what the case checks. */
+  prior_case?: string;
 }
 
 export interface ExecutionArtifactError {

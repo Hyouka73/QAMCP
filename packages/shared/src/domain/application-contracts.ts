@@ -514,6 +514,8 @@ export interface ExecutionStepResultRecord {
   readonly focused_screenshot?: boolean;
   readonly artifact_error?: string | null;
   readonly redacted_selectors_count?: number;
+  /** Case and version this step prepared the test with. */
+  readonly prior_case?: string;
   readonly message?: string;
   readonly evidence_paths: readonly string[];
 }

@@ -115,6 +115,10 @@
             "type": "boolean",
             "description": "Indica si el perfil corresponde a una cuenta privilegiada sujeta a controles del host"
           },
+          "username_in_vault": {
+            "type": "boolean",
+            "description": "El nombre de la cuenta se guarda cifrado junto a la contraseña; username es solo una etiqueta"
+          },
           "previous_accounts": {
             "type": "array",
             "maxItems": 32,

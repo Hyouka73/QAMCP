@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 
 import { SessionStore, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
-import { SchemaValidator, type ExecutionResult, type PermissionScope, type TCCase } from '@qap/shared';
+import { SchemaValidator, blockedByPriorStep, onlyBlocked, stoppedAfterChanges, type ExecutionResult, type PermissionScope, type TCCase } from '@qap/shared';
 import type { IRunner, ProcessingLimits } from '@qap/engine';
 import {
   PlaywrightRunner,
@@ -1570,6 +1570,11 @@ export class TestHandler implements IMcpToolHandler {
       ...(executionResult.artifacts ? { artifacts: executionResult.artifacts } : {}),
       ...(executionResult.timeline ? { timeline: executionResult.timeline } : {}),
       summary: executionResult.summary,
+      ...(executionResult.cases.some(stoppedAfterChanges) ? { code: 'stopped_after_changes',
+        message: 'Una prueba se detuvo en un paso previo después de pasos que pueden haber cambiado datos. Cuéntalo así y revisa el sistema antes de repetirla: no digas que no se ejecutó nada.' }
+        : executionResult.cases.some(blockedByPriorStep) ? { code: 'previous_step_blocked',
+        ...(onlyBlocked(executionResult) ? { status: 'blocked', result: 'blocked' } : {}), desbloquear_con: 'qap_discover',
+        message: 'Un paso previo no se completó. Los casos que dependían de él quedan bloqueados, no fallidos. Revisa si esa pantalla cambió; si cambió, explora solo esa y corrige el caso del que salió el paso.' } : {}),
       cases: executionResult.cases,
       ...(attemptRecord ? { siguiente_accion: { tipo: 'trabajo', tool: 'qap_report', executionId,
         descripcion: 'Genera el informe de esta ejecución registrada con QAP.' } } : {}),

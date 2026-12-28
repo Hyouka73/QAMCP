@@ -136,6 +136,7 @@ import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { pendingConfirmations, isEmptyRequest, planFromInventory, takePlanRequest, withoutConfirmationGaps } from './application/plan-from-inventory.js';
+import { knownFlows } from './application/prior-cases.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
 import { purgeRootAuthorizations } from './application/root-authorization-cleanup.js';
 import { PlanHandler } from './handlers/plan.handler.js';
@@ -3778,6 +3779,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                     auth: freshState.session?.auth,
                     ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
                     faltantes: freshState.phase === 'WORKING' ? [] : scopingGateRes.faltantes,
+                    ...(activeProject && applicationService ? knownFlows(applicationService.listServiceCases(activeProject.project_id)) : {}),
                     ...(fromInventory ? { por_confirmar: pendingConfirmations(projectCtx, freshState.session?.auth),
                       aviso_por_confirmar: 'No lo preguntes ahora. Sigue siguiente_accion y cuéntalo junto con el resultado.' } : {}),
                     siguiente_accion: guidance.siguiente_accion,

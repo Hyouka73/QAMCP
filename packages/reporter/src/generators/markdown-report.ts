@@ -1,4 +1,4 @@
-import type { ExecutionResult, ExecutedCase, ExecutedStep } from '@qap/shared';
+import { blockedByPriorStep, onlyBlocked, stoppedAfterChanges, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
 
 /** Shown wherever a stored result could be read as a functional verdict. */
 export const STRUCTURAL_SCOPE_NOTE = 'Solo se comprobó la estructura de la página. El resultado no es un veredicto funcional.';
@@ -17,6 +17,8 @@ const STATUS_LABELS: Record<string, string> = {
   failed: 'Falló',
   skipped: 'Omitido',
   not_run: 'No ejecutado',
+  blocked: 'Bloqueado',
+  changed: 'Se detuvo después de pasos que pueden cambiar datos',
 };
 
 function statusLabel(status: string): string {
@@ -26,7 +28,7 @@ function statusLabel(status: string): string {
 function renderStep(step: ExecutedStep, index: number): string {
   const duration = typeof step.duration_ms === 'number' ? `${step.duration_ms} ms` : '—';
   const selector = step.selector ? ` \`${escapeMd(step.selector)}\`` : '';
-  const line = `  - #${index + 1} **${escapeMd(step.action)}**${selector} — ${duration} — ${statusLabel(step.status)}`;
+  const line = `  - #${index + 1} ${step.prior_case ? 'Paso previo: ' : ''}**${escapeMd(step.action)}**${selector} — ${duration} — ${statusLabel(step.status)}`;
   const expObs =
     step.expected !== undefined || step.observed !== undefined
       ? `\n    - Esperado: \`${escapeMd(String(step.expected ?? '—'))}\` · Observado: \`${escapeMd(String(step.observed ?? '—'))}\``
@@ -41,7 +43,7 @@ function renderStep(step: ExecutedStep, index: number): string {
 
 function renderCase(caseItem: ExecutedCase): string {
   const duration = typeof caseItem.duration_ms === 'number' ? `${caseItem.duration_ms} ms` : '—';
-  const header = `### ${escapeMd(caseItem.title)} (${escapeMd(caseItem.id)}) — ${statusLabel(caseItem.result)} — ${duration}`;
+  const header = `### ${escapeMd(caseItem.title)} (${escapeMd(caseItem.id)}) — ${statusLabel(stoppedAfterChanges(caseItem) ? 'changed' : blockedByPriorStep(caseItem) ? 'blocked' : caseItem.result)} — ${duration}`;
 
   const failureInfo = caseItem.failure_type
     ? `\n- Tipo de fallo: \`${escapeMd(caseItem.failure_type)}\``
@@ -89,7 +91,7 @@ export function generateMarkdownReport(result: ExecutionResult): string {
   return [
     `# Reporte de ejecución: ${escapeMd(result.module)}`,
     '',
-    `Entorno: **${escapeMd(result.env)}** · Resultado global: **${statusLabel(result.result)}**`,
+    `Entorno: **${escapeMd(result.env)}** · Resultado global: **${statusLabel(onlyBlocked(result) ? 'blocked' : result.result)}**`,
     '',
     ...(result.scope === 'structural' ? [`**Alcance:** ${STRUCTURAL_SCOPE_NOTE}`, ''] : []),
     summaryTable,
