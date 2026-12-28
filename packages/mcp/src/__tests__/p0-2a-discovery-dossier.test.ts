@@ -178,6 +178,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     });
     expect(createRes.isError, createRes.rawText).toBe(false);
     const projectId = createRes.data.project.project_id as string;
+    // Its second address is part of the plan: without a choice or a plan it would stay closed.
+    env.appService.upsertModule({ projectId, key: 'ordenes', title: 'Ordenes', routeHint: '/app/orders' });
 
     const ctxRes = await session1.call('qap_context_set', {
       base_url: staging.origin,
@@ -534,6 +536,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     });
     expect(createRes.isError, createRes.rawText).toBe(false);
     const projectId = createRes.data.project.project_id as string;
+    // Its second address is part of the plan: without a choice or a plan it would stay closed.
+    s1.appService.upsertModule({ projectId, key: 'ordenes', title: 'Ordenes', routeHint: '/app/orders' });
 
     await s1.call('qap_context_set', {
       base_url: staging.origin,
@@ -1091,6 +1095,8 @@ describe('P0.2a — Expediente de Discovery reutilizable por revisión y alcance
     });
     expect(createRes.isError, createRes.rawText).toBe(false);
     const projectId = createRes.data.project.project_id as string;
+    // Its second address is part of the plan: without a choice or a plan it would stay closed.
+    s1.appService.upsertModule({ projectId, key: 'ordenes', title: 'Ordenes', routeHint: '/app/orders' });
 
     await s1.call('qap_context_set', {
       base_url: staging.origin,

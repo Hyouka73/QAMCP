@@ -406,12 +406,32 @@ export class DiscoveryHandler implements IMcpToolHandler {
       }
 
       if (!config) return blocked('discovery_authorization_required');
+      const lifecycle = await new FileSystemStorage({ rootDir: root }).getLifecycleState();
+      // Whatever name, profile or phase the call says, a page is opened because it is the entry, was chosen or is in the plan.
+      // Addresses that the operator listed one by one keep their own permission.
+      let known: Set<string> | undefined;
+      if (appService && appProject && this.dependencies.provisionalInventory && !bound.moduleBindings?.length && config.navigationOrigin === baseOrigin) {
+        const snapshot = appService.resumeProject(appProject.project_id);
+        const landings = await Promise.all(snapshot.profiles.filter(profile => profile.status !== 'revoked' && (!effectiveActiveEnvId || profile.env_id === effectiveActiveEnvId))
+          .map(async profile => (await readProfile(profile.label, root).catch(() => null))?.verified_route));
+        known = new Set([
+          new URL(env.entity.base_url).pathname, ...landings,
+          ...(lifecycle.session?.plan ?? []).map(item => item.path),
+          ...snapshot.modules.map(item => item.route_hint),
+          ...appService.listLatestDiscoveryRevisionsByScope(appProject.project_id)
+            .filter(revision => !effectiveActiveEnvId || revision.environment_id === effectiveActiveEnvId)
+            .flatMap(revision => revision.dossier.routes.filter(route => route.state === 'visited').map(route => route.authorized_pathname)),
+        ].flatMap(path => path ? [addressKey(new URL(path, baseOrigin).pathname)] : []));
+      }
+      // The sign-in page is where a system without a saved session starts.
+      const signsIn = Boolean(known && !initialProjectSnap?.profiles.length && !requestedProfileRaw && isAuthPath(new URL(target).pathname) && !new URL(target).search);
+      const isKnown = (url: string) => !known || (known.has(addressKey(new URL(url).pathname)) && (!new URL(url).search || url === env.entity.base_url));
       const navigationAuthorization = config.navigationOrigin === baseOrigin && targetOrigin === baseOrigin
         ? {
             ...config.authorization,
             // Admit the requested route. The crawler still enforces its exact per-call GET scope.
             navigation_urls: [target, ...config.authorization.navigation_urls.filter(url =>
-              url !== target && resolveTarget(url, baseOrigin) && new URL(url).origin === baseOrigin)].slice(0, 32),
+              url !== target && resolveTarget(url, baseOrigin) && new URL(url).origin === baseOrigin && isKnown(url))].slice(0, 32),
             allowed_ips: mergeLoopbackAllowedIps(target, config.authorization.allowed_ips),
           }
         : config.authorization;
@@ -431,17 +451,17 @@ export class DiscoveryHandler implements IMcpToolHandler {
         if (!observeGrantId) throw new Error('operation_grant_revoked');
       } });
 
-      const lifecycle = await new FileSystemStorage({ rootDir: root }).getLifecycleState();
       const entryInventory = args.name === inventoryName && this.dependencies.provisionalInventory &&
         !bound.moduleBindings?.length && targetOrigin === baseOrigin &&
         (args.profile ? Boolean(appProject && this.dependencies.silentBoundScope && !env.entity.is_production) :
           target === new URL(env.entity.base_url).href);
-      const initialInventory = Boolean(appService && appProject && effectiveActiveEnvId &&
+      const inventoryRequested = Boolean(appService && appProject && effectiveActiveEnvId &&
         args.name === inventoryName && this.dependencies.provisionalInventory &&
-        !bound.moduleBindings?.length && targetOrigin === baseOrigin && !env.entity.is_production &&
-        (target === new URL(env.entity.base_url).href || (requestedProfileRaw && !isAuthPath(new URL(target).pathname))));
+        !bound.moduleBindings?.length && targetOrigin === baseOrigin && !env.entity.is_production);
+      const inventoryFor = (profile?: string) => inventoryRequested &&
+        (target === new URL(env.entity.base_url).href || Boolean(profile && !isAuthPath(new URL(target).pathname)));
       const provisional = this.dependencies.provisionalInventory && !bound.moduleBindings?.length &&
-        (entryInventory || initialInventory || (lifecycle.phase === 'ONBOARDING' && args.name === 'inventario-provisional') ||
+        (entryInventory || inventoryFor(requestedProfileRaw) || (lifecycle.phase === 'ONBOARDING' && args.name === 'inventario-provisional') ||
           (lifecycle.phase === 'SCOPING' && (args.name === 'inventario-provisional' || Boolean(appProject))));
       if (lifecycle.phase !== 'WORKING' && !provisional) return blocked('phase_restricted', lifecycle.phase === 'ONBOARDING' ? 'qap_context_set' : 'qap_session_plan');
       const module = lifecycle.modules && Object.hasOwn(lifecycle.modules, args.name as string)
@@ -451,6 +471,11 @@ export class DiscoveryHandler implements IMcpToolHandler {
         : undefined;
       if (!provisional && (!module && !appServiceMod || ['closed', 'waived'].includes(String(module?.state ?? appServiceMod?.status)))) {
         return blocked('module_restricted', 'qap_session_plan');
+      }
+
+      if (!isKnown(target) && !signsIn) {
+        return blocked('address_not_noted', 'Esa dirección no es la entrada, no se eligió entre los enlaces anotados y no está en el plan. No se abrió. ' +
+          'Elige las secciones con qap_discover (name: inventario-provisional) y visit.', { desbloquear_con: { tool: 'qap_status' } });
       }
 
       let authenticated_session: BlackBoxCrawlerInput['authenticated_session'];
@@ -610,6 +635,8 @@ export class DiscoveryHandler implements IMcpToolHandler {
         }
       }
 
+      // The two steps depend on the session that is really used, also when the call did not name its profile.
+      const initialInventory = inventoryFor(resolvedProfileName);
       const useSpaMode = Boolean(
         args.allow_spa === true ||
         (this.dependencies.allowSpaReadOnly === true && args.allow_spa !== false && (sessionHasOrigins || Boolean(appProject))),

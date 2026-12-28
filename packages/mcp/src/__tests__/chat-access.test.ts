@@ -47,7 +47,7 @@ describe('datos de acceso escritos en el chat', () => {
 
 type Answer = 'accept' | 'refuse' | 'decline' | 'cancel';
 interface Rig {
-  workspace: string; url: string; posts: string[]; forms: string[]; base: string;
+  workspace: string; url: string; posts: string[]; opened: string[]; forms: string[]; base: string;
   site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd' }; answer: Answer;
   connect(options?: { forms?: boolean }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
@@ -64,10 +64,12 @@ async function setup(): Promise<Rig> {
   mkdirSync(workspace);
   mkdirSync(join(host, 'synthetic-keychain'), { recursive: true });
   const posts: string[] = [];
+  const opened: string[] = [];
   const state: Rig['site'] = { user: USER, password: PASSWORD, cookie: '', answer: 'normal' };
   const site = createServer((request, response) => {
     const html = { 'content-type': 'text/html; charset=utf-8' };
     const form = (error = '') => `<h1>Acceso</h1>${error}<form method="post" action="/entrar/enviar"><input name="user"><input name="password" type="password"><button>Entrar</button></form>`;
+    if (request.method === 'GET') opened.push(request.url ?? '');
     if (request.url === '/entrar') response.writeHead(200, html).end(form());
     else if (request.method === 'POST' && request.url === '/entrar/enviar') {
       const chunks: Buffer[] = [];
@@ -95,7 +97,7 @@ async function setup(): Promise<Rig> {
   const url = 'http://127.0.0.1:' + (site.address() as { port: number }).port;
   let client: Client | undefined;
   const self: Rig = {
-    workspace, url, posts, forms: [], base, site: state, answer: 'accept',
+    workspace, url, posts, opened, forms: [], base, site: state, answer: 'accept',
     async connect({ forms = true } = {}) {
       await client?.close();
       client = new Client({ name: 'chat-access-test', version: '1' }, { capabilities: forms ? { elicitation: { form: {} } } : {} });
@@ -323,5 +325,34 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.posts).toHaveLength(7);
     expect(rig.forms).toHaveLength(before + 1);
     expect(written(rig.base)).not.toContain('7291');
+  }, 240_000);
+
+  it('sin nombrar el perfil tampoco abre lo no elegido, en ninguna fase', async () => {
+    rig = await setup();
+    const { url } = rig;
+    const first = await rig.start({ base_url: url, username: USER, password: PASSWORD });
+    const { profile } = first.autenticacion;
+    // Noted but not chosen, never noted, and the same with other spellings and parameters.
+    const refuse = async (name: string, phase: string, paths = ['/pedidos', '/secreta', '/PEDIDOS/', '/panel/../secreta', '/panel?x=1']) => {
+      rig!.opened.length = 0;
+      for (const path of paths) for (const extra of [{}, { profile }]) {
+        const answer = await rig!.call('qap_discover', { name, path: url + path, ...extra });
+        expect(answer, [phase, name, path, JSON.stringify(extra), JSON.stringify(answer)].join(' ')).toMatchObject({ status: 'blocked' });
+      }
+      expect(rig!.opened, phase + ' ' + name).toEqual([]);
+    };
+    await refuse('inventario-provisional', 'ONBOARDING');
+    await refuse('pedidos', 'ONBOARDING');
+    await rig.call('qap_discover', { name: 'inventario-provisional', path: url + '/panel', visit: [] });
+    expect(await rig.call('qap_context_set', { objective: 'Probar la gestión de pedidos', roles: [{ name: 'operador' }], critical_flows: [{ name: 'Consultar pedidos' }],
+      source_of_truth: { type: 'none', declared: true }, source: 'user' })).toMatchObject({ fase: 'SCOPING' });
+    for (const name of ['inventario-provisional', 'pedidos', 'otro']) await refuse(name, 'SCOPING');
+    expect(await rig.call('qap_session_plan', { modules: [{ module: 'pedidos', path: '/pedidos', priority: 'high' }],
+      auth: { required: true, method: 'credentials', roles: [profile], profile } })).toMatchObject({ fase: 'WORKING' });
+    // The plan opens its own address, and nothing else.
+    for (const name of ['inventario-provisional', 'pedidos', 'otro']) await refuse(name, 'WORKING', ['/z', '/secreta']);
+    rig.opened.length = 0;
+    await rig.call('qap_discover', { name: 'pedidos', path: '/pedidos' });
+    expect(new Set(rig.opened)).toEqual(new Set(['/pedidos']));
   }, 240_000);
 });
