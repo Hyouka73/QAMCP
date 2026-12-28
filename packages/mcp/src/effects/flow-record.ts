@@ -12,8 +12,17 @@ const MOTIVES: Readonly<Record<string, string>> = {
   action_already_used: 'La acción ya se había usado: no se repite.',
   amount_changed: 'El importe de la pantalla no era el autorizado.',
   answer_unclear: 'El sistema contestó, pero no dejó claro si la hizo.',
+  browser_not_available: 'Falta el navegador reducido de Playwright.',
+  browser_not_started: 'El navegador reducido no arrancó a tiempo.',
   button_disabled: 'El botón estaba desactivado.',
   cancelled: 'La prueba se canceló.',
+  created_already_used: 'A lo creado en esta prueba ya se le hizo su único pago.',
+  created_has_payments: 'La ficha de lo creado no dice que esté sin pagos: no se le pagó.',
+  created_id_invalid: 'Se creó, pero la respuesta del sistema no trae un identificador claro con la forma acordada: no se le puede pagar.',
+  created_id_known: 'El sistema devolvió un identificador que ya constaba de antes: no se le paga.',
+  created_payments_unchecked: 'La ficha de lo creado habla de pagos o de saldo, y el caso no dice cómo comprobarlos: no se le pagó.',
+  created_record_mismatch: 'La ficha de lo creado no se pudo abrir o no coincide: no se le pagó.',
+  created_reference_mismatch: 'Se creó, pero el sistema no devolvió la referencia de QAP: no se sabe si es lo mismo y no se le paga.',
   currency_unknown: 'La pantalla no dice qué moneda es, y la petición tampoco.',
   destination_changed: 'El destino de la pantalla no era el autorizado.',
   effect_kind_mismatch: 'El botón no hace la clase de acción autorizada.',
@@ -82,15 +91,17 @@ function recipients(item: Operation): string {
 function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep {
   const status = operationStatus(item, all);
   const folio = last(item, 'folio');
+  const created = last(item, 'creado');
+  const source = all.find(other => other.operationId === item.data.paga_lo_creado_en);
   const motive = item.events.at(-1)?.detail.motivo;
   const found = last(item, 'encontrado');
   const image = last(item, 'despues') ?? last(item, 'antes');
   const { destino, objeto, destinatarios } = item.data;
-  const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}` : '', objeto ? `sobre ${objeto}` : '',
+  const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}${source ? `, creado en la acción ${source.actionIndex + 1}` : ''}` : '', objeto ? `sobre ${objeto}` : '',
     destinatarios ? `${destinatarios} destinatarios` : ''].filter(Boolean).join(' · ');
   const [from, to] = [item.events[0].at, item.events[item.events.length - 1].at];
   return {
-    step_index: item.stepIndex, action: item.effect, expected: what, observed: `${folio ? `Folio ${folio}` : 'Sin folio'} · ${status}`,
+    step_index: item.stepIndex, action: item.effect, expected: what, observed: `${created ? `Creado ${created} · ` : ''}${folio ? `Folio ${folio}` : 'Sin folio'} · ${status}`,
     status: item.state === 'confirmada' ? 'passed' : item.state === 'fallida' ? 'failed' : status.split(' (')[0],
     started_at: from, finished_at: to, duration_ms: Math.max(0, Date.parse(to) - Date.parse(from)),
     message: `Operación ${status}. Referencia ${item.reference}.${recipients(item)}${typeof motive === 'string' ? ` ${explain(motive)}` : ''}${found ? ` Su fila dice: «${found}».` : ''}${stopped(item)}`,

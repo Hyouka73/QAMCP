@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
 
-import { cents, isCurrency, isTokenName, maskNumbers, safeText, type EffectStep, type RequestSpec } from './flow-plan.js';
+import { cents, fitsFormat, isCurrency, isTokenName, maskNumbers, safeText, type EffectStep, type RequestSpec } from './flow-plan.js';
 import { readRisk } from './read-guard.js';
 
 const READS = new Set(['GET', 'HEAD']);
@@ -120,6 +120,23 @@ export function requestProblem(step: EffectStep, spec: RequestSpec, { reference,
   return missing === undefined ? undefined : `falta el campo «${safeText(missing, 60)}»`;
 }
 
+/** Lo que el sistema dice haber creado, o por qué no se puede usar. */
+export type Created = { readonly id: string } | { readonly problem: 'created_id_invalid' | 'created_reference_mismatch' };
+const MAX_ANSWER = 256 * 1024;
+
+/** Lee la respuesta a la petición que creó algo. Tiene que traer un solo identificador, con la forma acordada, y la referencia de QAP. */
+export function readCreated({ idField, referenceField, format }: NonNullable<EffectStep['creates']>, reference: string, status: number, type: string, body: Buffer): Created {
+  const invalid: Created = { problem: 'created_id_invalid' };
+  if (status < 200 || status > 299 || body.length > MAX_ANSWER || !/^application\/(?:[\w.-]+\+)?json\b/i.test(type)) return invalid;
+  let content: Leaf[] | undefined;
+  try { content = parseBody(type, body.toString('utf8'), undefined); } catch { /* No se entiende. */ }
+  const only = (name: string) => { const found = content?.filter(leaf => leaf[0] === name) ?? []; return found.length === 1 ? found[0][1] : undefined; };
+  const raw = only(idField);
+  const id = typeof raw === 'string' || Number.isSafeInteger(raw) ? String(raw) : '';
+  if (!fitsFormat(id, format)) return invalid;
+  return only(referenceField) === reference ? { id } : { problem: 'created_reference_mismatch' };
+}
+
 /**
  * Segunda barrera, en la red. Solo se habla con el sistema registrado. Una lectura pasa si su dirección no parece una
  * acción, o si es una pantalla que la persona vio en la lista. Una petición de cambio pasa únicamente mientras se
@@ -128,6 +145,7 @@ export function requestProblem(step: EffectStep, spec: RequestSpec, { reference,
  */
 export class BrowserGate {
   private armed: Armed | undefined;
+  private made: Created | undefined;
   /** Cambios que la aplicación intentó fuera de lo autorizado. */
   readonly stopped: string[] = [];
 
@@ -145,7 +163,13 @@ export class BrowserGate {
       if (!owned || !gate.allows('routed', request.url(), request.method(), request.resourceType(), content)) return route.abort('blockedbyclient');
       if (READS.has(request.method())) return route.continue();
       // Sin reintentos ni redirecciones: una redirección vuelve al navegador, que la pide y pasa otra vez por aquí.
-      try { await route.fulfill({ response: await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 0 }) }); }
+      const { armed } = gate;
+      try {
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 0 });
+        // Se lee antes que la página, que podría enseñar otra cosa.
+        if (armed?.step.creates && gate.armed === armed) gate.made = readCreated(armed.step.creates, armed.known.reference, response.status(), response.headers()['content-type'] ?? '', await response.body());
+        await route.fulfill({ response });
+      }
       catch { await route.abort('connectionfailed').catch(() => undefined); }
     });
     context.on('page', popup => { void popup.close().catch(() => undefined); });
@@ -190,7 +214,9 @@ export class BrowserGate {
     return false;
   }
 
-  arm(step: EffectStep, known: Known): void { this.armed = { step, known, routed: new Set(), sent: new Set(), denied: new Set(), stopped: [], reads: 0 }; }
+  /** Lo creado por la última acción, según la respuesta del sistema. */
+  get created(): Created { return this.made ?? { problem: 'created_id_invalid' }; }
+  arm(step: EffectStep, known: Known): void { this.made = undefined; this.armed = { step, known, routed: new Set(), sent: new Set(), denied: new Set(), stopped: [], reads: 0 }; }
   /** ¿Pudo salir algo? Solo no, si QAP leyó la petición y no la dejó salir. */
   get passed(): boolean {
     const { armed } = this;

@@ -10,8 +10,8 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate, pageTokens } from './browser-gate.js';
-import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
-  statesCurrency, stepAmount, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
+import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, recordAddress, rowsMatch, safeText, sameAction,
+  statesCurrency, stepAmount, type Creation, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
 export type CaseOutcome = 'pasa' | 'falla' | 'sin_comprobar';
@@ -220,7 +220,45 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
   return { state: 'incierta', detail: { motivo: statuses.length ? 'answer_unclear' : 'no_answer', ...respuesta } };
 }
 
+/** Lo que creó esta misma ejecución. Solo vive en memoria: otra prueba, otra cuenta o un reinicio no lo tienen. */
+interface Made { readonly id: string; readonly operationId: string; readonly reference: string; readonly holder: string; readonly creates: Creation; spent: boolean }
+
+/** Un identificador se guarda entero, salvo que pueda ser una tarjeta o una cuenta. */
+const keptId = (text: string) => (text.length > 60 || /\d{13,}/.test(text) ? safeText(text) : text);
+const sameId = (value: unknown, id: string) => [id, safeText(id), keptId(id)].some(text => normalText(String(value)).toLowerCase() === text.toLowerCase());
+/** ¿Constaba ya en alguna operación de este sistema? Entonces no es nuevo. */
+const alreadyKnown = (operations: readonly Operation[], origin: string, id: string) => operations.some(item => item.origin === origin &&
+  [item.data.destino, item.data.objeto, ...item.events.flatMap(({ detail }) => [detail.folio, detail.creado])].some(value => value !== undefined && sameId(value, id)));
+
+/** Abre la ficha de lo creado en un navegador aparte, con la misma cuenta y las mismas barreras, y dice por qué no se le puede pagar. */
+async function recordProblem(context: FlowContext, page: Page, { id, reference, holder, creates: { record } }: Made): Promise<string | undefined> {
+  const url = recordAddress(record.url, id);
+  try {
+    const session = await page.context().storageState();
+    return await withGuardedPage({ ...context, session }, [], async file => {
+      const response = await file.goto(url, { waitUntil: 'load' });
+      if (!response?.ok() || response.request().redirectedFrom()) return 'created_record_mismatch';
+      for (const [selector, value] of [[record.id, id], [record.reference, reference], [record.holder, holder]]) {
+        if (await look(file, selector) !== normalText(value)) return 'created_record_mismatch';
+      }
+      for (const reading of [record.payments, record.balance]) if (reading && await look(file, reading.selector) !== normalText(reading.value)) return 'created_has_payments';
+      if (!record.payments && !record.balance) {
+        // Los menús y los botones dicen lo que se puede hacer, no lo que tiene la ficha.
+        const text = await file.locator('body').evaluate(node => {
+          interface Node { cloneNode(deep: boolean): Node; querySelectorAll(query: string): ArrayLike<{ remove(): void }>; textContent: string | null }
+          const copy = (node as unknown as Node).cloneNode(true);
+          for (const item of Array.from(copy.querySelectorAll('nav, a, button, [role="button"], script, style'))) item.remove();
+          return copy.textContent ?? '';
+        });
+        if (/pago|abono|saldo|cobro|payment|balance/i.test(text)) return 'created_payments_unchecked';
+      }
+      return file.url() === url ? undefined : 'created_record_mismatch';
+    });
+  } catch (error) { return context.signal.aborted ? 'cancelled' : error instanceof FlowPlanError ? error.code : 'created_record_mismatch'; }
+}
+
 class FlowRun {
+  private readonly made = new Map<string, Made | { readonly problem: string }>();
   private readonly values = new Map<string, string>();
   /** Captura → operación que la produjo, para enlazar las reversas. */
   private readonly origins = new Map<string, string>();
@@ -271,11 +309,25 @@ class FlowRun {
     add();
   }
 
+  /** Lo que creó otra acción, si se puede usar. */
+  private madeBy(name: string): Made {
+    const found = this.made.get(name);
+    if (!found) throw unsure('previous_action_missing');
+    if ('problem' in found) throw unsure(found.problem);
+    return found;
+  }
+
   private async runStep(caseId: string, index: number, raw: FlowStep): Promise<void> {
-    for (const [, name] of JSON.stringify(raw).matchAll(/\{\{([^}]*)\}\}/g)) if (!this.values.has(name)) throw unsure('previous_action_missing');
+    for (const [, name] of JSON.stringify(raw).matchAll(/\{\{([^}]*)\}\}/g)) if (!this.values.has(name)) this.values.set(name, this.madeBy(name).id);
     const { page } = this;
     const step = resolveStep(raw, this.values);
-    if (step.type === 'effect') return this.runEffect(caseId, index, step);
+    if (step.type === 'effect') {
+      const { destination } = step;
+      if (!destination?.created) return this.runEffect(caseId, index, step);
+      const made = this.madeBy(destination.created);
+      if (made.spent) throw unsure('created_already_used');
+      return this.runEffect(caseId, index, { ...step, destination: { ...destination, value: made.id } }, made);
+    }
     if (step.type === 'navigate') {
       const response = await page.goto(step.url, { waitUntil: 'load' }).catch(() => null);
       if (!response || response.status() >= 400) throw unsure('page_not_available');
@@ -316,7 +368,7 @@ class FlowRun {
     return safeText((await this.page.locator(selector).allInnerTexts().catch(() => [] as string[])).join(' ')) || '(sin texto)';
   }
 
-  private async runEffect(caseId: string, index: number, step: EffectStep): Promise<void> {
+  private async runEffect(caseId: string, index: number, step: EffectStep, target?: Made): Promise<void> {
     const { page, gate, context: { store, log, role, scope, folder, signal, grantedAt, answerMs = 15_000 } } = this;
     const operationId = randomUUID();
     const reference = `QAP-${operationId.slice(0, 8).toUpperCase()}`;
@@ -329,6 +381,7 @@ class FlowRun {
     const problem = await mismatch(page, step);
     const data: Record<string, string | number> = {
       ...operationData(step),
+      ...(target ? { paga_lo_creado_en: target.operationId } : {}),
       peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
     };
     let permission: string | undefined;
@@ -336,8 +389,10 @@ class FlowRun {
       if (await shows(page, step.result.selector, step.result.success)) permission = 'result_already_visible';
       // Otra prueba la hizo después de que la persona contestara: entonces no pudo ver el aviso.
       else if (log.list(scope.projectId).some(item => item.flowId !== this.flowId && item.origin === scope.origin && mayHaveHappened(item) &&
-        Date.parse(item.events[0].at) >= (grantedAt ?? Infinity) && sameAction(item, step))) permission = 'repeated_meanwhile';
+        (target !== undefined || Date.parse(item.events[0].at) >= (grantedAt ?? Infinity)) && sameAction(item, step))) permission = 'repeated_meanwhile';
       else {
+        // Salga como salga, a lo creado no se le vuelve a pagar.
+        if (target) target.spent = true;
         try { await store.reserve(role, scope, { flowId: this.flowId, digest: this.plan.digest }, actionIndex); }
         catch (error) { permission = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'permission_failed'; }
       }
@@ -360,12 +415,14 @@ class FlowRun {
     if (problem ?? permission) await refuse((problem ?? permission)!);
 
     const before = await capture(page, folder, `operacion-${operationId}-antes`);
+    const unfit = target && await recordProblem(this.context, page, target);
+    if (unfit) await refuse(unfit);
     const tokens = await pageTokens(page).catch(() => new Set<string>());
     const statuses: number[] = [];
     const listen = (response: { request(): { method(): string }; status(): number }) => {
       if (!['GET', 'HEAD'].includes(response.request().method())) statuses.push(response.status());
     };
-    // Todo pudo cambiar mientras se pedía permiso: se vuelve a mirar pegado al clic. Aún no ha podido salir nada.
+    // Todo pudo cambiar mientras se pedía permiso o se abría la ficha: se vuelve a mirar pegado al clic. Aún no ha podido salir nada.
     const late = await mismatch(page, step).catch(() => 'screen_changed');
     if (late) await refuse(late);
     if (signal.aborted) await refuse('cancelled');
@@ -385,12 +442,20 @@ class FlowRun {
     const after = await capture(page, folder, `operacion-${operationId}-despues`).catch(() => null);
     const receipt = step.result.receipt && settled.state === 'confirmada'
       ? normalText(await page.locator(step.result.receipt).first().innerText({ timeout: 3000 }).catch(() => '')) : '';
-    log.add(operationId, settled.state, { ...settled.detail, ...(receipt ? { folio: receipt.length > 60 || /\d{13,}/.test(receipt) ? safeText(receipt) : receipt } : {}), despues: after });
+    const made = step.creates && settled.state === 'confirmada' ? gate.created : undefined;
+    const known = made && 'id' in made && alreadyKnown(log.list(scope.projectId).filter(item => item.operationId !== operationId), scope.origin, made.id);
+    log.add(operationId, settled.state, { ...settled.detail, ...(receipt ? { folio: keptId(receipt) } : {}),
+      ...(made && 'id' in made ? { creado: keptId(made.id) } : {}), despues: after });
     if (settled.state === 'fallida') {
       this.seen = { expected: safeText(step.result.success), observed: await this.text(step.result.selector) };
       throw new Stop('falla', 'system_refused');
     }
     if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? String(settled.detail.motivo) : `operation_${settled.state}`);
+    if (step.creates && made) {
+      const problem = 'problem' in made ? made.problem : known ? 'created_id_known' : undefined;
+      this.made.set(step.creates.name, 'id' in made && !problem ? { id: made.id, operationId, reference, holder: step.object!.value, creates: step.creates, spent: false } : { problem: problem! });
+      if (problem) throw unsure(problem);
+    }
     if (step.capture) {
       const value = await look(page, step.capture.selector);
       if (!value || value.length > 120) throw unsure('capture_not_readable');

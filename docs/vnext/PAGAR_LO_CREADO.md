@@ -1,6 +1,6 @@
 # Pagar algo creado en la misma prueba
 
-Fecha: 2026-12-28. Solo diseño: no se programa hasta que la ronda 2 de las acciones con efecto (`cf385568`) tenga el visto bueno. Primera versión: crear **un** crédito y hacerle **un** pago. Sigue limitado a un sistema en este equipo.
+Fecha: 2026-12-28. Programado sobre las acciones con efecto, pendiente de su propia auditoría. Primera versión: crear **un** crédito y hacerle **un** pago. Sigue limitado a un sistema en este equipo.
 
 ## El problema
 
@@ -28,7 +28,8 @@ En la acción que crea:
   "requests": [{ "method": "POST", "path": "/api/creditos", "referenceField": "referencia",
                  "fields": { "titular": "Ana Prueba", "plazo": "12" } }],
   "creates": { "name": "credito", "what": "crédito", "idField": "id", "referenceField": "referencia", "format": "CR-#####",
-               "record": { "url": "/creditos/{id}", "id": "#folio", "reference": "#ref", "holder": "#titular" } } }
+               "record": { "url": "/creditos/{id}", "id": "#folio", "reference": "#ref", "holder": "#titular",
+                           "payments": { "selector": "#movimientos", "value": "Sin pagos" } } } }
 ```
 
 En la que paga, `created` sustituye a `value`:
@@ -41,8 +42,10 @@ En la que paga, `created` sustituye a `value`:
 ```
 
 - `created` es distinto de `{{nombre}}`. Lo leído de una página sigue sin poder llegar a un pago.
-- `format` es texto fijo y `#` por cada cifra, no una expresión libre. Lleva al menos cuatro cifras.
+- `format` es texto fijo y `#` por cada cifra, no una expresión libre. Con menos de cuatro cifras se rechaza antes de preguntar y se explica por qué.
 - `{id}` solo vale en `record.url`, como tramo completo de la dirección.
+- `record.payments` dice dónde se ve que no tiene pagos, con un texto que lo afirme («Sin pagos», «0»). `record.balance` hace lo mismo con el saldo. Tienen que ser exactos. Si no se declara ninguno y la ficha habla de pagos o de saldo, no se paga.
+- `{{credito}}` solo vale para llegar a la pantalla de pago: abrir una dirección, escribir o elegir. En una acción, lo creado solo va en `destination`.
 
 ## Los siete puntos
 
@@ -51,7 +54,7 @@ En la que paga, `created` sustituye a `value`:
 | 1. Sale de la respuesta del sistema | La petición la manda QAP, así que lee la respuesta antes que la página. Tiene que ser 2xx, JSON y con `idField` una sola vez. Un campo repetido, otro formato o una respuesta de más de 256 KB la invalidan |
 | 2. Creación confirmada, mismo permiso, sistema y cuenta | Estado `confirmada` al terminar la acción. Si quedó dudosa y se aclara después, no sirve para pagar. El identificador vive solo en la memoria de esa ejecución: otro flujo, otra cuenta o un reinicio no lo tienen |
 | 3. No existía antes | La respuesta debe traer, en `creates.referenceField`, la referencia al azar que QAP puso en esa petición. Además, el identificador no puede constar en el registro de operaciones de ese sistema |
-| 4. Ficha comprobada antes de pagar | Identificador, referencia y titular se leen en elementos únicos y visibles y deben ser exactos. La ficha no puede redirigir. El pago lleva ese mismo identificador |
+| 4. Ficha comprobada antes de pagar | Identificador, referencia, titular y ausencia de pagos se leen en elementos únicos y visibles y deben ser exactos. La ficha no puede redirigir. El pago lleva ese mismo identificador |
 | 5. La lista lo dice todo | Ver «Qué lee la persona». Importe, moneda, tipo y número de pagos son fijos |
 | 6. Una cuenta bancaria es siempre fija y visible | `created` se rechaza en un campo que suene a cuenta, CLABE, IBAN o tarjeta, y con «dispersar». Si el pago lleva además una cuenta, va como valor fijo y sale en la lista |
 | 7. Una vez, anotado, y ante cualquier diferencia se para | El identificador se gasta al reservar el permiso del pago, salga como salga. El registro enlaza el pago con la creación |
@@ -72,10 +75,10 @@ Abrirla en la misma pestaña perdería el formulario de pago. El navegador apart
 
 > 1. CREAR · botón «Crear crédito» · sobre «Ana Prueba»
 >    Envía POST /api/creditos: referencia = la referencia que pone QAP; titular = «Ana Prueba»; plazo = «12»
->    El sistema dará el identificador, con la forma CR-#####
-> 2. PAGAR · botón «Registrar pago» · 500.00 MXN · al crédito creado en la acción 1, a nombre de «Ana Prueba» · 1 pago
->    Envía POST /api/pagos: importe = 500.00; credito_id = el crédito creado en la acción 1; referencia = la referencia que pone QAP
->    Antes de pagar, QAP abre su ficha y comprueba identificador, referencia y titular. Si algo no coincide, no paga.
+>    El sistema dará el identificador en «id», con la forma CR-#####, y tiene que devolver la referencia en «referencia».
+> 2. PAGAR · botón «Registrar pago» · 500.00 MXN · a lo creado en la acción 1 (crédito), a nombre de «Ana Prueba» · 1 pago
+>    Envía POST /api/pagos: importe = 500.00; credito_id = lo creado en la acción 1 (crédito); referencia = la referencia que pone QAP
+>    Antes de pagar, QAP abre su ficha y comprueba identificador, referencia y titular. También tiene que decir «Sin pagos», para saber que no tiene pagos. Si algo no coincide, no paga.
 >
 > Suma de los importes: 500.00 MXN.
 
@@ -88,7 +91,9 @@ Abrirla en la misma pestaña perdería el formulario de pago. El navegador apart
 | No trae la referencia, o trae otra | Confirmada | `created_reference_mismatch` |
 | El identificador ya constaba en el registro | Confirmada | `created_id_known` |
 | La ficha no abre, redirige o no coincide | Confirmada | `created_record_mismatch` |
-| La pantalla de pago muestra otro crédito | Confirmada | `destination_changed`, como ahora |
+| La ficha no dice que esté sin pagos | Confirmada | `created_has_payments` |
+| La ficha habla de pagos y el caso no dice cómo comprobarlos | Confirmada | `created_payments_unchecked` |
+| La pantalla de pago muestra otro crédito, antes o después de abrir la ficha | Confirmada | `destination_changed`, como ahora |
 | La petición lleva otro identificador | Confirmada | Frenada, con el nombre del campo |
 | El programa se corta entre las dos acciones | Confirmada | No se intenta al volver |
 
@@ -99,7 +104,7 @@ En todos, el caso queda «sin comprobar» y el crédito creado sale en el inform
 - **Destino fijo:** la única excepción nueva es `created`, y solo en `destination` de `pagar`.
 - **Aviso de repetición:** al preparar, se compara la creación. El pago no, porque un crédito nuevo no tiene pagos anteriores. Antes de pulsar, ya con el identificador, se compara como cualquier pago.
 - **Registro:** la creación anota `creado`, y el pago, `paga_lo_creado_en`. El formato no cambia, porque el registro ya guarda esos detalles.
-- **Informe:** el pago dice «al crédito CR-30012, creado en la acción 1».
+- **Informe:** el pago dice «a CR-30012, creado en la acción 1», y la creación, «Creado CR-30012».
 
 ## Dónde se programa
 
