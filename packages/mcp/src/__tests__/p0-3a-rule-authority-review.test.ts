@@ -266,14 +266,27 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     });
     expect(proposed.isError, JSON.stringify(proposed.data)).toBe(false);
     const yamlPath = join(workspaceRoot, '.qa', 'modules', 'pedidos', 'tests', 'TC-' + caseId + '.yaml');
-    const decide = () => tool({
+    const decide = (change: { expected_outcome?: string; assert_selector?: string } = {}) => tool({
       action: 'decide_oracles',
-      decisions: [{ case_id: caseId, expected_outcome: outcome, assert_selector: '#panel', assert_type: 'contains' }],
+      decisions: [{ case_id: caseId, expected_outcome: outcome, assert_selector: '#panel', assert_type: 'contains', ...change }],
     });
     const approve = () => tool({ action: 'approve_batch', case_ids: [caseId] });
     const saved = () => appService.listServiceCases(project.project_id, 'pedidos').find(c => c.case_id === caseId);
     return { client, appService, project, workspaceRoot, outcome, yamlPath, decide, approve, saved };
   }
+
+  it('corrige un elemento o un resultado equivocado y el caso se puede aprobar', async () => {
+    const { client, decide, approve, saved } = await prepareReviewFixture({ clientElicitation: true });
+    client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept' as const, content: { decision: 'confirm' } }));
+    expect((await decide({ assert_selector: '#equivocado', expected_outcome: 'Texto equivocado' })).isError).toBe(false);
+    const fixed = await decide();
+    expect(fixed.isError, JSON.stringify(fixed.data)).toBe(false);
+    expect(saved()?.steps.filter(step => step.type === 'assert')).toEqual([
+      { type: 'assert', selector: '#panel', assertion_type: 'contains', expected: saved()?.expectation.expected_outcome },
+    ]);
+    const approved = await approve();
+    expect(approved.data, JSON.stringify(approved.data)).toMatchObject({ status: 'approved' });
+  });
 
   it.each([
     { label: 'missing form', form: false, answer: undefined, code: 'human_review_gateway_required', outcome: 'human_review_gateway_required' },

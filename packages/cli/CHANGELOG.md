@@ -40,6 +40,7 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 - Una contraseña que el sistema rechaza se borra del equipo y no se vuelve a probar. El rechazo se reconoce también cuando el sistema muestra otra vez el formulario en otra dirección.
 - Las preguntas de permiso en el chat esperan 30 minutos. Antes caducaban al minuto.
+- Al cambiar el elemento o el resultado esperado de un caso, la comprobación nueva sustituye a la anterior. Antes se conservaba la primera y el caso ya no se podía aprobar.
 - El resultado de `qap_test` y `run` ya se guarda en `.qa/executions/` y aparece en `report` y en el visor. Se marca como comprobación de estructura, sin veredicto funcional y sin imágenes, video ni texto de la página. En JUnit, una comprobación que pasa figura como omitida (`STRUCTURAL_ONLY`).
 - `report <módulo>` genera el reporte HTML de su última ejecución. Antes decía que lo había generado sin crear ningún archivo.
 - El servidor MCP ya no se cae al arrancar si otro proceso de QAP termina de golpe en ese instante, ni cuando dos se abren a la vez por primera vez.

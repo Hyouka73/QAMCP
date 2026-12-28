@@ -579,15 +579,18 @@ export class Block3ExecutionRepo {
           riskNote: decision.risk_note ?? null,
         });
 
-        const nextSteps = [...current.steps];
-        if (!nextSteps.some((s) => s.type === 'assert')) {
-          nextSteps.push({
+        // The person confirmed one result on one element. An earlier assertion would check something else,
+        // and the case could never be approved again.
+        const previousAssertion = current.steps.find((s) => s.type === 'assert');
+        const nextSteps = [
+          ...current.steps.filter((s) => s.type !== 'assert'),
+          {
             type: 'assert',
-            selector: decision.assert_selector || 'body',
+            selector: decision.assert_selector || previousAssertion?.selector || 'body',
             assertion_type: decision.assert_type ?? 'contains',
             expected: trimmedOutcome,
-          });
-        }
+          },
+        ];
         const nextExpectation: ServiceTestCaseRecord['expectation'] = {
           oracle_status: 'confirmed_by_qa',
           expected_outcome: trimmedOutcome,
