@@ -6,7 +6,7 @@ Compara la 2.1.2, la última versión publicada en npm, con la 3.0.0.
 
 1. Instala Node.js 22.16.0 o posterior.
 2. Autoriza las carpetas en las que uses `qap status`, `qap prune` o el servidor MCP ([cómo](#carpetas-autorizadas)).
-3. Busca en tus scripts `qap clean`, `qap reset`, `qap auth`, `qap discover`, `qap run`, `qap serve`, `qap report --serve` y `qap prune`, y revisa su apartado.
+3. Busca en tus scripts `qap clean`, `qap reset`, `qap auth`, `qap discover`, `qap run`, `qap serve`, `qap report --serve` y `qap prune`, y revisa su apartado. Busca también `qap_auth_add`, `qap_validate`, `qap_server` y `qap_clean` en las instrucciones de tus agentes y en tus clientes MCP ([qué cambia](#servidor-mcp)).
 4. Vuelve a guardar las contraseñas de los perfiles.
 5. Al actualizar, cierra todos los servidores QAP abiertos antes de usar la nueva versión. Un servidor de una versión anterior que siga abierto puede volver a activar una autorización de sesión ya revocada.
 
@@ -145,5 +145,13 @@ No se pueden cambiar desde el CLI. Todos los detalles están en [Unificación de
 
 - Las herramientas se bloquean en una carpeta sin autorizar.
 - `qap_clean` ya no está en el catálogo. Usa `qap_project_reset`, que también exige el diálogo de Windows.
+- `qap_auth_add` ya no acepta `secret`. Con él, o con cualquier argumento que no esté en su esquema, responde `invalid_auth_arguments` y no guarda ni el perfil ni la contraseña. Quita `secret` de la llamada y sigue estos pasos:
+  1. Crea el perfil con `action: "create"` y `username`. Sin `action`, la herramienta ya no registra el perfil: intenta iniciar sesión.
+  2. Guarda la contraseña con `qap_auth_provision` (`targetPath`, `env` y `profile`) o con `qap auth set-secret <perfil>`. En los dos casos se escribe en un diálogo de Windows.
+  3. Si la contraseña estaba escrita en un script o en las instrucciones de un agente, bórrala de ahí y cámbiala.
+
+  En Linux y macOS, o con `QAP_DISABLE_INTERACTIVE_AUTH=1`, `qap_auth_add` responde `legacy_auth_operation_disabled`: crea el perfil con `qap auth add`. La contraseña no se puede guardar sin ese diálogo.
+- `qap_validate` está deshabilitada: ya no aparece en el catálogo y responde `operation_disabled`, con o sin `path`. Usa el comando `qap validate [ruta]`. Sin ruta revisa `.qa/definitions`, termina con 0 si las definiciones son válidas y con 65 si no lo son o si la carpeta no existe.
+- `qap_server` también está deshabilitada y responde `operation_disabled`. Para abrir el visor usa `qap serve --port <puerto>`, con los requisitos de [`serve` y `report --serve`](#serve-y-report---serve).
 - `qap mcp register`, nuevo en la 3.0.0, crea la entrada del cliente con el nombre `qap:<proyecto>` y la versión exacta del CLI que lo ejecuta (`npx -y @hyouka73/qap-cli@3.0.0 mcp --project <carpeta>`). Al actualizar el CLI, vuelve a ejecutarlo en cada proyecto: hasta entonces, el cliente sigue abriendo la versión anterior.
 - Una entrada escrita a mano con `npx -y @hyouka73/qap-cli mcp` sigue funcionando, pero sin fijar la versión. Si usas `qap mcp register`, elimínala si tiene otro nombre, para no tener el servidor dos veces.

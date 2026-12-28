@@ -19,6 +19,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - `prune --max-bytes` solo elimina videos y trazas. `0` ya no equivale a no indicar cuota.
 - Los archivos del proyecto y su procesamiento tienen topes de tamaño, tiempo y memoria.
 - La herramienta MCP `qap_clean` ya no está en el catálogo. La sustituye `qap_project_reset`.
+- La herramienta MCP `qap_auth_add` ya no acepta `secret`: responde `invalid_auth_arguments` y no guarda nada. La contraseña se escribe en un diálogo de Windows, con `qap_auth_provision` o `qap auth set-secret`.
+- Las herramientas MCP `qap_validate`, con su argumento `path`, y `qap_server` están deshabilitadas. Las sustituyen los comandos `qap validate [ruta]` y `qap serve`.
 
 ### Novedades
 
