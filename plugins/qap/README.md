@@ -12,3 +12,19 @@ claude --plugin-dir .\plugins\qap
 ```
 
 Antes, quita el registro anterior de QAP (`claude mcp remove qap -s user`): ese servidor no tiene rol y no aplica estos límites.
+
+## Una conversación de prueba
+
+Con la tienda de ejemplo, sin tocar ningún sistema real. En una terminal:
+
+```powershell
+node .\plugins\qap\pruebas\tienda-ejemplo.mjs
+```
+
+En otra, desde la raíz del repositorio, abre Claude Code con el plugin (la primera vez pide iniciar sesión):
+
+```powershell
+claude --plugin-dir .\plugins\qap
+```
+
+Escribe solo esto: «Prueba la pantalla de pedidos de http://127.0.0.1:4173. Usa una carpeta nueva para el proyecto». Debe explorar, guardar lo aprendido como «por confirmar», proponer la prueba y ejecutarla. Todas las preguntas salen en el chat.
