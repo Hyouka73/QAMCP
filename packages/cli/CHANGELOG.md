@@ -32,7 +32,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - Al explorar, QAP deja sin abrir las secciones que mueven dinero (traspasos, condonaciones, dispersiones, reversas, desembolsos, castigos, bonificaciones, refinanciamientos y cortes de caja), en singular y plural.
 - Una pantalla que dice «Permisos insuficientes» ya no cuenta como sección vista.
 - Al explorar, arrancan las páginas que generan código al abrirse, salvo que el propio sistema lo prohíba: su política se aplica junto a la de QAP. Si lo prohíbe, la sección queda como no vista. Los envíos, los formularios y los demás dominios siguen bloqueados.
-- De cada envío que QAP bloquea al explorar se anota la sección y la forma, con nombres de campo y tipos y sin valores.
+- De cada envío que QAP bloquea al explorar se anota la sección y la forma, con nombres de campo y tipos y sin valores. Un nombre solo se escribe si está en el código del propio sistema o en una lista corta; si no, sale `{…}`.
+- Al explorar tampoco se abren liquidaciones, reestructuraciones, transferencias, retiros, devoluciones, reembolsos, autorizaciones, timbrado ni ajustes. «Cuentas por cobrar» sí se ofrece.
 - El navegador que inicia sesión no usa HTTP/2 ni HTTP/3. Con ellos, si la conexión se cortaba, el propio navegador podía enviar la contraseña dos o más veces.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.

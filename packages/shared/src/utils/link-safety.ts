@@ -69,7 +69,10 @@ const ES_NOUNS = new Set(('abono activas activo ajuste ajustes alerta alertas ar
 const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracion', 'deten', 'eliminacion', 'formateo', 'haz', 'parar', 'sal', 'supresion',
   // Money that moves. In a financial system these sections usually carry out the operation, so they are left out even as a list.
   ...('bonificacion bonificaciones castigos condonacion condonaciones desembolsos dispersion dispersiones refinanciamiento refinanciamientos ' +
-    'reversa reversas reverso reversos reversion reversiones traspaso traspasos').split(' ')];
+    'reversa reversas reverso reversos reversion reversiones traspaso traspasos ' +
+    'ajuste ajustes autorizacion autorizaciones capitalizacion capitalizaciones devolucion devoluciones disposicion disposiciones domiciliacion domiciliaciones ' +
+    'liquidacion liquidaciones prorroga prorrogas quita quitas reembolso reembolsos reestructura reestructuracion reestructuraciones reestructuras ' +
+    'renovacion renovaciones retiro retiros spei timbrado timbrados transferencia transferencias').split(' ')];
 
 const EN_VERBS = ('abort accept accrue activate adjust allocate apply approve archive assign authorize ban block broadcast buy cancel capture charge clean cleanse clear close collect commit complete confirm convert deactivate debit deduct dequeue decline delete deny deploy destroy ' +
   'demote detach disable disburse discard disconnect dismiss dispatch distribute donate drop dump eject empty enable end enqueue erase escalate evict execute exit expel expire finish fire flush force follow ' +
@@ -77,7 +80,8 @@ const EN_VERBS = ('abort accept accrue activate adjust allocate apply approve ar
   'overwrite pause pay process print promote prune publish provision pull purge push quit reboot rebuild redeem reject refresh remove reopen reprocess reset resolve retry reverse revoke submit truncate recalculate reconcile refund reimburse remind remit regenerate reindex renew replace reply resend ' +
   'restart restore resume revert rollback rotate run save seed send settle ship shut shutdown sign snooze start stop subscribe suspend swap sync synchronize terminate thaw toggle ' +
   'transfer trash trigger unarchive unblock undo unfollow unfreeze uninstall unlink unlock unmute unpublish unshare update upgrade upload verify void vote waive wipe withdraw').split(' ');
-const EN_FORMS = ['cleanup', 'cron', 'drain', 'dunning', 'fund', 'sms', 'wire', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset', 'warmup'];
+const EN_FORMS = ['adjustment', 'adjustments', 'authorizations', 'chargeback', 'chargebacks', 'disbursement', 'disbursements', 'payouts', 'refunds', 'restructuring', 'settlement', 'settlements',
+  'transfers', 'withdrawal', 'withdrawals', 'writeoff', 'writeoffs', 'cleanup', 'cron', 'drain', 'dunning', 'fund', 'sms', 'wire', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset', 'warmup'];
 const EN_NOUNS = new Set(['ending', 'shipping']);
 /** What English verbs are usually glued to: "closecase", "cacheclear". */
 const EN_OBJECTS = '(?:account|cache|case|cart|data|db|email|file|invoice|item|job|mail|message|order|password|payment|record|server|service|session|task|token|trash|user)s?';
@@ -122,7 +126,9 @@ const ACCENTED_ORDER = /[áéíóú]\p{L}*[ae](?:me|te|se|nos)?(?:lo|la|le)s?(?!
 const ACCENTED_NOUNS = /(?<!\p{L})(?:escándalo|óvalo|ángela|pétalo|sándalo|búfalo|vándalo)s?(?!\p{L})/giu;
 
 /** Accounts "por cobrar" and "por pagar" are sections, not orders. Valid only as a whole name or a whole path segment. */
-const RECEIVABLES = /^(?:(?:cuentas?|documentos?|facturas?|saldos?|importes?) )?por (?:cobrar|pagar)$/;
+const RECEIVABLES = /^(?:(?:cuentas?|documentos?|facturas?|saldos?|importes?) )?por (?:cobrar|pagar)$|^(?:cuentas|documentos|facturas|saldos)por(?:cobrar|pagar)$/;
+/** With its noun in plural it names a list by itself, if the address is harmless on its own. "Por pagar" stays strict: it may start a payment. */
+const RECEIVABLES_LIST = /^(?:cartera|cuentas|documentos|facturas|importes|saldos) por cobrar$/;
 
 const FORM_PREFIXES = ['agregar', 'anadir', 'cambiar', 'capturar', 'cargar', 'compartir', 'copiar', 'cotizar', 'crear', 'duplicar', 'editar', 'modificar', 'renombrar'];
 const FORM_WORDS = ['add', 'alta', 'change', 'clone', 'copy', 'create', 'duplicate', 'edit', 'modify', 'new', 'nueva', 'nuevo', 'rename'];
@@ -258,7 +264,7 @@ export function linkRisk(pathname: string, { names, icons, behavior, unclear }: 
   if (text.length > MAX_NAME) return 'UNCLEAR_LINK_NOT_VISITED';
   // "Cuentas por pagar" opens only when every visible name and the address are that section, and nothing else.
   const receivables = names.length > 0 && names.every(isReceivables) && isReceivablesAddress(pathname);
-  const risk = receivables ? [] : [textRisk(pathname), ...names.map(textRisk)];
+  const risk = receivables ? [] : [textRisk(pathname), ...names.map(value => !/\d/.test(pathname) && RECEIVABLES_LIST.test(words(value).join(' ')) ? undefined : textRisk(value))];
   if (risk.includes('ACTION_LINK_NOT_VISITED')) return 'ACTION_LINK_NOT_VISITED';
 
   // Icons and data-action are hints. They do not outweigh a name and an address that both say where the link leads.

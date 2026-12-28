@@ -10,11 +10,16 @@ const ACTIVE_PAGE = `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsa
 /** The policies of the system, one per item. The addresses that receive reports are left out: a report would leave QAP. */
 function systemPolicies(headers: IncomingHttpHeaders): string[][] {
   return [headers['content-security-policy'] ?? []].flat().join(',').split(',')
-    // A browser ignores a directive with other characters, so leaving it out changes nothing.
-    .map(policy => policy.split(';').map(directive => directive.trim())
-      .filter(directive => /^[\x20-\x7e]+$/.test(directive) && !/^report-(?:uri|to)(?:\s|$)/i.test(directive)))
+    .map(policy => policy.split(';').map(directive => directive.replace(/[\t\n\f\r ]+/g, ' ').trim())
+      .filter(directive => directive && !/^report-(?:uri|to)(?: |$)/i.test(directive))
+      // What QAP cannot read counts as the strictest rule of its kind.
+      .map(directive => /^[\x20-\x7e]+$/.test(directive) ? directive : `${/^[a-z-]+(?= )/i.exec(directive)?.[0] ?? 'default-src'} 'none'`))
     .filter(policy => policy.length);
 }
+
+/** A rule about code that QAP could not read was replaced by the strictest one, so the page did not start as its system intended. */
+export const unreadablePolicy = (headers: IncomingHttpHeaders): boolean =>
+  [headers['content-security-policy'] ?? []].flat().some(value => /[^\x20-\x7e\t\n\f\r]/.test(value)) && systemPolicies(headers).some(policy => policy.some(rule => /^(?:script|default)-src 'none'$/i.test(rule)));
 
 /** Both policies side by side: the browser applies the strictest of the two, and QAP does not have to interpret the one of the system. */
 export const activePagePolicy = (headers: IncomingHttpHeaders): string =>

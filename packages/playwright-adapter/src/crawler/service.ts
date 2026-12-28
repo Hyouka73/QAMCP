@@ -12,7 +12,7 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
-import { activePagePolicy, pageCodePolicy } from './page-policy.js';
+import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -310,6 +310,7 @@ export class BlackBoxCrawler {
                   ? subCapture.headers['content-type']
                   : (reqUrl.pathname.endsWith('.js') ? 'application/javascript; charset=utf-8'
                     : reqUrl.pathname.endsWith('.json') ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
+                if (inventory && subCapture.status === 200 && req.resourceType() === 'script' && /\.(?:js|mjs)$/i.test(reqUrl.pathname)) refused.names.learn(subCapture.body.toString());
                 await route.fulfill({
                   status: subCapture.status,
                   body: subCapture.body,
@@ -416,7 +417,7 @@ export class BlackBoxCrawler {
           document = { url: current.href, body: capture.body, status: capture.status, policy: activePagePolicy(capture.headers) };
           if (spaMode) route.page_code = pageCodePolicy(capture.headers);
           refused.page = current.href;
-          codeStopped = false;
+          codeStopped = spaMode && unreadablePolicy(capture.headers);
           spaAuthFailed = false;
           result.budget.pages++;
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
@@ -449,7 +450,8 @@ export class BlackBoxCrawler {
             if (inventory) continue;
           }
           const dom = await extractDom(page, limits.max_elements);
-          if (inventory && dom.denied) { route.state = 'blocked'; route.reason = 'ACCESS_DENIED'; continue; }
+          // The entry page keeps its links: one card without permission does not take the menu away.
+          if (inventory && dom.denied && !(item.depth === 0 && !inventory.frontier && dom.links.length)) { route.state = 'blocked'; route.reason = 'ACCESS_DENIED'; continue; }
           Object.assign(dom, redacted({ controls: dom.controls, menus: dom.menus, headings: dom.headings, forms: dom.forms }, redact));
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
           if (onErrorPage()) throw new Error('NAVIGATION_FAILED');
