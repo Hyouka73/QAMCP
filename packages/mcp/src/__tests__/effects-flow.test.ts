@@ -363,7 +363,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
   });
 
   it.each<[string, Step]>([
-    ...['correo', 'email', 'telefono', 'para', 'cc', 'celularCliente', 'cliente'].map((name): [string, Step] => [`el campo «${name}»`, { requests: [{ method: 'POST', path: '/api/avisos', fields: { [name]: '{{folio}}' } }] }]),
+    ...['correo', 'email', 'telefono', 'para', 'cc', 'celularCliente', 'cliente', 'id', 'numero', 'uuid', 'id_original'].map((name): [string, Step] => [`el campo «${name}»`, { requests: [{ method: 'POST', path: '/api/avisos', fields: { [name]: '{{folio}}' } }] }]),
     ['el registro', { object: { selector: '#cual', value: '{{folio}}' } }], ['la dirección', { requests: [{ method: 'POST', path: '/api/clientes/{{folio}}/avisos' }] }],
   ])('en un envío no puede venir de la página %s', async (_name, extra) => {
     const send = (more: Step) => paidThen({ type: 'effect', effect: 'enviar', selector: '#enviar', label: 'Enviar aviso', object: { selector: '#cual', value: 'Ana' }, requests: [{ method: 'POST', path: '/api/avisos' }], result: { selector: '#resultado', success: 'Listo' }, ...more });

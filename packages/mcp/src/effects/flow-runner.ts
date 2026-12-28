@@ -221,7 +221,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
 }
 
 /** Lo que creó esta misma ejecución. Solo vive en memoria: otra prueba, otra cuenta o un reinicio no lo tienen. */
-interface Made { readonly id: string; readonly operationId: string; readonly reference: string; readonly holder: string; readonly creates: Creation; spent: boolean }
+interface Made { readonly id: string; readonly operationId: string; readonly reference: string; readonly holder: string; readonly creates: Creation; readonly used: Set<string> }
 
 /** Un identificador se guarda entero, salvo que pueda ser una tarjeta o una cuenta. */
 const keptId = (text: string) => (text.length > 60 || /\d{13,}/.test(text) ? safeText(text) : text);
@@ -230,8 +230,8 @@ const sameId = (value: unknown, id: string) => [id, safeText(id), keptId(id)].so
 const alreadyKnown = (operations: readonly Operation[], origin: string, id: string) => operations.some(item => item.origin === origin &&
   [item.data.destino, item.data.objeto, ...item.events.flatMap(({ detail }) => [detail.folio, detail.creado])].some(value => value !== undefined && sameId(value, id)));
 
-/** Abre la ficha de lo creado en un navegador aparte, con la misma cuenta y las mismas barreras, y dice por qué no se le puede pagar. */
-async function recordProblem(context: FlowContext, page: Page, { id, reference, holder, creates: { record } }: Made): Promise<string | undefined> {
+/** Abre la ficha de lo creado en un navegador aparte, con la misma cuenta y las mismas barreras, y dice por qué no se puede seguir. Los pagos solo se miran para pagar. */
+async function recordProblem(context: FlowContext, page: Page, { id, reference, holder, creates: { record } }: Made, paying: boolean): Promise<string | undefined> {
   const url = recordAddress(record.url, id);
   try {
     const session = await page.context().storageState();
@@ -241,7 +241,7 @@ async function recordProblem(context: FlowContext, page: Page, { id, reference, 
       for (const [selector, value] of [[record.id, id], [record.reference, reference], [record.holder, holder]]) {
         if (await look(file, selector) !== normalText(value)) return 'created_record_mismatch';
       }
-      for (const reading of [record.payments, record.balance]) if (reading && await look(file, reading.selector) !== normalText(reading.value)) return 'created_has_payments';
+      for (const reading of paying ? [record.payments, record.balance] : []) if (reading && await look(file, reading.selector) !== normalText(reading.value)) return 'created_has_payments';
       return file.url() === url ? undefined : 'created_record_mismatch';
     });
   } catch (error) { return context.signal.aborted ? 'cancelled' : error instanceof FlowPlanError ? error.code : 'created_record_mismatch'; }
@@ -314,11 +314,12 @@ class FlowRun {
     const { page } = this;
     const step = resolveStep(raw, this.values);
     if (step.type === 'effect') {
-      const { destination } = step;
-      if (!destination?.created) return this.runEffect(caseId, index, step);
-      const made = this.madeBy(destination.created);
-      if (made.spent) throw unsure('created_already_used');
-      return this.runEffect(caseId, index, { ...step, destination: { ...destination, value: made.id } }, made);
+      const { destination, object } = step;
+      const name = destination?.created ?? object?.created;
+      if (!name) return this.runEffect(caseId, index, step);
+      const made = this.madeBy(name);
+      if (made.used.has(step.effect)) throw unsure('created_already_used');
+      return this.runEffect(caseId, index, destination?.created ? { ...step, destination: { ...destination, value: made.id } } : { ...step, object: { ...object!, value: made.id } }, made);
     }
     if (step.type === 'navigate') {
       const response = await page.goto(step.url, { waitUntil: 'load' }).catch(() => null);
@@ -374,7 +375,7 @@ class FlowRun {
     const problem = await mismatch(page, step);
     const data: Record<string, string | number> = {
       ...operationData(step),
-      ...(target ? { paga_lo_creado_en: target.operationId } : {}),
+      ...(target ? { [step.effect === 'pagar' ? 'paga_lo_creado_en' : 'envia_lo_creado_en']: target.operationId } : {}),
       peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
     };
     let permission: string | undefined;
@@ -384,8 +385,8 @@ class FlowRun {
       else if (log.list(scope.projectId).some(item => item.flowId !== this.flowId && item.origin === scope.origin && mayHaveHappened(item) &&
         (target !== undefined || Date.parse(item.events[0].at) >= (grantedAt ?? Infinity)) && sameAction(item, step))) permission = 'repeated_meanwhile';
       else {
-        // Salga como salga, a lo creado no se le vuelve a pagar.
-        if (target) target.spent = true;
+        // Salga como salga, lo creado no se vuelve a pagar ni a enviar.
+        target?.used.add(step.effect);
         try { await store.reserve(role, scope, { flowId: this.flowId, digest: this.plan.digest }, actionIndex); }
         catch (error) { permission = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'permission_failed'; }
       }
@@ -408,7 +409,7 @@ class FlowRun {
     if (problem ?? permission) await refuse((problem ?? permission)!);
 
     const before = await capture(page, folder, `operacion-${operationId}-antes`);
-    const unfit = target && await recordProblem(this.context, page, target);
+    const unfit = target && await recordProblem(this.context, page, target, step.effect === 'pagar');
     if (unfit) await refuse(unfit);
     const tokens = await pageTokens(page).catch(() => new Set<string>());
     const statuses: number[] = [];
@@ -446,7 +447,7 @@ class FlowRun {
     if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? String(settled.detail.motivo) : `operation_${settled.state}`);
     if (step.creates && made) {
       const problem = 'problem' in made ? made.problem : known ? 'created_id_known' : undefined;
-      this.made.set(step.creates.name, 'id' in made && !problem ? { id: made.id, operationId, reference, holder: step.object!.value, creates: step.creates, spent: false } : { problem: problem! });
+      this.made.set(step.creates.name, 'id' in made && !problem ? { id: made.id, operationId, reference, holder: step.object!.value, creates: step.creates, used: new Set() } : { problem: problem! });
       if (problem) throw unsure(problem);
     }
     if (step.capture) {

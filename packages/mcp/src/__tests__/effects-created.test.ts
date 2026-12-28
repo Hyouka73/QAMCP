@@ -184,6 +184,76 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     expect(classifyEffect('Crear acreditado', '/api/acreditados')).toBe('crear');
   });
 
+  const SEND = { method: 'POST', path: '/api/creditos/{{credito}}/enviar' };
+  const send = (extra: Step = {}): Step => ({ type: 'effect', effect: 'enviar', selector: '#enviar', label: 'Enviar a aprobación', object: { selector: '#cual', created: 'credito' }, requests: [SEND], result: { selector: '#resultado', success: 'Solicitud enviada' }, ...extra });
+  const BANDEJA: Step[] = [{ type: 'navigate', url: '/bandeja' }, { type: 'fill', selector: '#numero', value: '{{credito}}' }];
+  const SENT: Step = { type: 'assert', selector: '#resultado', assertion_type: 'contains', expected: 'Solicitud enviada' };
+  const bare = { record: { ...RECORD, payments: undefined } };
+
+  it('crea una solicitud y la envía a aprobación, con una sola pregunta', async () => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send(), SENT] };
+    bank.file = { extra: '<p>Saldo: 500.00</p>' };
+    const result = await run();
+    expect(result.casos, JSON.stringify(result)).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(bank.changes).toEqual(['POST /api/creditos', 'POST /api/creditos/CR-30012/enviar']);
+    expect(bank.opened).toBe(1);
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).toContain('2. ENVIAR · botón «Enviar a aprobación» · sobre lo creado en la acción 1 (crédito), a nombre de «Ana Prueba»');
+    expect(forms[0]).toContain('Envía POST /api/creditos/[lo creado en la acción 1]/enviar');
+    expect(forms[0]).toContain('OJO: quién lo recibe lo decide el sistema');
+    expect(operations(result)[1]).toMatchObject({ datos: { objeto: 'CR-30012', envia_lo_creado_en: operations(result)[0].operacion } });
+    expect(recorded[0].cases[0].steps!.find(step => step.action === 'enviar')!.expected).toContain('sobre CR-30012, creado en la acción 1');
+    // La siguiente solicitud es otra: del envío anterior no avisa, del alta sí.
+    bank.creditId = 'CR-30013';
+    await prepare();
+    expect(forms[1]).toContain('CUIDADO');
+    expect(forms[1].split('CUIDADO')[1]).not.toContain('enviar');
+  });
+
+  it('crea, envía y paga lo mismo en una prueba', async () => {
+    cases = { alta: [ALTA, create(), ...BANDEJA, send(), ...CAJA, pay(), PAID] };
+    expect((await run()).casos).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(bank.changes).toEqual(['POST /api/creditos', 'POST /api/creditos/CR-30012/enviar', 'POST /api/pagos']);
+    expect(bank.opened).toBe(2);
+  });
+
+  it.each<[string, () => void, string]>([
+    ['la ficha es de otro titular', () => { bank.file = { titular: 'Luis Prueba' }; }, 'created_record_mismatch'], ['la ficha no trae la referencia', () => { bank.file = { referencia: '' }; }, 'created_record_mismatch'],
+    ['la pantalla enseña otra', () => { bank.tray = { shown: 'CR-99999' }; }, 'object_changed'], ['la petición nombra otra', () => { bank.tray = { path: '/api/creditos/CR-99999/enviar' }; }, 'request_not_allowed'],
+    ['la petición añade a quién', () => { bank.tray = { body: { correo: 'otra' } }; }, 'request_not_allowed'], ['el alta no devolvió la referencia', () => { bank.creditAnswer = item => ({ body: JSON.stringify({ id: item.id }) }); }, 'created_reference_mismatch'],
+  ])('no la envía si %s', async (_name, prepareBank, motive) => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send(), SENT] };
+    prepareBank();
+    const result = await run();
+    expect(result.casos, JSON.stringify(result)).toMatchObject([{ resultado: 'sin_comprobar', motivo: motive }]);
+    expect(bank.changes).toEqual(['POST /api/creditos']);
+  });
+
+  it.each<[string, Step[], string]>([
+    ['dos veces', [send(), send()], 'created_sent_twice'],
+    ['sin nombrarla en la petición', [send({ requests: [{ method: 'POST', path: '/api/enviar' }] })], 'flow_step_invalid'],
+    ['con el identificador en un campo «id»', [send({ requests: [{ ...SEND, fields: { id: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['con el identificador en «numero»', [send({ requests: [{ ...SEND, fields: { numero: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['con el identificador en «correo»', [send({ requests: [{ ...SEND, fields: { correo: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['como si fuera una persona', [send({ requests: [{ method: 'POST', path: '/api/clientes/{{credito}}/enviar' }] })], 'payment_not_fixed'],
+    ['como si fuera un usuario', [send({ requests: [{ method: 'POST', path: '/api/usuarios/{{credito}}/enviar' }] })], 'payment_not_fixed'],
+    ['con el identificador pegado a otra cosa', [send({ requests: [{ method: 'POST', path: '/api/creditos/x{{credito}}/enviar' }] })], 'payment_not_fixed'],
+    ['sin decir que es lo creado', [send({ object: { selector: '#cual', value: 'CR-30012' } })], 'payment_not_fixed'],
+    ['con un importe', [send({ requests: [{ ...SEND, fields: { monto: '500.00' } }] })], 'payment_not_fixed'],
+    ['y luego la paga sin decir dónde se ven los pagos', [send(), ...CAJA, pay()], 'created_payments_unknown'],
+  ])('ni pregunta si se envía %s', async (_name, steps, code) => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, ...steps] };
+    expect(await ask()).toMatchObject({ code });
+    expect(forms).toEqual([]);
+  });
+
+  it('en un campo que nombra el folio sí puede ir', async () => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send({ requests: [{ method: 'POST', path: '/api/envios', fields: { folio: '{{credito}}' } }] }), SENT] };
+    bank.tray = { path: '/api/envios', body: { folio: 'CR-30012' } };
+    expect((await run()).casos).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(forms[0]).toContain('folio = lo creado en la acción 1');
+  });
+
   it('un cero o una negación prueban que no hay pagos, y nada más', () => {
     for (const text of ['Sin pagos', 'SIN PAGOS.', 'Ningún pago', 'No hay pagos registrados', 'Aún no hay abonos', 'No tiene pagos', '0', '$0.00', '0.00 MXN', 'Pagos: 0', 'Total pagado: $0.00', '0 pagos', 'No payments yet']) expect(saysNoPayments(text), text).toBe(true);
     for (const text of ['No disponible', 'No se pudieron cargar los pagos', 'Sin conexión', 'No hay pagos pendientes', 'Sin pagos vencidos', 'No', 'Sin datos', '1 pago', '10', 'Pagos: 10', '0 errores', 'Error 0', '-0', 'Saldo: 0.00', 'Pagos', 'No hay datos de pagos', 'Pago no reconocido']) expect(saysNoPayments(text), text).toBe(false);

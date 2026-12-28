@@ -6,7 +6,7 @@ import { redactCredentials } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 import type { Effect } from '../roles/policy.js';
 
-import { isBankName, isContactName, isCurrencyName, isFolioName, isKindField, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
+import { isBankName, isContactName, isCurrencyName, isFolioName, isKindField, isMoneyField, isMoneyName, isPaperName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
 
 /**
  * Una petición de cambio que la acción necesita. Cada una puede salir una sola vez, y solo si lleva exactamente los
@@ -63,7 +63,8 @@ export interface EffectStep {
   readonly label: string;
   readonly amount?: Reading & { readonly currency: string };
   readonly destination?: Destination;
-  readonly object?: Reading;
+  /** Sobre qué. En un envío puede ser lo que creó otra acción. */
+  readonly object?: Destination;
   /** Una fila en pantalla por destinatario, con su cuenta y su importe. */
   readonly recipients?: { readonly selector: string; readonly list: readonly Recipient[] };
   readonly requests: readonly RequestSpec[];
@@ -337,7 +338,6 @@ function creation(reader: Reader, origin: string): Creation {
   // El identificador ocupa un tramo entero y no hay nada más que la página pueda leer.
   if (url.search || url.hash || url.href.includes('{{') || url.pathname.split('/').filter(part => /%7B|%7D/i.test(part)).join() !== '%7Bid%7D') record.fail('url');
   const [payments, balance] = ['payments', 'balance'].map(key => (record.has(key) ? reading(record.child(key)) : undefined));
-  if (!payments && !balance) throw new FlowPlanError('created_payments_unknown', 'El caso no dice dónde se ve en la ficha que lo creado no tiene pagos. Añade «payments» o «balance».');
   if (payments && !saysNoPayments(payments.value)) throw new FlowPlanError('created_payments_unknown', `«${safeText(payments.value, 60)}» no prueba que no haya pagos. Tiene que ser un cero o negarlos, como «Sin pagos».`);
   if (readRisk(recordAddress(url.href, format.replaceAll('#', '7'))) !== 'libre') throw new FlowPlanError('address_changes_data', `Abrir «${safeText(url.pathname.replace('%7Bid%7D', '{id}'))}» podría cambiar datos por sí solo.`);
   return compact({ name, what, format, idField: reader.field('idField') ?? reader.fail('idField'), referenceField: reader.field('referenceField') ?? reader.fail('referenceField'),
@@ -354,6 +354,9 @@ function checkCurrency(step: EffectStep): void {
   if (named ?? other) throw new FlowPlanError('currency_not_declared', `Paso «${safeText(step.label, 60)}»: «${safeText((named ?? other)!, 60)}» habla de la moneda. Solo puede decirla «currencyField», y tiene que ser la autorizada.`);
 }
 
+const PERSON = /usuari|user|client|person|emplead|employee|contact|destinat|customer|titular|acreditad|socio|member/;
+const isPersonName = (name: string) => PERSON.test(plain(name)) || isBankName(name) || isContactName(name);
+
 /**
  * Donde hay dinero, nada lo decide la página: el destino y los demás datos son los que vio la persona. En una reversa
  * puede venir de antes una sola cosa, el folio de la operación que revierte, y solo donde se nombra esa operación.
@@ -363,9 +366,13 @@ function checkFixed(step: EffectStep): void {
   if (step.destination?.value.includes('{{') || step.requests.some(item => Object.entries(item.fields ?? {}).some(([name, value]) => (isPlaceName(name) || isContactName(name)) && value.includes('{{')))) {
     throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: un destino tiene que ser fijo, no salir de otra acción.`);
   }
-  // En un envío, casi cualquier dato puede decidir quién lo recibe: también el registro o la dirección. Solo un folio puede venir de antes.
-  if (step.effect === 'enviar' && JSON.stringify({ ...step, requests: step.requests.map(item => ({ ...item, fields: Object.entries(item.fields ?? {}).filter(([name]) => !isFolioName(name)) })) }).includes('{{')) {
-    throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: en un envío, quien lo recibe tiene que ser fijo. Solo un folio puede venir de otra acción, en un campo que lo nombre.`);
+  // En un envío, casi cualquier dato puede decidir quién lo recibe: también el registro o la dirección. De antes solo puede venir un
+  // folio, y a la dirección solo llega el identificador de lo creado, que QAP comprueba en su ficha. Nunca detrás de «usuarios» o «cuentas».
+  const own = step.object?.created ? `{{${step.object.created}}}` : undefined;
+  if (step.effect === 'enviar' && JSON.stringify({ ...step, requests: step.requests.map(item => ({ ...item,
+    path: item.path.split('/').filter((part, at, all) => part !== own || isPersonName(all[at - 1])).join('/'),
+    fields: Object.entries(item.fields ?? {}).filter(([name]) => !isPaperName(name)) })) }).includes('{{')) {
+    throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: en un envío, quien lo recibe tiene que ser fijo. De otra acción solo puede venir un folio, en un campo que lo nombre, o el identificador de lo creado en la dirección, declarado en «object» con «created».`);
   }
   if (!['pagar', 'dispersar', 'revertir'].includes(step.effect) && !step.amount && !step.requests.some(item => fieldsOf(item).some(isMoneyField))) return;
   const folio = step.effect === 'revertir' && step.reverts ? `{{${step.reverts}}}` : undefined;
@@ -392,11 +399,14 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   const destination = reader.has('destination') ? reader.child('destination') : undefined;
   const created = destination?.optional('created', 30);
   if (created) { destination!.known('selector', 'created'); if (effect !== 'pagar') destination!.fail('created'); }
+  const object = reader.has('object') ? reader.child('object') : undefined;
+  const about = object?.optional('created', 30);
+  if (about) { object!.known('selector', 'created'); if (effect !== 'enviar') object!.fail('created'); }
   const step: EffectStep = compact({
     type: 'effect' as const, effect, selector: reader.text('selector'), label: reader.text('label', 60),
     amount: amount && { selector: amount.text('selector'), value: amount.text('value', 20), currency: amount.text('currency', 3) },
     destination: destination && (created ? { selector: destination.text('selector'), value: '', created } : reading(destination)),
-    object: reader.has('object') ? reading(reader.child('object')) : undefined,
+    object: object && (about ? { selector: object.text('selector'), value: '', created: about } : reading(object)),
     recipients: recipients && { selector: recipients.text('selector'), list: recipients.children('list', MAX_RECIPIENTS).map(item => {
       item.known('destination', 'amount');
       return { destination: item.text('destination', 60), amount: item.text('amount', 20) };
@@ -455,6 +465,8 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
     if (bank) throw new FlowPlanError('created_not_account', `Paso «${safeText(step.label, 60)}»: «${safeText(bank.destinationField!, 60)}» parece la cuenta de quien cobra. Esa tiene que ser siempre fija y verse en la lista.`);
     if (paying.length !== 1) throw new FlowPlanError('created_paid_twice', `Paso «${safeText(step.label, 60)}»: a lo creado en la prueba solo se le hace un pago.`);
   }
+  // Si la petición no nombra lo creado, no hay forma de saber qué se envía.
+  if (about && !step.requests.some(item => usedNames(item).includes(about))) reader.fail('requests');
   checkCurrency(step);
   checkFixed(step);
   if (!effectMatches(effect, ...effectSignals(step.label, step.requests))) {
@@ -495,14 +507,15 @@ const usedNames = (value: unknown): string[] => [...JSON.stringify(value).matchA
 export function planFlow(records: readonly ServiceTestCaseRecord[], origin: string, effects: readonly Effect[]): FlowPlan {
   if (records.length === 0 || records.length > MAX_CASES) throw new FlowPlanError('flow_size_invalid', `Un flujo lleva entre 1 y ${MAX_CASES} casos.`);
   const captured = new Set<string>();
-  const [created, paid] = [new Set<string>(), new Set<string>()];
+  const created = new Map<string, Creation>();
+  const used = new Set<string>();
   const cases = records.map((item): FlowCase => {
     if (!APPROVED.has(item.conformity_status) || !item.confirmed_at) throw new FlowPlanError('case_not_approved', `El caso ${item.case_id} no está aprobado.`);
     if (hidesText(item.title, item.steps)) throw new FlowPlanError('case_text_hidden', `El caso ${item.case_id} tiene texto tapado. Escríbelo de otra forma y apruébalo de nuevo.`);
     const steps = parseSteps(item.case_id, item.steps, origin, effects).map((step, index) => {
       const needs = usedNames(step);
       if (step.type === 'effect' && step.reverts) needs.push(step.reverts);
-      for (const name of needs) if (created.has(name) && step.type === 'effect') throw new FlowPlanError('created_not_here', `Caso ${item.case_id}, paso ${index + 1}: lo creado en la prueba solo puede ir en «destination», con «created».`);
+      for (const name of needs) if (created.has(name) && step.type === 'effect' && step.object?.created !== name) throw new FlowPlanError('created_not_here', `Caso ${item.case_id}, paso ${index + 1}: lo creado en la prueba solo puede ir en el «destination» de un pago o en el «object» de un envío, con «created».`);
       for (const name of needs) if (!captured.has(name) && !created.has(name)) throw new FlowPlanError('flow_value_unknown', `Caso ${item.case_id}, paso ${index + 1}: nada anterior guarda «${safeText(name, 30)}».`);
       if (step.type === 'effect' && step.capture) {
         if (captured.has(step.capture.name) || created.has(step.capture.name)) throw new FlowPlanError('flow_value_repeated', `«${step.capture.name}» se guarda dos veces.`);
@@ -510,13 +523,18 @@ export function planFlow(records: readonly ServiceTestCaseRecord[], origin: stri
       }
       if (step.type === 'effect' && step.creates) {
         if (captured.has(step.creates.name) || created.has(step.creates.name)) throw new FlowPlanError('flow_value_repeated', `«${step.creates.name}» se guarda dos veces.`);
-        created.add(step.creates.name);
+        created.set(step.creates.name, step.creates);
       }
-      const target = step.type === 'effect' ? step.destination?.created : undefined;
-      if (target !== undefined) {
+      const target = step.type === 'effect' ? step.destination?.created ?? step.object?.created : undefined;
+      if (step.type === 'effect' && target !== undefined) {
         if (!created.has(target)) throw new FlowPlanError('flow_value_unknown', `Caso ${item.case_id}, paso ${index + 1}: nada anterior crea «${safeText(target, 30)}».`);
-        if (paid.has(target)) throw new FlowPlanError('created_paid_twice', `Caso ${item.case_id}, paso ${index + 1}: a lo creado en la prueba solo se le hace un pago.`);
-        paid.add(target);
+        const { payments, balance } = created.get(target)!.record;
+        if (step.effect === 'pagar' && !payments && !balance) throw new FlowPlanError('created_payments_unknown', 'El caso no dice dónde se ve en la ficha que lo creado no tiene pagos. Añade «payments» o «balance».');
+        if (used.has(`${step.effect} ${target}`)) {
+          throw step.effect === 'pagar' ? new FlowPlanError('created_paid_twice', `Caso ${item.case_id}, paso ${index + 1}: a lo creado en la prueba solo se le hace un pago.`)
+            : new FlowPlanError('created_sent_twice', `Caso ${item.case_id}, paso ${index + 1}: lo creado en la prueba solo se envía una vez.`);
+        }
+        used.add(`${step.effect} ${target}`);
       }
       return step;
     });
@@ -538,7 +556,7 @@ export function planFlow(records: readonly ServiceTestCaseRecord[], origin: stri
 
 /** Lo que identifica una acción en el registro, ya enmascarado. */
 export const operationData = (step: EffectStep): Record<string, string | number> => ({
-  ...(step.destination?.value ? { destino: safeText(step.destination.value) } : {}), ...(step.object ? { objeto: safeText(step.object.value) } : {}),
+  ...(step.destination?.value ? { destino: safeText(step.destination.value) } : {}), ...(step.object?.value ? { objeto: safeText(step.object.value) } : {}),
   ...(step.recipients ? { destinatarios: step.recipients.list.length } : {}),
 });
 export const stepAmount = (step: EffectStep) => (step.amount ? canonicalAmount(cents(step.amount.value)!) : null);
@@ -550,8 +568,8 @@ const bare = (value: string | number) => String(value).normalize('NFKC').replace
  * más: otro botón u otro dato no la hacen distinta. Ante la duda dice que sí, porque solo sirve para avisar.
  */
 export function sameAction(done: Done, step: EffectStep): boolean {
-  // Lo que aún no existe no puede tener un pago anterior. Con su identificador ya puesto, se compara como cualquiera.
-  if (done.effect !== step.effect || (step.destination?.created && !step.destination.value)) return false;
+  // Con lo que aún no existe no se hizo nada antes. Con su identificador ya puesto, se compara como cualquiera.
+  if (done.effect !== step.effect || [step.destination, step.object].some(item => item?.created && !item.value)) return false;
   const [one, two] = [done.data, operationData(step)];
   const differ = (key: 'destino' | 'objeto') => one[key] !== undefined && two[key] !== undefined && bare(one[key]) !== bare(two[key]);
   const amount = stepAmount(step);
@@ -564,20 +582,21 @@ export function sameAction(done: Done, step: EffectStep): boolean {
 export function describeActions(plan: FlowPlan): string {
   const from = new Map<string, number>();
   const made = new Map<string, { readonly at: number; readonly step: EffectStep }>();
+  const passed = (name: string) => (made.has(name) ? `lo creado en la acción ${made.get(name)!.at}` : `lo obtenido en la acción ${from.get(name)}`);
   const whom = ({ created, value }: Destination) => (created ? `lo creado en la acción ${made.get(created)!.at} (${made.get(created)!.step.creates!.what})` : shown(value));
   const tooLong = (): never => { throw new FlowPlanError('flow_too_long', 'La lista no cabe entera en la pregunta, y nadie debe autorizar lo que no ve. Repártela en varias pruebas.'); };
   const inside = (text: string, max = MAX_SHOWN) => {
     if (normalText(text).length > max) tooLong();
     const parts = text.split(/(\{\{[^}]*\}\})/).map(part => {
       const name = /^\{\{(.+)\}\}$/.exec(part)?.[1];
-      return name ? `[lo obtenido en la acción ${from.get(name)}]` : part && (safeText(part, max + 40) || part);
+      return name ? `[${passed(name)}]` : part && (safeText(part, max + 40) || part);
     });
     const digits = text.replace(/\D/g, '').length;
     return parts.join('') + (/••••/.test(parts.join('')) ? ` (${digits} cifras)` : '');
   };
   const shown = (text: string) => {
     const name = /^\{\{(.+)\}\}$/.exec(text)?.[1];
-    return name ? `lo obtenido en la acción ${from.get(name)}` : `«${inside(text)}»`;
+    return name ? passed(name) : `«${inside(text)}»`;
   };
   const sends = (step: EffectStep, item: RequestSpec) => {
     const total = step.amount && `${stepAmount(step)}`;
@@ -600,7 +619,7 @@ export function describeActions(plan: FlowPlan): string {
     if (step.amount) parts.push(`${step.effect === 'dispersar' ? 'total ' : ''}${stepAmount(step)} ${step.amount.currency}`);
     if (step.recipients) parts.push(`${step.recipients.list.length} destinatario(s)`);
     if (step.destination) parts.push(`a ${whom(step.destination)}${step.destination.created ? `, a nombre de ${shown(made.get(step.destination.created)!.step.object!.value)} · 1 pago` : ''}`);
-    if (step.object) parts.push(`sobre ${shown(step.object.value)}`);
+    if (step.object) parts.push(`sobre ${whom(step.object)}${step.object.created ? `, a nombre de ${shown(made.get(step.object.created)!.step.object!.value)}` : ''}`);
     if (step.reverts) parts.push(`revierte la acción ${from.get(step.reverts)}`);
     if (step.effect === 'enviar' || step.effect === 'dispersar' || step.effect === 'borrar') parts.push('puede que no se pueda deshacer');
     if (step.lookup) parts.push(`si queda en duda, vale como hecha si su estado dice «${inside(step.lookup.success)}»`);
@@ -615,12 +634,16 @@ export function describeActions(plan: FlowPlan): string {
       const unpaid = [target.payments, target.balance].flatMap(item => (item ? [shown(item.value)] : []));
       block.push(`   Antes de pagar, QAP abre su ficha y comprueba identificador, referencia y titular. También tiene que decir ${unpaid.join(' y ')}, para saber que no tiene pagos. Si algo no coincide, no paga.`);
     }
+    if (step.object?.created) {
+      block.push('   OJO: quién lo recibe lo decide el sistema, no esta lista.');
+      block.push('   Antes de enviar, QAP abre su ficha y comprueba identificador, referencia y titular. Si algo no coincide, no lo envía.');
+    }
     for (const [name, value] of step.requests.flatMap(item => Object.entries(item.fields ?? {}))) {
       if (!value) continue;
       if ((isPlaceName(name) && !isKindField([name, value])) || (step.effect === 'enviar' && isContactName(name))) block.push(`   OJO: «${name}» parece otro destino.`);
       if (isMoneyField([name, value]) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
     }
-    const twin = plan.actions.slice(0, index).findIndex(other => !other.step.destination?.created && sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,
+    const twin = plan.actions.slice(0, index).findIndex(other => !other.step.destination?.created && !other.step.object?.created && sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,
       label: safeText(other.step.label), data: operationData(other.step) }, step));
     if (twin >= 0) block.push(`   OJO: parece igual que la acción ${twin + 1}. Se harán las dos.`);
     if (step.capture) from.set(step.capture.name, index + 1);
