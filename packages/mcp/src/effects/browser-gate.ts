@@ -4,7 +4,7 @@ import { cents, type EffectStep, type RequestSpec } from './flow-plan.js';
 
 const READS = new Set(['GET', 'HEAD']);
 
-interface Armed { readonly step: EffectStep; readonly routed: Set<RequestSpec>; readonly sent: Set<RequestSpec> }
+interface Armed { readonly step: EffectStep; readonly routed: Set<RequestSpec>; readonly sent: Set<RequestSpec>; readonly denied: Set<RequestSpec> }
 
 function parseBody(type: string, body: string): unknown {
   if (/\bjson\b/i.test(type)) return JSON.parse(body) as unknown;
@@ -43,14 +43,13 @@ export function bodyMatches(step: EffectStep, spec: RequestSpec, type: string, b
     }
     if (spec.listField) {
       const list = field(content, spec.listField);
-      if (!Array.isArray(list) || list.length !== step.recipients?.count) return false;
-      let sum = 0n;
+      if (!Array.isArray(list) || !step.recipients || list.length !== step.recipients.list.length) return false;
+      // Las mismas cuentas con los mismos importes, en cualquier orden.
+      const pending = new Map(step.recipients.list.map(item => [item.destination, cents(item.amount)]));
       for (const item of list) {
-        const part = moneyOf(field(item, spec.itemAmountField!));
-        if (part === undefined) return false;
-        sum += part;
+        const account = field(item, spec.itemDestinationField!);
+        if ((typeof account !== 'string' && typeof account !== 'number') || moneyOf(field(item, spec.itemAmountField!)) !== pending.get(String(account)) || !pending.delete(String(account))) return false;
       }
-      if (sum !== total) return false;
     }
     return true;
   } catch { return false; }
@@ -58,7 +57,8 @@ export function bodyMatches(step: EffectStep, spec: RequestSpec, type: string, b
 
 /**
  * Segunda barrera, en la red. Solo se lee, y solo del sistema registrado; una petición de cambio pasa únicamente
- * mientras se ejecuta una acción autorizada, si es una de las suyas, y una sola vez.
+ * mientras se ejecuta una acción autorizada, si es una de las suyas, y una sola vez. La manda QAP y no el navegador:
+ * Chrome repite por su cuenta un POST si se corta una conexión que ya había usado, y eso sería pagar dos veces.
  */
 export class BrowserGate {
   private armed: Armed | undefined;
@@ -76,14 +76,17 @@ export class BrowserGate {
       let owned = false;
       try { owned = request.frame().page() === page; } catch { /* Lo que no es de esta página no sale. */ }
       const content = () => ({ type: request.headers()['content-type'] ?? '', body: request.postData() ?? '' });
-      if (owned && gate.allows('routed', request.url(), request.method(), content)) await route.continue();
-      else await route.abort('blockedbyclient');
+      if (!owned || !gate.allows('routed', request.url(), request.method(), content)) return route.abort('blockedbyclient');
+      if (READS.has(request.method())) return route.continue();
+      // Sin reintentos ni redirecciones: una redirección vuelve al navegador, que la pide y pasa otra vez por aquí.
+      try { await route.fulfill({ response: await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 0 }) }); }
+      catch { await route.abort('connectionfailed').catch(() => undefined); }
     });
     context.on('page', popup => { void popup.close().catch(() => undefined); });
     // Playwright solo enseña la primera petición de una cadena de redirecciones; aquí se miran todas.
     const network = await context.newCDPSession(page);
-    network.on('Fetch.requestPaused', ({ requestId, request }) => {
-      const command = gate.allows('sent', request.url, request.method)
+    network.on('Fetch.requestPaused', ({ requestId, request, redirectedRequestId }) => {
+      const command = (!redirectedRequestId || READS.has(request.method)) && gate.allows('sent', request.url, request.method)
         ? network.send('Fetch.continueRequest', { requestId })
         : network.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       void command.catch(() => { void context.close().catch(() => undefined); });
@@ -102,14 +105,20 @@ export class BrowserGate {
     if (armed && spec) {
       const { type, body } = content?.() ?? { type: '', body: '' };
       if (!content || bodyMatches(armed.step, spec, type, body)) { armed[layer].add(spec); return true; }
+      armed.denied.add(spec);
     }
     if (this.stopped.length < 50) this.stopped.push(`${method} ${url.pathname}`);
     return false;
   }
 
-  arm(step: EffectStep): void { this.armed = { step, routed: new Set(), sent: new Set() }; }
-  /** ¿Pudo salir algo? Basta con que una de las dos barreras lo dejara pasar. */
-  get passed(): boolean { return Boolean(this.armed && (this.armed.routed.size || this.armed.sent.size)); }
+  arm(step: EffectStep): void { this.armed = { step, routed: new Set(), sent: new Set(), denied: new Set() }; }
+  /** ¿Pudo salir algo? Solo no, si QAP leyó la petición y no la dejó salir. */
+  get passed(): boolean {
+    const { armed } = this;
+    return Boolean(armed && (armed.routed.size || [...armed.sent].some(spec => !armed.denied.has(spec))));
+  }
+  /** La aplicación intentó la acción, pero con otros datos. */
+  get refused(): boolean { return Boolean(this.armed?.denied.size) && !this.passed; }
   /** Desde aquí no sale nada más. Dice si algo pudo salir. */
   disarm(): boolean {
     const { passed } = this;

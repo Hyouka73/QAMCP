@@ -13,13 +13,16 @@ export interface RequestSpec {
   /** Campos del cuerpo (con puntos para anidar) que deben llevar el importe y el destino autorizados. */
   readonly amountField?: string;
   readonly destinationField?: string;
-  /** Dispersión: lista de destinatarios y campo del importe de cada uno. Solo con cuerpo JSON. */
+  /** Dispersión: lista de destinatarios, y campos del importe y del destino de cada uno. Solo con cuerpo JSON. */
   readonly listField?: string;
   readonly itemAmountField?: string;
+  readonly itemDestinationField?: string;
 }
 
 /** Un texto que QAP lee en pantalla y que debe coincidir con lo autorizado. */
 export interface Reading { readonly selector: string; readonly value: string }
+
+export interface Recipient { readonly destination: string; readonly amount: string }
 
 export interface EffectStep {
   readonly type: 'effect';
@@ -29,7 +32,8 @@ export interface EffectStep {
   readonly amount?: Reading & { readonly currency: string };
   readonly destination?: Reading;
   readonly object?: Reading;
-  readonly recipients?: { readonly selector: string; readonly count: number };
+  /** Una fila en pantalla por destinatario, con su cuenta y su importe. */
+  readonly recipients?: { readonly selector: string; readonly list: readonly Recipient[] };
   readonly requests: readonly RequestSpec[];
   readonly result: { readonly selector: string; readonly success: string; readonly failure?: string; readonly receipt?: string; readonly rows?: string };
   /** Campo donde QAP escribe su referencia, para reconocer después la operación. */
@@ -56,6 +60,8 @@ export class FlowPlanError extends Error {
 
 const MAX_ACTIONS = 25;
 const MAX_CASES = 10;
+const MAX_RECIPIENTS = 100;
+const SHOWN_RECIPIENTS = 15;
 const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_error', 'human_accepted']);
 
 /* ---------- Tipo de acción ---------- */
@@ -80,6 +86,10 @@ export function classifyEffect(...signals: readonly string[]): Effect | 'unknown
   return (reversal && !found.includes('dispersar') ? 'revertir' : found[0]) ?? 'unknown';
 }
 const severity = (effect: Effect) => KINDS.length - KINDS.findIndex(([kind]) => kind === effect);
+
+/** Lo que delata el tipo de una acción: su botón y las peticiones que hace. */
+export const effectSignals = (label: string, requests: readonly RequestSpec[]) =>
+  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path))];
 
 /** Lo declarado vale si es al menos tan delicado como lo que QAP reconoce. */
 export function effectMatches(declared: Effect, ...signals: readonly string[]): boolean {
@@ -115,6 +125,21 @@ export function readAmount(text: string, currency: string): bigint | undefined {
   return cents(`${whole.replace(/[.,]/g, '')}.${decimal ? decimal[2] : '00'}`);
 }
 
+/** ¿Hay en la pantalla una fila para cada destinatario, con su cuenta y su importe, y ninguna más? */
+export function rowsMatch(rows: readonly string[], list: readonly Recipient[], currency: string): boolean {
+  const left = [...rows];
+  return rows.length === list.length && list.every(({ destination, amount }) => {
+    const at = left.findIndex(row => {
+      const place = row.indexOf(destination);
+      const around = `${row[place - 1] ?? ' '}${row[place + destination.length] ?? ' '}`;
+      return place >= 0 && !/[\p{L}\d]/u.test(around) && readAmount(`${row.slice(0, place)} ${row.slice(place + destination.length)}`, currency) === cents(amount);
+    });
+    if (at < 0) return false;
+    left.splice(at, 1);
+    return true;
+  });
+}
+
 /** Cuentas, tarjetas y CLABE: solo los 4 últimos dígitos. */
 export const maskNumbers = (text: string) => text.replace(/\d(?:[ -]?\d){7,}/g, run => `••••${run.replace(/\D/g, '').slice(-4)}`);
 export const normalText = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -139,24 +164,20 @@ class Reader {
     return value;
   }
   optional(name: string, max?: number): string | undefined { return this.has(name) ? this.text(name, max) : undefined; }
-  count(name: string): number {
-    const value = this.raw[name];
-    return Number.isSafeInteger(value) && Number(value) > 0 && Number(value) <= 10_000 ? Number(value) : this.refuse(name);
-  }
   one<T extends string>(name: string, allowed: readonly T[]): T { return allowed.find(item => item === this.raw[name]) ?? this.refuse(name); }
   child(name: string): Reader {
     const value = this.raw[name];
     return isRecord(value) ? new Reader(`${this.where}, «${name}»`, value) : this.refuse(name);
   }
-  children(name: string): Reader[] {
+  children(name: string, max = 5): Reader[] {
     const value = this.raw[name];
-    if (!Array.isArray(value) || value.length === 0 || value.length > 5 || !value.every(isRecord)) return this.refuse(name);
+    if (!Array.isArray(value) || value.length === 0 || value.length > max || !value.every(isRecord)) return this.refuse(name);
     return value.map(item => new Reader(`${this.where}, «${name}»`, item));
   }
   address(name: string, origin: string): string {
     try {
       const url = new URL(this.text(name, 2000), origin);
-      if (url.origin === origin && !url.username && !url.password) return url.href;
+      if (url.origin === origin && !url.username && !url.password) return url.href.replace(/%7B%7B([a-z0-9_]+)%7D%7D/gi, '{{$1}}');
     } catch { /* No es una dirección. */ }
     return this.refuse(name);
   }
@@ -178,7 +199,7 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   const result = reader.child('result');
   result.known('selector', 'success', 'failure', 'receipt', 'rows');
   const recipients = reader.has('recipients') ? reader.child('recipients') : undefined;
-  recipients?.known('selector', 'count');
+  recipients?.known('selector', 'list');
   const lookup = reader.has('lookup') ? reader.child('lookup') : undefined;
   lookup?.known('url', 'rows');
   const capture = reader.has('capture') ? reader.child('capture') : undefined;
@@ -188,13 +209,17 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
     amount: amount && { selector: amount.text('selector'), value: amount.text('value', 20), currency: amount.text('currency', 3) },
     destination: reader.has('destination') ? reading(reader.child('destination')) : undefined,
     object: reader.has('object') ? reading(reader.child('object')) : undefined,
-    recipients: recipients && { selector: recipients.text('selector'), count: recipients.count('count') },
+    recipients: recipients && { selector: recipients.text('selector'), list: recipients.children('list', MAX_RECIPIENTS).map(item => {
+      item.known('destination', 'amount');
+      return { destination: item.text('destination', 60), amount: item.text('amount', 20) };
+    }) },
     requests: reader.children('requests').map(item => {
-      item.known('method', 'path', 'amountField', 'destinationField', 'listField', 'itemAmountField');
+      item.known('method', 'path', 'amountField', 'destinationField', 'listField', 'itemAmountField', 'itemDestinationField');
       const path = item.text('path', 300);
       if (!path.startsWith('/') || /[?#]/.test(path)) item.fail('path');
       return compact({ method: item.one('method', ['POST', 'PUT', 'PATCH', 'DELETE']), path, amountField: item.optional('amountField', 80),
-        destinationField: item.optional('destinationField', 80), listField: item.optional('listField', 80), itemAmountField: item.optional('itemAmountField', 80) });
+        destinationField: item.optional('destinationField', 80), listField: item.optional('listField', 80), itemAmountField: item.optional('itemAmountField', 80),
+        itemDestinationField: item.optional('itemDestinationField', 80) });
     }),
     result: compact({ selector: result.text('selector'), success: result.text('success', 120), failure: result.optional('failure', 120), receipt: result.optional('receipt'), rows: result.optional('rows') }),
     reference: reader.optional('reference'),
@@ -207,12 +232,18 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   // Sin saber cuánto y a quién, o sin poder comprobarlo en lo que sale, no se mueve dinero.
   if (money && !step.amount) reader.fail('amount');
   if (effect === 'pagar' && (!step.destination || !step.requests.some(item => item.amountField && item.destinationField))) reader.fail('requests');
-  if (effect === 'dispersar' && (!step.recipients || !step.requests.some(item => item.listField && item.itemAmountField))) reader.fail('requests');
+  if (effect === 'dispersar' && (!step.recipients || !step.requests.some(item => item.listField))) reader.fail('requests');
+  if (step.recipients) {
+    const { list } = step.recipients;
+    const parts = list.map(item => cents(item.amount));
+    if (new Set(list.map(item => item.destination)).size !== list.length || !step.amount ||
+        parts.some(part => part === undefined) || parts.reduce<bigint>((sum, part) => sum + part!, 0n) !== cents(step.amount.value)) reader.fail('recipients');
+  }
   if (['revertir', 'borrar', 'enviar'].includes(effect) && !step.object && !step.destination) reader.fail('object');
   if (step.requests.some(item => ((item.amountField || item.listField) && !step.amount) || (item.destinationField && !step.destination) ||
-      (item.listField && (!step.recipients || !item.itemAmountField)))) reader.fail('requests');
-  if (!effectMatches(effect, step.label, ...step.requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)))) {
-    throw new FlowPlanError('effect_kind_mismatch', `Paso «${safeText(step.label, 60)}»: QAP reconoce «${classifyEffect(step.label, ...step.requests.map(item => item.path))}», no «${effect}».`);
+      (item.listField && (!step.recipients || !item.itemAmountField || !item.itemDestinationField)))) reader.fail('requests');
+  if (!effectMatches(effect, ...effectSignals(step.label, step.requests))) {
+    throw new FlowPlanError('effect_kind_mismatch', `Paso «${safeText(step.label, 60)}»: QAP reconoce «${classifyEffect(...effectSignals(step.label, step.requests))}», no «${effect}».`);
   }
   return step;
 }
@@ -271,7 +302,11 @@ export function describeActions(plan: FlowPlan): string {
     };
     const parts = [`${index + 1}. ${step.effect.toUpperCase()}`, `botón ${shown(step.label)}`];
     if (step.amount) parts.push(`${step.effect === 'dispersar' ? 'total ' : ''}${canonicalAmount(cents(step.amount.value)!)} ${step.amount.currency}`);
-    if (step.recipients) parts.push(`${step.recipients.count} destinatario(s)`);
+    if (step.recipients) {
+      const { list } = step.recipients;
+      parts.push(`${list.length} destinatario(s): ${list.slice(0, SHOWN_RECIPIENTS).map(item => `${shown(item.destination)} ${canonicalAmount(cents(item.amount)!)}`).join(', ')}` +
+        (list.length > SHOWN_RECIPIENTS ? ` y ${list.length - SHOWN_RECIPIENTS} más` : ''));
+    }
     if (step.destination) parts.push(`a ${shown(step.destination.value)}`);
     if (step.object) parts.push(`sobre ${shown(step.object.value)}`);
     if (step.reverts) parts.push(`revierte la acción ${from.get(step.reverts)}`);

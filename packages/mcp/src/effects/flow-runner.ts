@@ -9,7 +9,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate } from './browser-gate.js';
-import { canonicalAmount, cents, classifyEffect, effectMatches, maskNumbers, normalText, readAmount, safeText,
+import { canonicalAmount, cents, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, readAmount, rowsMatch, safeText,
   type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import type { Operation, OperationLog, OperationState } from './operation-log.js';
 
@@ -87,12 +87,12 @@ async function mismatch(page: Page, step: EffectStep): Promise<string | undefine
   const label = await look(page, step.selector);
   if (label !== normalText(step.label)) return 'label_changed';
   if (!await page.locator(step.selector).isEnabled()) return 'button_disabled';
-  if (!effectMatches(step.effect, label, ...step.requests.map(item => item.path))) return 'effect_kind_mismatch';
+  if (!effectMatches(step.effect, ...effectSignals(label, step.requests))) return 'effect_kind_mismatch';
   if (step.amount && readAmount(await look(page, step.amount.selector), step.amount.currency) !== cents(step.amount.value)) return 'amount_changed';
   for (const [reading, code] of [[step.destination, 'destination_changed'], [step.object, 'object_changed']] as const) {
     if (reading && await look(page, reading.selector) !== normalText(reading.value)) return code;
   }
-  if (step.recipients && await page.locator(step.recipients.selector).count() !== step.recipients.count) return 'recipients_changed';
+  if (step.recipients && !rowsMatch((await page.locator(step.recipients.selector).allInnerTexts()).map(normalText), step.recipients.list, step.amount!.currency)) return 'recipients_changed';
   return undefined;
 }
 
@@ -126,7 +126,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
       const [good, bad] = [await said(step.result.success), await said(step.result.failure)];
       if (good || bad) { answer = good && bad ? undefined : good ? 'success' : 'failure'; break; }
       if (statuses.some(status => status >= 400)) break;
-    }
+    } else if (gate.refused) break;
     await new Promise(done => setTimeout(done, 100));
   }
   const respuesta = statuses.length ? { respuesta: [...statuses] } : {};
@@ -139,7 +139,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
       const rows = (await page.locator(step.result.rows).allInnerTexts()).map(normalText);
       const done = rows.filter(row => row.includes(step.result.success)).length;
       const destinatarios = rows.slice(0, 500).map(row => ({ resultado: safeText(row), hecho: row.includes(step.result.success) }));
-      return { state: rows.length === step.recipients?.count && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
+      return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
     }
     return { state: 'confirmada', detail: respuesta };
   }
@@ -185,11 +185,9 @@ class FlowRun {
     if (step.type === 'fill') { await page.locator(step.selector).fill(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
     if (step.type === 'select') { await page.locator(step.selector).selectOption(step.value).catch(() => { throw unsure('element_not_found'); }); return; }
     if (step.type === 'waitFor') { await page.locator(step.selector).first().waitFor({ state: 'visible' }).catch(() => { throw unsure('element_not_found'); }); return; }
-    {
-      // Un clic sin declarar no puede ser una acción con efecto disfrazada.
-      if (classifyEffect(await look(page, step.selector)) !== 'unknown') throw unsure('undeclared_effect');
-      await page.locator(step.selector).click();
-    }
+    // Un clic sin declarar no puede ser una acción con efecto disfrazada.
+    if (classifyEffect(await look(page, step.selector)) !== 'unknown') throw unsure('undeclared_effect');
+    await page.locator(step.selector).click();
   }
 
   private async check(step: Extract<FlowStep, { type: 'assert' }>): Promise<void> {
@@ -220,7 +218,7 @@ class FlowRun {
     const problem = await mismatch(page, step);
     const data: Record<string, string | number> = {
       ...(step.destination ? { destino: safeText(step.destination.value) } : {}), ...(step.object ? { objeto: safeText(step.object.value) } : {}),
-      ...(step.recipients ? { destinatarios: step.recipients.count } : {}),
+      ...(step.recipients ? { destinatarios: step.recipients.list.length } : {}),
       peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
     };
     let permission: string | undefined;
@@ -298,7 +296,7 @@ export async function checkUncertain(context: Pick<FlowContext, 'session' | 'sco
   steps: ReadonlyMap<string, EffectStep>): Promise<void> {
   const pending = operations.flatMap(operation => {
     const step = steps.get(operation.stepDigest);
-    return operation.state === 'incierta' && step?.reference && step.lookup && !step.lookup.url.includes('%7B%7B') ? [{ operation, lookup: step.lookup }] : [];
+    return operation.state === 'incierta' && step?.reference && step.lookup && !step.lookup.url.includes('{{') ? [{ operation, lookup: step.lookup }] : [];
   });
   if (pending.length === 0) return;
   await withGuardedPage(context, async page => {
