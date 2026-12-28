@@ -130,6 +130,10 @@ async function setup(): Promise<Rig> {
   return self;
 }
 
+/** Passwords still in the test double of the keychain. The key of the attempt digests is not one. */
+const savedPasswords = (base: string) => readdirSync(join(base, 'host/synthetic-keychain'))
+  .map(name => readFileSync(join(base, 'host/synthetic-keychain', name), 'utf8')).filter(value => !/^[a-f0-9]{64}$/.test(value));
+
 /** Every file that QAP wrote, except the test double of the system keychain. */
 function written(dir: string): string {
   return readdirSync(dir).filter(name => name !== 'synthetic-keychain').map(name => {
@@ -182,7 +186,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
       expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ status: 'blocked', code: 'chat_access_' + code });
       expect(rig.posts).toEqual([]);
       expect(readdirSync(rig.workspace)).toEqual([]);
-      expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+      expect(savedPasswords(rig.base)).toEqual([]);
     }, 60_000);
 
   it('sin formularios en el chat se detiene, sin abrir ventanas ni guardar nada', async () => {
@@ -190,7 +194,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
     await rig.connect({ forms: false });
     expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ code: 'chat_access_unavailable' });
     expect(rig.posts).toEqual([]);
-    expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+    expect(savedPasswords(rig.base)).toEqual([]);
   }, 60_000);
 
   it('pide la dirección si falta y rechaza la contraseña en otras herramientas', async () => {
@@ -207,7 +211,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
       autenticacion: { status: 'blocked', message: expect.stringContaining('rechazó') } });
     for (let i = 0; i < 3; i++) { await rig.connect(); await rig.start(); }
     expect(rig.posts).toHaveLength(1);
-    expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+    expect(savedPasswords(rig.base)).toEqual([]);
     expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ autenticacion: { status: 'renewed' } });
   }, 180_000);
 
@@ -282,4 +286,42 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
     expect(written(rig.base)).not.toContain('7291');
   }, 180_000);
+
+  it('recuerda todas las contraseñas rechazadas o dudosas y pregunta antes de repetir cualquiera', async () => {
+    rig = await setup();
+    const send = (password: string, username = USER) => rig!.start({ base_url: rig!.url, username, password });
+    for (const password of ['primera-7291', 'segunda-7291']) expect(await send(password)).toMatchObject({ autenticacion: { status: 'blocked' } });
+    rig.site.answer = 'error';
+    for (const password of ['tercera-7291', 'cuarta-7291']) expect(await send(password)).toMatchObject({ autenticacion: { message: expect.stringContaining('no supo si') } });
+    expect(rig.posts).toHaveLength(4);
+    // The assistant alternates all of them, also after a restart, with other case in the account or without forms: nothing is sent.
+    rig.site.answer = 'normal';
+    rig.answer = 'refuse';
+    await rig.connect();
+    for (const password of ['primera-7291', 'tercera-7291', 'segunda-7291', 'cuarta-7291']) {
+      expect(await send(password), password).toMatchObject({ autenticacion: { status: 'blocked' } });
+    }
+    await rig.connect({ forms: false });
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(rig.posts).toHaveLength(4);
+    // The right one enters without another question. Repeating an old one afterwards does not replace it.
+    await rig.connect();
+    rig.answer = 'accept';
+    const asked = rig.forms.length;
+    expect(await send(PASSWORD)).toMatchObject({ autenticacion: { status: 'renewed' } });
+    expect(rig.forms).toHaveLength(asked);
+    rig.answer = 'refuse';
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(rig.forms.at(-1)).toContain('ya rechazó esta misma contraseña');
+    rig.site.cookie = 'session=expired';
+    expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
+    expect(rig.posts).toHaveLength(6);
+    // One yes covers one attempt.
+    rig.answer = 'accept';
+    const before = rig.forms.length;
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { status: 'blocked' } });
+    expect(rig.posts).toHaveLength(7);
+    expect(rig.forms).toHaveLength(before + 1);
+    expect(written(rig.base)).not.toContain('7291');
+  }, 240_000);
 });

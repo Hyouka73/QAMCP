@@ -37,10 +37,6 @@ export interface AuthProfile {
   previous_accounts?: PreviousAccountReference[];
   /** The account name is as secret as the password: `username` is only a label and the real one is stored with the password. */
   username_in_vault?: boolean;
-  /** The password was sent and nobody knows if the system took it. It is not sent again until the person asks for it. */
-  login_unconfirmed_at?: string;
-  /** Which password it was, keyed by the host: a new one given by the person can be sent. */
-  login_unconfirmed_mac?: string;
   verified?: boolean;
   verified_at?: string;
   verified_route?: string;

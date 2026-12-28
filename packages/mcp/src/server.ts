@@ -1726,13 +1726,19 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const entryUrl = baseUrl ? new URL(baseUrl) : undefined;
       const entryPath = entryUrl ? sanitizeTargetPathname(entryUrl.href) : undefined;
       let auth: Record<string, unknown> | undefined;
+      let chatAccess: ChatAccessResult | undefined;
+      let retryUsed = false;
       const runScopedLogin = async (args: Record<string, unknown>, label: string) => {
         if (!scopedProject || !applicationService || !environment || !eventWorkspace) return false;
         const started = Date.now();
         const bound = eventBinding && { ...eventBinding, rootAuthorization: eventBinding.rootAuthorization && { ...eventBinding.rootAuthorization }, projectAccess: eventBinding.projectAccess && { ...eventBinding.projectAccess } };
         const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
         const outcome = await authenticateScopedPassword(applicationService, scopedProject.project_id, environment,
-          eventWorkspace, args, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
+          eventWorkspace, args, context.signal, authority, async request => {
+            // The answer given while saving this password covers one attempt, and only of this account.
+            if (chatAccess?.ok && chatAccess.retryApproved && chatAccess.profile === label && !retryUsed) { retryUsed = true; return true; }
+            return requestLoginRetry(server, request, context.signal);
+          });
         applicationService.withProjectOperation(() => { if (eventBinding && options.workspaceBootstrap?.validateBinding(eventBinding)) qapEventLog.record({ workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':auth',
           tool: 'qap_auth_add', args: { profile: label, action: args.action }, result: canonicalResult(outcome, outcome.status !== 'success'),
           durationMs: Date.now() - started }); });
@@ -1753,14 +1759,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             revision.dossier.scope.inventory_environment_revision === inventoryPolicy?.revision))
         : [];
       let revisions = readRevisions();
-      let chatAccess: ChatAccessResult | undefined;
       if (chatCredential && scopedProject && environment && eventBinding) {
         const accessBinding = eventBinding;
         chatAccess = await saveChatAccess({ service: applicationService, projectId: scopedProject.project_id, environment, root: eventWorkspace,
           credential: chatCredential, entryUrl: environment.base_url, signal: context.signal,
           authority: () => accessBinding.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(accessBinding),
           approved: chatConsentOrigin === new URL(environment.base_url).origin,
-          consent: question => requestChatConsent(server, question, context.signal) });
+          consent: question => requestChatConsent(server, question, context.signal),
+          confirmRetry: question => requestLoginRetry(server, question, context.signal) });
         snapshot = applicationService.resumeProject(scopedProject.project_id);
       } else if (chatCredential) chatAccess = { ok: false, code: 'workspace_not_bound' };
       if (chatAccess?.ok === false) auth = { status: 'blocked', code: chatAccess.code, message: chatAccessMessage(chatAccess.code) };

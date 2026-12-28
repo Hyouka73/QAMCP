@@ -42,7 +42,7 @@ it('authenticates a real local form with Chromium and stores the verified sessio
       validateTenantScope: () => ({ ok: true }), authority: { check: () => ({ allowed: true, grant: { grant_id: 'grant-1' } }) },
       upsertProfile: (input: { credentialAccount: string, status: string }) => row = { profile_id: 'profile-1', credential_ref_key: input.credentialAccount, status: input.status },
       resumeProject: () => ({ project: { application_id: 'app-1' } }),
-      credentialProvider: { get: async () => ({ password: 'test-password' }), set: async (ref: { account: string }, value: unknown) => { secrets.set(ref.account, value); }, delete: async (ref: { account: string }) => secrets.delete(ref.account) },
+      credentialProvider: { get: async (ref: { auth_profile_id: string }) => ({ password: ref.auth_profile_id === 'login-attempts' ? 'a'.repeat(64) : 'test-password' }), set: async (ref: { account: string }, value: unknown) => { secrets.set(ref.account, value); }, delete: async (ref: { account: string }) => secrets.delete(ref.account) },
       stageReplacedCredential: vi.fn(), reconcileReplacedCredentials: vi.fn(),
       saveProfileSession: save,
     } as unknown as QapApplicationService;

@@ -8,6 +8,7 @@ import type { QapApplicationService } from './application/application-service.js
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
 import { CONSENT_TIMEOUT_MS } from './client-elicitation-authorizers.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
+import { loginAttempts, type AttemptResult } from './login-attempts.js';
 import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { findLoginRoute } from './verified-handoff.js';
 
@@ -46,8 +47,9 @@ export async function projectRedaction(service: QapApplicationService, projectId
   return text => [...secrets].reduce(withoutPassword, text);
 }
 
-/** The password was sent once and the result is unknown. Only the person can decide to send it again. */
-export async function requestLoginRetry(server: Server | undefined, request: { origin: string; account: string }, signal: AbortSignal): Promise<boolean> {
+/** The password was already sent and refused, or left in doubt. Only the person can decide to send it again. */
+export async function requestLoginRetry(server: Server | undefined, request: { origin: string; account: string; result: AttemptResult },
+  signal: AbortSignal): Promise<boolean> {
   if (server?.getClientCapabilities()?.elicitation?.form === undefined) return false;
   try {
     const answer = await server.elicitInput({
@@ -58,7 +60,8 @@ export async function requestLoginRetry(server: Server | undefined, request: { o
         'Sistema: ' + request.origin,
         'Cuenta: ' + request.account,
         '',
-        'La envié una vez y no supe si el sistema la aceptó. Si es incorrecta, repetirla puede bloquear la cuenta.',
+        request.result === 'rejected' ? 'El sistema ya rechazó esta misma contraseña. Repetirla puede bloquear la cuenta.'
+          : 'La envié una vez y no supe si el sistema la aceptó. Si es incorrecta, repetirla puede bloquear la cuenta.',
       ].join('\n'),
       requestedSchema: { type: 'object', properties: { authorize: { type: 'boolean', title: 'Enviar otra vez' } }, required: ['authorize'] },
     }, { signal, timeout: CONSENT_TIMEOUT_MS });
@@ -103,7 +106,9 @@ export async function requestChatConsent(server: Server | undefined, request: { 
 const accountKey = (origin: string, username: string) => createHash('sha256').update(JSON.stringify([origin, username])).digest('hex');
 
 export type ChatAccessResult =
-  | { readonly ok: true; readonly profile: string; readonly passwordChanged: boolean }
+  | { readonly ok: true; readonly profile: string; readonly passwordChanged: boolean;
+    /** The person already accepted in the chat to send this repeated password once more. */
+    readonly retryApproved: boolean }
   | { readonly ok: false; readonly code: string };
 
 /**
@@ -116,6 +121,7 @@ export async function saveChatAccess(input: {
   /** The same question already answered while the folder was being authorized. */
   approved: boolean;
   consent: (request: { root: string; origin: string; username: string; hidden?: boolean }) => Promise<ChatConsent>;
+  confirmRetry: (request: { origin: string; account: string; result: AttemptResult }) => Promise<boolean>;
 }): Promise<ChatAccessResult> {
   const { service, projectId, environment, root, credential: { username, password }, signal, authority } = input;
   const refuse = (code: string): ChatAccessResult => ({ ok: false, code });
@@ -178,7 +184,16 @@ export async function saveChatAccess(input: {
   try {
     const saved = await manager.getProfileCredentials(profile, true);
     const passwordChanged = saved?.password !== password || (label !== undefined && saved.username !== username);
-    if (passwordChanged) await manager.setProfileSecret(profile, password, username);
+    let retryApproved = false;
+    if (passwordChanged) {
+      // Asked before saving, so that repeating an old password never replaces the good one.
+      const before = (await loginAttempts(service, origin, username, password)).previous();
+      if (before) {
+        retryApproved = await input.confirmRetry({ origin, account: secretName ? 'la que escribiste' : label ?? username, result: before });
+        if (!retryApproved) return refuse(before === 'rejected' ? 'login_rejected_before' : 'login_unconfirmed');
+      }
+      await manager.setProfileSecret(profile, password, username);
+    }
     const published = service.withProjectOperation(() => {
       if (!authority()) return false;
       if (!previous) {
@@ -192,7 +207,7 @@ export async function saveChatAccess(input: {
       }
       return true;
     });
-    if (published) return { ok: true, profile: id, passwordChanged };
+    if (published) return { ok: true, profile: id, passwordChanged, retryApproved };
     if (passwordChanged) await manager.deleteProfileSecret(profile).catch(() => false);
     return refuse('capability_access_revoked');
   } catch { return refuse('keychain_unavailable'); }
@@ -207,6 +222,7 @@ const CHAT_ACCESS_MESSAGES: Readonly<Record<string, string>> = {
   chat_access_url_required: 'Falta la dirección del sistema. Envíala junto con la cuenta y la contraseña.',
   chat_access_unavailable: 'Este programa no puede mostrar la pregunta del permiso en el chat. No se guardó nada.',
   credentials_rejected: 'El sistema rechazó la cuenta o la contraseña. QAP la borró y no la volverá a probar, para no bloquear la cuenta. Escribe la correcta cuando quieras.',
+  login_rejected_before: 'El sistema ya rechazó esa misma contraseña, así que QAP no la envió otra vez. Escribe la correcta, o pide que la repita y acéptalo en el chat.',
   login_unconfirmed: 'QAP envió la contraseña y no supo si el sistema la aceptó. No la repite por su cuenta, para no bloquear la cuenta. ' +
     'Comprueba que el sistema responde y pide que lo intente otra vez: QAP te preguntará antes de enviarla.',
   login_outside_configured_qa_environment: 'El sistema está marcado como producción y QAP no inicia sesión ahí.',
