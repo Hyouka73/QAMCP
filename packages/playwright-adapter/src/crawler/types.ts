@@ -56,6 +56,14 @@ export interface CrawlerDependencies {
   browser?: { channel?: 'chrome' | 'msedge'; executable_path?: string };
   /** Hides text the host knows to be secret before anything observed is returned or stored. */
   redact?: (text: string) => string;
+  /**
+   * The host decides about each write that a page makes while its inventory is read. `send` makes that request once; without
+   * this, or when the answer is `undefined`, the write is blocked and noted.
+   */
+  writes?: { pass<T extends { status: number; location?: boolean }>(
+    write: { method: string; url: string; resource: string; headers: Readonly<Record<string, string>>; body: string | null }, page: string, send: () => Promise<T>,
+    /** Whether a word is written in the script files of the system. */
+    known: (name: string) => boolean): Promise<T | undefined> };
   /** Host-derived frontier and checkpoints. Origin expansion requires distinct host consent. */
   inventory?: {
     followObservedNavigation: boolean;

@@ -73,13 +73,14 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   if (!segments.length || segments.length > 9 || url.pathname.replace(/\/$/, '') !== '/' + segments.join('/') || !segments.every(part => SEGMENT.test(part))) no('direccion_no_clara');
   if (addressRisk(url.pathname) || isActionAddress(url.origin + url.pathname) || looksHarmful(url.pathname)) no('parece_accion');
 
-  const body = write.body ?? '';
+  // Sin contenido a la vista no se sabe si no lo hay o si el navegador no lo enseña.
+  const body = write.body || no('contenido_ilegible');
   if (Buffer.byteLength(body) > MAX_BYTES) no('demasiado_grande');
   if (body.includes('\uFFFD')) no('contenido_ilegible');
   const type = headers.find(([name]) => name === 'content-type')?.[1] ?? '';
   const format = /^application\/json(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'json'
-    : /^application\/x-www-form-urlencoded(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'formulario' : body === '' && !type ? 'vacio' : no('contenido_ilegible');
-  const sent = body === '' ? [] : format === 'json' ? readJson(body) : readForm(body);
+    : /^application\/x-www-form-urlencoded(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'formulario' : no('contenido_ilegible');
+  const sent = format === 'json' ? readJson(body) : readForm(body);
   const leaves = [...readForm(url.search.slice(1)), ...sent];
   // El mismo campo en la dirección y en el contenido: no se sabe cuál lee el sistema.
   rejectRepeated(leaves);
@@ -157,7 +158,8 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   const whole = JSON.stringify(['consulta-1', scope.project, scope.origin, scope.account, write.method, url.pathname, format,
     headers.filter(([name]) => name.startsWith('x-')).map(([name, value]) => [name, isTokenHeader(name) ? '(testigo)' : `=${value}`]).sort(order),
     leaves.slice(0, inAddress).map(text).sort(order), leaves.slice(inAddress).map(text).sort(order)]);
-  const shown = [...new Set(leaves.filter(leaf => !isTokenPath(leaf.path)).map(({ path }) => path.filter(part => !/^\d+$/.test(part)).join('.')))];
+  // También los nombres que van dentro de un texto: la persona tiene que ver todo lo que hay.
+  const shown = [...new Set([...(isGraphql ? ['query'] : []), ...checked.filter(leaf => !isTokenPath(leaf.path)).map(({ path }) => path.filter(part => !/^\d+$/.test(part) && part !== '(texto)').join('.'))])];
   return { address: url.pathname, fields: shown, operations, graphql, dates: [...new Set(dates)], sizes, fingerprint: createHmac('sha256', key).update(whole).digest('hex') };
 }
 
@@ -181,4 +183,3 @@ export function sameQuery(accepted: Pick<QueryOffer, 'fingerprint' | 'sizes'>, r
   return a.length === 32 && b.length === 32 && timingSafeEqual(a, b) &&
     Object.entries(review.offer.sizes).every(([field, size]) => Object.hasOwn(accepted.sizes, field) && size <= accepted.sizes[field]);
 }
-

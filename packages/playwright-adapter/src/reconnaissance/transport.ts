@@ -33,11 +33,11 @@ function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** One GET, or HEAD for a page that asks for it, no agent/pool/proxy/cookie jar, no automatic redirects and no retry. */
+/** One GET, HEAD for a page that asks for it, or a POST that the host let through as a query: no agent/pool/proxy/cookie jar, no automatic redirects and no retry. */
 export async function acquire(url: URL, scope: ReconScope, input: ReconnaissanceInput,
   limits: ReconLimits, budget: ReconBudget, globalSignal: AbortSignal, origin?: string, session?: { origin: string; cookies: Cookie[] }, sameOriginAssetOrigin?: string,
   /** A read of the page itself, with headers that the caller already filtered. */
-  read?: { method: 'GET' | 'HEAD'; headers: Record<string, string> }): Promise<HttpCapture> {
+  read?: { method: 'GET' | 'HEAD'; headers: Record<string, string> } | { method: 'POST'; headers: Record<string, string>; body: string }): Promise<HttpCapture> {
   // Only a canonical origin may be supplied by the browser gateway, never arbitrary headers.
   if (origin !== undefined && parseOrigin(origin) !== origin) throw new ReconnaissanceError('SCOPE_BLOCKED');
   if (session && session.origin !== url.origin) throw new ReconnaissanceError('SCOPE_BLOCKED');
@@ -66,12 +66,13 @@ export async function acquire(url: URL, scope: ReconScope, input: Reconnaissance
     let finished = false;
     let capture: HttpCapture | undefined;
     let tls: TlsFindings | undefined;
+    const body = read?.method === 'POST' ? Buffer.from(read.body) : undefined;
     const req = (secure ? httpsRequest : httpRequest)({
       protocol: url.protocol, hostname: hostname(url), port: url.port || (secure ? 443 : 80),
       path: `${url.pathname}${url.search}`, method: read?.method ?? 'GET', agent: false, maxHeaderSize: 16384, family: pinned.family,
       headers: { Accept: 'text/html, text/plain, application/xml;q=0.9, */*;q=0.1',
         ...(read ? Object.fromEntries(Object.entries(read.headers).map(([name, value]) => [name === 'accept' ? 'Accept' : name, value])) : {}),
-        'Accept-Encoding': 'identity', 'User-Agent': 'QAP-Recon/1', ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+        'Accept-Encoding': 'identity', 'User-Agent': 'QAP-Recon/1', ...(origin ? { Origin: origin } : {}), ...(body === undefined ? {} : { 'Content-Length': String(body.length) }), ...(cookie ? { Cookie: cookie } : {}) },
       // Pin the checked DNS answer. Never resolve again between validation and connect.
       lookup: (_host, _options, callback) => callback(null, pinned.address, pinned.family),
       ...(secure ? { rejectUnauthorized: true, ...(input.tls_ca ? { ca: input.tls_ca } : {}),
@@ -99,7 +100,7 @@ export async function acquire(url: URL, scope: ReconScope, input: Reconnaissance
             tls = tlsMetadata(socket as TLSSocket, hostname(url));
             if (!tls.validated) { done('TLS_FAILED'); return; }
           }
-          if (!finished) req.end(); // No HTTP bytes before the peer and TLS checks.
+          if (!finished) req.end(body); // No HTTP bytes before the peer and TLS checks.
         } catch { done(secure ? 'TLS_FAILED' : 'PEER_MISMATCH'); }
       });
     });

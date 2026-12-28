@@ -4,6 +4,7 @@ import type { CallToolResult, JSONRPCMessage, MessageExtraInfo, RequestId, Tool 
 
 import { flowTool, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { externalEnabled } from '../effects/site.js';
+import { askQueries, listQueries } from '../queries/query-form.js';
 
 import { ANSWER_TIMEOUT_MS } from './chat-test-authorizer.js';
 import { elicitationHookWarning } from './elicitation-hooks.js';
@@ -24,11 +25,13 @@ const LABELS: Readonly<Record<Effect, string>> = {
 const permissionsTool: Tool = {
   name: PERMISSIONS_TOOL,
   description: 'Permisos que la persona dio a QAP para cambiar datos de un sistema. "consultar" los muestra. "pedir" abre un formulario en el chat ' +
-    'que solo contesta la persona. "revocar" los quita. Llamar a esta herramienta nunca concede un permiso por sí mismo.',
+    'que solo contesta la persona. "revocar" los quita. "permitir_consultas" le enseña, después de explorar, los envíos de las páginas que parecen consultas, ' +
+    'para que diga cuáles pueden salir; "retirar_consultas" quita una o todas. Llamar a esta herramienta nunca concede un permiso por sí mismo.',
   inputSchema: {
     type: 'object',
     properties: {
-      accion: { type: 'string', enum: ['consultar', 'pedir', 'revocar'] },
+      accion: { type: 'string', enum: ['consultar', 'pedir', 'revocar', 'permitir_consultas', 'retirar_consultas'] },
+      consulta: { type: 'string', description: 'Al retirar consultas: cuál, según "consultar". Sin ella se retiran todas.' },
       targetPath: { type: 'string', description: 'Ruta absoluta de la carpeta del proyecto.' },
       sistema: { type: 'string', description: 'Opcional. Si se indica, debe ser el sistema registrado del proyecto.' },
       cuenta: { type: 'string', description: 'Cuenta ya registrada en QAP. Omítela si no se inicia sesión.' },
@@ -108,6 +111,7 @@ async function handlePermissions(
         efecto: effect, desde: day(grantedAt), hasta: expiresAt === null ? 'que lo quite' : day(expiresAt) })),
       disponible_para_este_rol: granted.map(item => item.effect).filter(effect => roleEffects(role).includes(effect)),
       ...(aviso ? { aviso } : {}),
+      ...await listQueries(store, scope),
     };
   };
   if (args.accion === 'consultar') return reply({ status: 'ok', ...await current() });
@@ -116,6 +120,20 @@ async function handlePermissions(
     await store.revoke(scope, effects);
     forms.withdraw(scope.projectId);
     return reply({ status: 'ok', ...await current() });
+  }
+  if (args.accion === 'retirar_consultas') {
+    if (args.consulta !== undefined && (typeof args.consulta !== 'string' || !/^[\da-f-]{36}$/.test(args.consulta))) return reply({ status: 'error', code: 'invalid_arguments' }, true);
+    await store.revokeQueries(scope, args.consulta === undefined ? undefined : [args.consulta]);
+    forms.withdraw(scope.projectId);
+    return reply({ status: 'ok', ...await current() });
+  }
+  if (args.accion === 'permitir_consultas') {
+    forms.opened(scope.projectId);
+    const answer = await askQueries({ store, server, scope, folder, production: registered.production === true, signal, unchanged: () => {
+      const still = registeredScope(projects, args.targetPath, args.sistema, args.cuenta);
+      return !('problem' in still) && JSON.stringify(still) === JSON.stringify(registered);
+    } });
+    return reply(answer, answer.status !== 'ok');
   }
   if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
   if (args.accion !== 'pedir' || !effects) return reply({ status: 'error', code: 'invalid_arguments' }, true);
@@ -168,7 +186,7 @@ async function handlePermissions(
 
 /** Sin preguntas en el chat, solo queda mirar el estado y quitar permisos. */
 const worksWithoutForms = (name: string, args: Record<string, unknown>) =>
-  name === 'qap_status' || (name === PERMISSIONS_TOOL && (args.accion === 'consultar' || args.accion === 'revocar')) ||
+  name === 'qap_status' || (name === PERMISSIONS_TOOL && (args.accion === 'consultar' || args.accion === 'revocar' || args.accion === 'retirar_consultas')) ||
   (name === FLOW_TOOL && (args.accion === 'consultar' || args.accion === 'retirar'));
 
 /** Filtra la conexión entera según su rol, antes de que el servidor vea la llamada. */

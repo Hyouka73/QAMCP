@@ -30,7 +30,6 @@ describe('envíos que parecen consultas', () => {
 
   it.each([
     ['tabla con filtros', form('/creditos/buscar', 'draw=1&start=0&length=10&order%5B0%5D%5Bcolumn%5D=2&order%5B0%5D%5Bdir%5D=asc&columns%5B0%5D%5Bdata%5D=fecha_pago&search%5Bvalue%5D=')],
-    ['sin contenido', { ...json('/contratos/lista', ''), headers: {}, body: null }],
     ['consulta con paginación', json('/pagos/consulta', { page: 2 })],
     ['catálogo con filtros', json('/catalogos/estados', { filtro: 'activo' })],
     ['operación de lectura', json('/ajax.php', { accion: 'listar_contratos' })],
@@ -82,6 +81,7 @@ describe('lo que nunca se ofrece', () => {
     expect(problem(json('/contratos/lista', { x: 'a '.repeat(40_000) }))).toBe('demasiado_grande');
     expect(problem({ ...json('/contratos/lista', {}), headers: { 'content-type': 'multipart/form-data; boundary=x' } })).toBe('contenido_ilegible');
     expect(problem({ ...json('/contratos/lista', {}), headers: { 'content-type': 'text/plain' } })).toBe('contenido_ilegible');
+    for (const body of [null, '']) expect(problem({ ...json('/contratos/lista', {}), body })).toBe('contenido_ilegible');
     expect(problem(json('/contratos/lista', {}, { 'content-encoding': 'gzip' }))).toBe('contenido_ilegible');
   });
 });

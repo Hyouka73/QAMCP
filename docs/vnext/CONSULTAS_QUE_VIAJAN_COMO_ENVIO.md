@@ -1,6 +1,6 @@
 # Consultas que viajan como envío
 
-Propuesta para revisar. No hay código todavía.
+Programado en `packages/mcp/src/queries`, apagado y probado solo contra un sistema de ejemplo en este equipo. Pendiente de auditar. Donde la propuesta original y «Cómo quedó» difieren, manda «Cómo quedó».
 
 ## Problema
 
@@ -77,8 +77,34 @@ Con un sistema local que registra lo que recibe:
 6. Los valores no aparecen en disco, registros, respuestas ni errores.
 7. Un archivo editado en la carpeta del proyecto no concede nada.
 
-## Preguntas para la revisión
+## Cómo quedó
 
-1. ¿Es suficiente dejar libres solo la paginación y el testigo de la página?
-2. ¿Debe caducar el permiso, además de poder retirarse?
-3. ¿Se ofrece una petición cuyo nombre no aclara qué hace, o se deja siempre fuera? Propongo dejarla fuera y decirlo.
+Incluye los ocho cambios y los dos límites de la auditoría del diseño.
+
+**Interruptores.** Sin `QAP_CONSULTAS_LOCAL=1` no existe. Para un sistema que no está en este equipo hace falta además `QAP_CONSULTAS_EXTERNAS=1`, y que QAP pueda comprobar que es de pruebas: por su nombre o por el permiso del sitio. En producción, nunca.
+
+**Quién hace qué.** El explorador ve los envíos, calcula sus huellas y las guarda solo en memoria. Deja en el almacén de permisos una propuesta sin huellas ni valores. El orquestador la enseña con `qap_permisos`, acción `permitir_consultas`, y la persona marca cada una. En la exploración siguiente, el mismo proceso del explorador guarda las huellas de lo aceptado. Si ese proceso se cerró antes, lo aceptado no deja pasar nada y hay que explorar y preguntar otra vez.
+
+**Los ocho cambios.**
+
+1. Una sola huella de toda la petición: proyecto, sistema, cuenta, método, dirección, formato, cabeceras `x-…` y contenido. La clave está en el almacén de credenciales de Windows.
+2. Un campo que elige la operación (`accion`, `method`, `tipo`, `op`…) solo se admite con un valor de lectura conocido, y ese valor se enseña. Vacío o numérico, no se ofrece.
+3. Las fechas varían solo en los campos de una lista fija, con la misma forma que la aceptada y si existen de verdad. El formulario lo avisa.
+4. La página es un entero de hasta seis cifras. El tamaño no supera el aceptado. Solo cuentan en la raíz o en un grupo de paginación: el `limite` de un crédito es un dato. El testigo debe tener forma de testigo.
+5. GraphQL se lee con `graphql`, el analizador de referencia. Se mira el nombre de cada dato principal, sus argumentos y sus variables. JSON se lee con un lector propio que rechaza nombres repetidos, también con códigos o con otras mayúsculas.
+6. Hace falta una señal de lectura en la dirección o en la operación. «Consulta» y «catálogo» también son cosas que se crean, así que además piden campos de búsqueda.
+7. Las cabeceras `x-…` entran en la huella, salvo el testigo.
+8. Con «creado», «lo haré después» (202), una dirección de lo creado, una redirección, un fallo del sistema o sin respuesta, el permiso se retira, no se repite y se avisa. Si QAP se cierra a medias, ocurre lo mismo la próxima vez. Cada envío queda anotado con su dirección y su respuesta.
+
+**Retirar.** `retirar_consultas` quita una o todas; `revocar` sin efectos, el resto también. Se mira en la misma escritura que anota el envío, justo antes de que salga. Un envío que ya salió no se puede detener.
+
+**Nombres.** Una página puede usar un dato como nombre de campo. Solo se enseñan y guardan palabras que están en los archivos de código del propio sistema o en una lista corta fija. Si una no lo está, el envío no se ofrece.
+
+**Más estricto que la propuesta.** Tampoco se ofrecen las consultas a burós y registros oficiales, que pueden costar dinero o dejar constancia; los folios y consecutivos, que se gastan al pedirlos; los envíos sin contenido, porque el navegador no siempre lo enseña; ni un importe junto a un destino.
+
+## Límites conocidos
+
+- Un sistema que genera su página en el servidor y no tiene archivos de código verá casi todo como nombre no reconocido.
+- Un campo que cambia en cada carga (un número de sesión de pantalla, la hora) impide reconocer el envío. No se deja libre.
+- Las fechas pueden abarcar cualquier periodo.
+- Un sistema que cambia algo y contesta 200 no se distingue de una consulta. Por eso decide la persona.

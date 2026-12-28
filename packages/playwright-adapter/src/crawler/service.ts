@@ -257,6 +257,26 @@ export class BlackBoxCrawler {
                 result.budget.blocked_browser_requests++;
                 await route.abort('blockedbyclient');
               };
+              const { writes } = this.dependencies;
+              if (writes && req.method() === 'POST') {
+                const [url, body, headers] = [new URL(req.url()), req.postDataBuffer(), req.headers()];
+                // Only what reads exactly as text is shown to the host and sent.
+                const text = body && Buffer.from(body.toString('utf8')).equals(body) ? body.toString('utf8') : null;
+                const budgetLeft = dataBudget.requests < requestLimits(transportLimits, 'data').max_requests;
+                const answer = budgetLeft ? await writes.pass({ method: 'POST', url: url.href, resource, headers, body: text }, refused.page, async () => {
+                  const sent = await acquire(url, scope, recon, requestLimits(transportLimits, 'data'), dataBudget, signal, target.origin, input.authenticated_session, target.origin,
+                    { method: 'POST', headers: { ...readHeaders(headers), 'content-type': headers['content-type'] ?? '' }, body: text ?? '' });
+                  // A cut answer still says what the system did.
+                  return { ...sent, location: sent.headers.location !== undefined };
+                }, name => refused.names.show(name) === name) : undefined;
+                if (!answer) { await refuse('puede_cambiar_datos'); return; }
+                if (answer.issue) { await refuse('limite'); return; }
+                if (answer.status === 401) spaAuthFailed = true;
+                if (answer.status === 403) refused.add('POST', req.url(), 'sin_permiso', { data: text, type: headers['content-type'] });
+                await route.fulfill({ status: answer.status, body: answer.body,
+                  headers: { 'content-type': answer.headers['content-type'] ?? 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+                return;
+              }
               const reason = pageRequestRefusal({ method: req.method(), url: req.url(), resource }, target.origin);
               if (reason) { await refuse(reason); return; }
               let data: Awaited<ReturnType<typeof acquire>>;

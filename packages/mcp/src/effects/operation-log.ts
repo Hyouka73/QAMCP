@@ -104,7 +104,7 @@ export class OperationLog {
   }
 
   /** Historial de los permisos del sitio y de las listas aceptadas. */
-  note(scope: PermissionScope, kind: 'concedido' | 'retirado' | 'lista_aceptada', detail: Readonly<Record<string, unknown>>): void {
+  note(scope: PermissionScope, kind: 'concedido' | 'retirado' | 'lista_aceptada' | 'consulta', detail: Readonly<Record<string, unknown>>): void {
     this.db.prepare('INSERT INTO effect_site_events (at, project_id, origin, account, kind, detail) VALUES (?,?,?,?,?,?)')
       .run(new Date(this.now()).toISOString(), scope.projectId, scope.origin, scope.account, kind, JSON.stringify(detail));
   }

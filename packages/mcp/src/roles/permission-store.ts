@@ -7,6 +7,7 @@ import type { ICredentialProvider } from '@qap/auth';
 
 import { atomicWritePrivateFile } from '../application/safe-storage.js';
 import { acquireProjectOperation } from '../project-reset.js';
+import { isQueryGrant, LOST_MS, PROPOSAL_MS, QUERY_MS, type QueryFace, type QueryGrant } from '../queries/query-grant.js';
 
 import { credentialAnchorVault, type Anchor, type AnchorVault } from './permission-anchor.js';
 import { EFFECTS, roleEffects, type Effect, type QapRole } from './policy.js';
@@ -72,9 +73,13 @@ interface State {
   readonly grants: readonly Grant[];
   readonly flows: readonly FlowGrant[];
   readonly sites: readonly SiteGrant[];
+  /** Consultas que viajan como envío: propuestas y aceptadas. */
+  readonly queries: readonly QueryGrant[];
+  /** Envíos que no se ofrecieron la última vez, por sistema y cuenta. */
+  readonly unoffered: readonly (PermissionScope & { readonly count: number })[];
 }
 
-const EMPTY: State = { grants: [], flows: [], sites: [] };
+const EMPTY: State = { grants: [], flows: [], sites: [], queries: [], unoffered: [] };
 const LOCK_WAIT_MS = 2000;
 const REREAD_WAIT_MS = 25;
 const BUSY_TRIES = 5;
@@ -101,6 +106,8 @@ const isSign = (value: unknown): value is TestSign => record(value) && typeof va
 const isSite = (value: unknown): value is SiteGrant => record(value) && isScope(value) && typeof value.siteId === 'string' && Number.isFinite(value.grantedAt) &&
   Number.isFinite(value.expiresAt) && typeof value.currency === 'string' && isCents(value.perOperation) && isCents(value.perTest) && isCents(value.total) && isCents(value.spent) &&
   (value.production === null || typeof value.production === 'string') && isSign(value.sign);
+
+const isUnoffered = (value: unknown): value is State['unoffered'][number] => record(value) && isScope(value) && Number.isSafeInteger(value.count);
 
 const sameScope = (one: PermissionScope, other: PermissionScope) =>
   one.projectId === other.projectId && one.origin === other.origin && one.account === other.account;
@@ -155,9 +162,10 @@ export class PermissionStore {
     if (text === undefined) return undefined;
     try {
       if (digestOf(text) !== anchor.digest) return undefined;
-      const { grants, flows, sites = [] } = JSON.parse(text) as Record<string, unknown>;
+      const { grants, flows, sites = [], queries = [], unoffered = [] } = JSON.parse(text) as Record<string, unknown>;
       return Array.isArray(grants) && grants.every(isGrant) && Array.isArray(flows) && flows.every(isFlow) &&
-        Array.isArray(sites) && sites.every(isSite) ? { grants, flows, sites } : undefined;
+        Array.isArray(sites) && sites.every(isSite) && Array.isArray(queries) && queries.every(isQueryGrant) &&
+        Array.isArray(unoffered) && unoffered.every(isUnoffered) ? { grants, flows, sites, queries, unoffered } : undefined;
     } catch { return undefined; }
   }
 
@@ -171,10 +179,10 @@ export class PermissionStore {
       // Otro proceso puede estar entre sus dos escrituras: se mira de nuevo antes de negar.
       if (state || attempt === 3) {
         const alive = this.alive(state ?? EMPTY, this.now(anchor));
-        const { grants, flows, sites } = state ?? EMPTY;
+        const { grants, flows, sites, queries } = state ?? EMPTY;
         // Consultar también gasta tiempo: sin guardar la hora, atrasar el reloj devolvería lo caducado.
-        if (anchor && grants.length + flows.length + sites.length > 0 &&
-            (this.now(anchor) - anchor.clock >= CLOCK_STEP_MS || alive.grants.length < grants.length || alive.flows.length < flows.length || alive.sites.length < sites.length)) {
+        if (anchor && grants.length + flows.length + sites.length + queries.length > 0 &&
+            (this.now(anchor) - anchor.clock >= CLOCK_STEP_MS || alive.grants.length < grants.length || alive.flows.length < flows.length || alive.sites.length < sites.length || alive.queries.length < queries.length)) {
           await this.update(current => ({ state: current })).catch(() => undefined);
         }
         return { ...alive, withdrawn: anchor?.withdrawn ?? '' };
@@ -185,9 +193,9 @@ export class PermissionStore {
 
   private now(anchor: Anchor | undefined): number { return Math.max(this.clock(), anchor?.clock ?? 0); }
 
-  private alive({ grants, flows, sites }: State, now: number): State {
+  private alive({ grants, flows, sites, queries, unoffered }: State, now: number): State {
     const open = sites.filter(item => item.expiresAt > now);
-    return { grants: grants.filter(item => item.expiresAt === null || item.expiresAt > now), sites: open,
+    return { grants: grants.filter(item => item.expiresAt === null || item.expiresAt > now), sites: open, queries: queries.filter(item => item.expiresAt > now), unoffered,
       flows: flows.filter(item => item.expiresAt > now && (item.siteId === undefined || open.some(site => site.siteId === item.siteId && sameScope(site, item)))) };
   }
 
@@ -297,7 +305,7 @@ export class PermissionStore {
   grantSite(scope: PermissionScope, site: Omit<SiteGrant, keyof PermissionScope | 'grantedAt' | 'expiresAt' | 'spent'>, ttlMs: number, mark: string): Promise<void> {
     return this.update((state, withdrawn, now) => {
       if (withdrawn !== mark) throw new Error('permission_withdrawn_meanwhile');
-      return { state: { ...this.withoutSite(state, scope), sites: [...state.sites.filter(item => !sameScope(item, scope)),
+      return { state: { ...state, ...this.withoutSite(state, scope), sites: [...state.sites.filter(item => !sameScope(item, scope)),
         { projectId: scope.projectId, origin: scope.origin, account: scope.account, ...site, spent: '0', grantedAt: now, expiresAt: now + ttlMs }] } };
     });
   }
@@ -308,10 +316,10 @@ export class PermissionStore {
 
   /** Se van el sitio, sus pruebas y los tipos de acción que se dieron para ellas. Los formularios abiertos ya no conceden. */
   revokeSite(scope: PermissionScope): Promise<void> {
-    return this.withdraw(state => ({ withdrawn: randomUUID(), state: this.withoutSite(state, scope) }));
+    return this.withdraw(state => ({ withdrawn: randomUUID(), state: { ...state, ...this.withoutSite(state, scope) } }));
   }
 
-  private withoutSite({ grants, flows, sites }: State, scope: PermissionScope): State {
+  private withoutSite({ grants, flows, sites }: State, scope: PermissionScope): Pick<State, 'grants' | 'flows' | 'sites'> {
     const gone = new Set(flows.filter(item => item.siteId !== undefined && sameScope(item, scope)).map(item => item.flowId));
     return { sites: sites.filter(item => !sameScope(item, scope)), flows: flows.filter(item => !gone.has(item.flowId)),
       grants: grants.filter(item => item.flowId === undefined || !gone.has(item.flowId)) };
@@ -339,8 +347,9 @@ export class PermissionStore {
 
   /** Retira tipos de acción. Los flujos de esa cuenta que los usan se retiran enteros. */
   revoke(scope: PermissionScope, effects: readonly Effect[] = EFFECTS): Promise<void> {
-    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+    return this.withdraw(({ grants, flows, sites, queries, unoffered }) => ({ withdrawn: randomUUID(), state: {
       sites: sites.filter(item => !sameScope(item, scope) || effects.length < EFFECTS.length),
+      queries: queries.filter(item => !sameScope(item, scope) || effects.length < EFFECTS.length), unoffered,
       grants: grants.filter(item => !(sameScope(item, scope) && effects.includes(item.effect))),
       flows: flows.filter(item => !(sameScope(item, scope) && item.actions.some(action => effects.includes(action.effect)))),
     } }));
@@ -348,17 +357,78 @@ export class PermissionStore {
 
   /** Con el flujo se van los tipos de acción que se dieron para él. */
   revokeFlow(flowId: string): Promise<void> {
-    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: { sites, grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
+    return this.withdraw(({ grants, flows, ...rest }) => ({ withdrawn: randomUUID(), state: { ...rest, grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
   }
 
   /** Al borrar un proyecto, sus permisos se van con él. */
   async forgetProject(projectId: string): Promise<void> {
     // `existsSync` también dice que no cuando el archivo está ocupado.
     try { lstatSync(this.file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; }
-    await this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+    await this.withdraw(({ grants, flows, sites, queries, unoffered }) => ({ withdrawn: randomUUID(), state: {
       sites: sites.filter(item => item.projectId !== projectId),
+      queries: queries.filter(item => item.projectId !== projectId), unoffered: unoffered.filter(item => item.projectId !== projectId),
       grants: grants.filter(item => item.projectId !== projectId), flows: flows.filter(item => item.projectId !== projectId),
     } }));
+  }
+
+  /** Lo propuesto y lo aceptado para esa cuenta. Solo deja pasar algo lo que tiene huellas. */
+  async queries(scope: PermissionScope): Promise<readonly QueryGrant[]> { return (await this.read()).queries.filter(item => sameScope(item, scope)); }
+  async unoffered(scope: PermissionScope): Promise<number> { return (await this.read()).unoffered.find(item => sameScope(item, scope))?.count ?? 0; }
+
+  /** Sustituye a las propuestas anteriores de esa cuenta. No autoriza nada. */
+  async proposeQueries(scope: PermissionScope, faces: readonly QueryFace[], unoffered: number): Promise<string[]> {
+    const own = { projectId: scope.projectId, origin: scope.origin, account: scope.account };
+    const ids = faces.map(() => randomUUID());
+    await this.update((state, _withdrawn, now) => ({ state: { ...state,
+      unoffered: [...state.unoffered.filter(item => !sameScope(item, scope)), ...(unoffered ? [{ ...own, count: unoffered }] : [])],
+      queries: [...state.queries.filter(item => !sameScope(item, scope) || item.accepted), ...faces.map((face, at): QueryGrant => ({ ...own, ...face, queryId: ids[at], accepted: false,
+        fingerprints: [], since: now, expiresAt: now + PROPOSAL_MS, sent: 0, openSince: null }))] } }));
+    return ids;
+  }
+
+  /** Solo debe llamarse con una respuesta de la persona. Lo que no marcó deja de estar propuesto. */
+  acceptQueries(scope: PermissionScope, shown: readonly string[], chosen: readonly string[], mark: string): Promise<void> {
+    return this.update((state, withdrawn, now) => {
+      if (withdrawn !== mark) throw new Error('permission_withdrawn_meanwhile');
+      const own = (item: QueryGrant) => sameScope(item, scope) && !item.accepted;
+      // Otra exploración pudo cambiar la lista mientras la persona la leía.
+      if (!shown.every(id => state.queries.some(item => own(item) && item.queryId === id))) throw new Error('queries_changed_meanwhile');
+      return { state: { ...state, queries: state.queries.filter(item => !own(item) || !shown.includes(item.queryId) || chosen.includes(item.queryId))
+        .map(item => (own(item) && chosen.includes(item.queryId) ? { ...item, accepted: true, since: now, expiresAt: now + QUERY_MS } : item)) } };
+    });
+  }
+
+  /** Las huellas llegan de la memoria de quien exploró, una sola vez y solo para lo ya aceptado. */
+  bindQueries(scope: PermissionScope, fingerprints: ReadonlyMap<string, readonly string[]>): Promise<void> {
+    return this.update(state => ({ state: { ...state, queries: state.queries.map(item => {
+      const found = sameScope(item, scope) && item.accepted && !item.fingerprints.length ? fingerprints.get(item.queryId) : undefined;
+      return found?.length === item.variants ? { ...item, fingerprints: found } : item;
+    }) } }));
+  }
+
+  /** Justo antes de que salga. Lanza si ya no está permitida, o si de la anterior nunca se supo. */
+  async startQuery(scope: PermissionScope, queryId: string, fingerprint: string): Promise<void> {
+    let lost = false;
+    await this.update((state, _withdrawn, now) => {
+      const found = state.queries.find(item => item.queryId === queryId && sameScope(item, scope));
+      if (!found?.accepted || !found.fingerprints.includes(fingerprint)) throw new Error('query_not_accepted');
+      if (found.openSince !== null) {
+        lost = now - found.openSince >= LOST_MS;
+        throw new Error('query_without_answer');
+      }
+      return { state: { ...state, queries: state.queries.map(item => (item === found ? { ...item, sent: item.sent + 1, openSince: now } : item)) } };
+    }).catch(async (error: unknown) => {
+      if (lost) await this.revokeQueries(scope, [queryId]);
+      throw error;
+    });
+  }
+  endQuery(scope: PermissionScope, queryId: string): Promise<void> {
+    return this.update(state => ({ state: { ...state, queries: state.queries.map(item => (item.queryId === queryId && sameScope(item, scope) ? { ...item, openSince: null } : item)) } }));
+  }
+
+  /** Vale al instante, también con una exploración en marcha. Sin lista, todas. */
+  revokeQueries(scope: PermissionScope, ids?: readonly string[]): Promise<void> {
+    return this.withdraw(state => ({ withdrawn: randomUUID(), state: { ...state, queries: state.queries.filter(item => !sameScope(item, scope) || (ids !== undefined && !ids.includes(item.queryId))) } }));
   }
 
   async list(scope: PermissionScope): Promise<Array<{ effect: Effect; grantedAt: number; expiresAt: number | null }>> {

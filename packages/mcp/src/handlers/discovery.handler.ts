@@ -690,11 +690,18 @@ export class DiscoveryHandler implements IMcpToolHandler {
         return blocked('inventory_required', 'Lee primero la página de entrada: llama a qap_discover sin visit y elige entre los enlaces anotados.');
       }
       const redact = appService && appProject ? await projectRedaction(appService, appProject.project_id, root) : undefined;
+      const queries = initialInventory && useSpaMode && appProject && redact ? await this.dependencies.openQueries?.({
+        scope: { projectId: appProject.project_id, origin: baseOrigin, account: authenticated_session ? resolvedProfileRecord?.label ?? resolvedProfileName ?? '' : null },
+        production: env.entity.is_production === true || appService!.isProductionAddress(baseOrigin), isSecret: text => redact(text) !== text,
+      }).catch(() => undefined) : undefined;
       const chosen = new Map<string, string>();
+      // A section that was already read is worth another look only when some of its data can get through now.
+      const reopened = new Set<string>();
       const selection = visit?.map(item => {
         const key = addressKey(item.path);
         const noted = previous!.routes.find(route => route.authorized_pathname && addressKey(route.authorized_pathname) === key);
-        const estado = !noted ? 'no_anotada' : noted.state === 'blocked' ? 'descartada' : noted.state !== 'candidate' ? 'ya_revisada'
+        if (noted && queries?.usable && (noted.state === 'visited' || noted.state === 'inconclusive') && !actionPathnames.some(path => addressKey(path) === key)) reopened.add(noted.authorized_pathname!);
+        const estado = !noted ? 'no_anotada' : reopened.has(noted.authorized_pathname!) ? 'elegida' : noted.state === 'blocked' ? 'descartada' : noted.state !== 'candidate' ? 'ya_revisada'
           : noted.resumable || (isChoosable(noted) && !actionPathnames.some(path => addressKey(path) === key)) ? 'elegida' : 'no_se_puede_abrir';
         if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, sanitizeDossierText((redact ?? String)(item.reason), 200) ?? 'elegida');
         return { path: estado === 'no_anotada' ? sanitizeTargetPathname(item.path) : noted!.authorized_pathname, estado,
@@ -704,7 +711,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
         return blocked('sections_not_available', 'Elige solo direcciones de onboarding_inventory.enlaces_anotados. No se abrió ninguna página.',
           { seleccion: selection, onboarding_inventory: initialInventoryCoverage(previous) });
       }
-      const pendingRoutes = previous?.routes.flatMap(route => route.state === 'candidate' && route.authorized_pathname && (route.resumable || chosen.has(route.authorized_pathname))
+      const pendingRoutes = previous?.routes.flatMap(route => route.authorized_pathname && (route.state === 'candidate' ? route.resumable || chosen.has(route.authorized_pathname) : reopened.has(route.authorized_pathname))
         ? [{ pathname: route.authorized_pathname, depth: Math.min(route.depth, 1) }] : []);
       const verifyEntry = Boolean(previous && !pendingRoutes?.length && authenticated_session);
       const rereadEntry = verifyEntry || (previous && visit?.length === 0);
@@ -726,7 +733,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
       } : baseLimits;
       // A page may print the password, or the account name when both are the same.
       const originInventory = initialInventory && config.navigationOrigin === baseOrigin;
-      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap, ...(redact ? { redact } : {}),
+      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap, ...(redact ? { redact } : {}), ...(queries ? { writes: queries } : {}),
         followEntryRedirects: Boolean((entryInventory || initialInventory) && config.navigationOrigin === baseOrigin &&
           env.entity.is_production !== true),
         ...(initialInventory ? { inventory: {
@@ -734,7 +741,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           noteLinksOnly: true,
           actionPathnames,
           frontier: pendingRoutes?.length ? pendingRoutes : undefined,
-          inspectedPathnames: previous?.routes.flatMap(route => route.state !== 'candidate' && route.authorized_pathname &&
+          inspectedPathnames: previous?.routes.flatMap(route => route.state !== 'candidate' && route.authorized_pathname && !reopened.has(route.authorized_pathname) &&
             (!rereadEntry || Boolean(pendingRoutes?.length) || route.authorized_pathname !== inventoryEntryPath)
             ? [route.authorized_pathname] : []) ?? [],
         } } : {}),
@@ -743,6 +750,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
         authorization: navigationAuthorization, limits, signal: context.signal,
         isolation, authenticated_session,
       });
+      const queryResult = await queries?.finish().catch(() => undefined);
       const publishDiscovery = async (): Promise<CallToolResult> => {
       if (!guard()) return blocked('workspace_persistent_authority_required');
       if (initialInventory && inventoryHead()?.revision_id !== headBefore?.revision_id) {
@@ -1218,6 +1226,8 @@ export class DiscoveryHandler implements IMcpToolHandler {
         ...(discoveryRevisionId ? { discovery_revision_id: discoveryRevisionId, discovery_reused: discoveryReused, discovery_dossier: discoveryDossierSummary } : {}),
         ...(appServiceMod ? { service_module: { module_id: appServiceMod.module_id, key: appServiceMod.key, status: appServiceMod.status } } : {}),
         ...(selection ? { seleccion: selection } : {}),
+        ...(queryResult && (queryResult.propuestas || queryResult.sin_ofrecer || queryResult.retiradas.length) ? { consultas_que_viajan_como_envio: { ...queryResult,
+          ...(queryResult.propuestas ? { siguiente: 'Devuélvelo al orquestador: con qap_permisos, accion "permitir_consultas", la persona dice cuáles pueden salir.' } : {}) } } : {}),
         ...(onboardingInventory ? { onboarding_inventory: onboardingInventory, siguiente_accion: inventoryAction } : {}),
         association_next_safe_action: inventoryAction?.descripcion ?? (isPlannedModule
           ? 'El módulo ya está en el alcance. Consulta qap_status para continuar en el orden del plan.'

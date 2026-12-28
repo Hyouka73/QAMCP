@@ -160,6 +160,7 @@ import { withoutCredentials, withNotice, type CredentialNotice } from './handler
 import { askProjectDeletion, askPrune } from './person-confirmation.js';
 import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
 import { PermissionStore } from './roles/permission-store.js';
+import { queryOpener, type OpenQueries } from './queries/query-source.js';
 import { parseRole } from './roles/policy.js';
 import { noWindowAccessAuthorizer, noWindowLogin, noWindowPrompt, noWindowWorkspaceAuthorizer } from './roles/no-windows.js';
 import { projectDirectory } from './roles/project-directory.js';
@@ -365,6 +366,8 @@ export interface McpServerOptions extends StateDependencies {
   readonly hostAuthRegistryPath?: string;
   readonly authAuthorizations?: readonly PersistedAuthAuthorization[];
   readonly allowSpaReadOnly?: boolean;
+  /** Solo con el rol explorador. */
+  readonly openQueries?: OpenQueries;
   readonly authorizationPersistencePath?: string;
   readonly sessionPersistenceKey?: string;
   readonly authorizationTtlMs?: number;
@@ -530,6 +533,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     provisionalInventory: options.provisionalInventory ?? Boolean(options.workspaceBootstrap),
     allowSpaReadOnly: options.allowSpaReadOnly ?? Boolean(options.workspaceBootstrap || applicationService),
     silentBoundScope: options.silentBoundScope,
+    ...(options.openQueries ? { openQueries: options.openQueries } : {}),
     enforceSessionWorkspace,
     multiProjectRuntime,
     getActiveContext: () => {
@@ -5763,10 +5767,13 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
     : await loadHostComposition();
   try {
     const connected: { server?: Server } = {};
+    const service = composition.options.applicationService;
+    const permissions = role && service ? PermissionStore.fromEnv(process.env, service.credentialProvider) : undefined;
     const server = createMcpServer(role
       ? {
         ...composition.options, noWindows: true, preferHostWorkspaceAuthorizer: false, workspaceAuthorizer: noWindowWorkspaceAuthorizer,
         interactiveAccessAuthorizer: noWindowAccessAuthorizer, testAuthorizer: new ChatTestAuthorizer(() => connected.server),
+        ...(role === 'explorador' && service && permissions ? { openQueries: queryOpener(permissions, service.credentialProvider) } : {}),
       }
       : composition.options);
     connected.server = server;
@@ -5811,10 +5818,9 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
     });
 
     const stdio = new StdioServerTransport();
-    const service = composition.options.applicationService;
     if (role && !service) throw new Error('QAP_ROLE necesita el registro de proyectos de QAP.');
-    await server.connect(role && service
-      ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env, service.credentialProvider), server, projectDirectory(service),
+    await server.connect(role && service && permissions
+      ? new RoleTransport(stdio, role, permissions, server, projectDirectory(service),
         effectsEnabled(process.env) ? flowSource(service) : undefined) : stdio);
     console.error('[QAP MCP Server] Stdio ready', {
       pid: process.pid,

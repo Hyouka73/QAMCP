@@ -56,6 +56,8 @@ export interface StateDependencies {
   readonly provisionalInventory?: boolean;
   /** Allow bounded read-only same-origin SPA discovery via host composition. */
   readonly allowSpaReadOnly?: boolean;
+  /** Deja salir, al explorar, los envíos que la persona aceptó como consultas. Sin esto no sale ninguno. */
+  readonly openQueries?: import('../queries/query-source.js').OpenQueries;
   /** Silently resolve non-production, same-origin QA scope from host-bound roots without interactive dialogs. */
   readonly silentBoundScope?: boolean;
   readonly enforceSessionWorkspace?: boolean;
