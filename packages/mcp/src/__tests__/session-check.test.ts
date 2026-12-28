@@ -2,8 +2,10 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { SIGN_IN_BROWSER_ARGS } from '@qap/auth';
 import type { AuthProfile } from '@qap/shared';
-import { afterEach, expect, it } from 'vitest';
+import { chromium } from 'playwright-core';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { captureVerifiedPassword } from '../verified-handoff.js';
 
@@ -53,7 +55,10 @@ const sends = (log: string[]) => log.filter(line => line.startsWith('POST')).len
 it('confirma la sesión de un panel con contenido flotante y peticiones canceladas', async () => {
   const { enter, log } = await system({ panel: response => page(response, FLOATING +
     '<script>for (let i = 0; i < 40; i++) { const c = new AbortController(); fetch("/x" + i, { signal: c.signal }).catch(() => {}); setTimeout(() => c.abort(), i % 4); }</script>') });
+  const launch = vi.spyOn(chromium, 'launch');
   expect(await enter()).toMatchObject({ verificationPath: '/panel', state: { cookies: [{ name: 'sid' }] } });
+  // Over HTTP/2 the browser itself would send the password again after a cut.
+  expect(launch.mock.calls.map(([options]) => options?.args)).toEqual([[...SIGN_IN_BROWSER_ARGS]]);
   expect(sends(log)).toBe(1);
 }, 60_000);
 

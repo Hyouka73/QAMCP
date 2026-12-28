@@ -1,5 +1,11 @@
 import type { Page } from 'playwright-core';
 
+/**
+ * For every browser that sends a password. When a connection is cut, Chromium repeats a request by itself over HTTP/2 and HTTP/3, and one
+ * connection per request does not avoid it there.
+ */
+export const SIGN_IN_BROWSER_ARGS: readonly string[] = ['--disable-http2', '--disable-quic'];
+
 /** Restrict an isolated Chromium context to a single page and exact HTTP origin. */
 export async function restrictChromiumPage(page: Page, origin: string, readOnly = false,
   allowedUrls?: ReadonlySet<string>, refusesPage?: (url: string) => boolean,

@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { createSecureServer, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import { restrictChromiumPage } from '../scoped-browser.js';
+import { executeAutoLogin } from '../modes/auto-login.js';
+import { restrictChromiumPage, SIGN_IN_BROWSER_ARGS } from '../scoped-browser.js';
 
 const PAGES: Record<string, string> = {
   lecturas: 'for (let i = 0; i < 40; i++) { const c = new AbortController(); fetch("/dato?n=" + i, { signal: c.signal }).catch(() => {}); setTimeout(() => c.abort(), i % 4); }',
@@ -70,3 +73,37 @@ it('se cierra todo si el control de las peticiones falla por otro motivo', async
   await ask();
   expect(closed).toBe(1);
 });
+
+it.each([
+  ['cierra la conexión', (stream: ServerHttp2Stream) => stream.session?.destroy()],
+  ['rechaza la petición', (stream: ServerHttp2Stream) => stream.close(7)],
+  ['pide HTTP/1.1', (stream: ServerHttp2Stream) => stream.close(13)],
+])('la contraseña sale una sola vez si un sistema con HTTP/2 %s', async (_, cut) => {
+  const file = (name: string) => readFileSync(new URL(`../../../playwright-adapter/test/fixtures/recon-tls/${name}`, import.meta.url));
+  const form = '<form method="post" action="/login"><input name="email"><input type="password" name="password"><button type="submit">Iniciar sesión</button></form>';
+  let sends = 0;
+  const secure = createSecureServer({ key: file('test-only.key'), cert: file('test-only.pem'), allowHTTP1: true });
+  secure.on('session', session => session.on('error', () => undefined));
+  secure.on('stream', (stream: ServerHttp2Stream, headers) => {
+    stream.on('error', () => undefined);
+    if (headers[':method'] !== 'POST') { stream.respond({ ':status': 200, 'content-type': 'text/html' }); stream.end(form); return; }
+    sends++;
+    stream.once('data', () => cut(stream));
+  });
+  secure.on('request', (request, response) => {
+    if (request.httpVersionMajor === 2) return;
+    if (request.method !== 'POST') { response.setHeader('content-type', 'text/html'); response.end(form); return; }
+    sends++;
+    request.once('data', () => request.socket.destroy());
+  });
+  await new Promise<void>(resolve => secure.listen(0, '127.0.0.1', resolve));
+  const address = `https://127.0.0.1:${(secure.address() as AddressInfo).port}`;
+  const own = await chromium.launch({ headless: true, args: [...SIGN_IN_BROWSER_ARGS] });
+  try {
+    const context = await own.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    await expect(executeAutoLogin({ id: 'qa', role: 'qa', env: 'local', login_route: address + '/login', login_mode: 'auto', verified: false } as never,
+      { username: 'qa', password: 'girasol-Tz4471' }, context, { origin: address, timeoutMs: 6000, onLanding: () => undefined }))
+      .rejects.toMatchObject({ reason: 'login_outcome_unknown' });
+    expect(sends).toBe(1);
+  } finally { await own.close(); secure.close(); }
+}, 40_000);

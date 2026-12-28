@@ -1,4 +1,4 @@
-import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage,
+import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage, SIGN_IN_BROWSER_ARGS,
   type AutoLoginFailureReason, type AuthCredentials, type StorageState } from '@qap/auth';
 import { isAuthPath, launchOwnBrowser, restoreTabStorage, type AuthProfile, type TabStorage } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
@@ -177,7 +177,7 @@ async function waitForLogin(page: Page, request: HandoffRequest, deadline: numbe
 
 async function openBrowser(headless: boolean, signal: AbortSignal): Promise<Browser | undefined> {
   if (signal.aborted) return undefined;
-  try { return await launchOwnBrowser(channel => chromium.launch({ ...(channel ? { channel } : {}), headless, timeout: 10_000 })); }
+  try { return await launchOwnBrowser(channel => chromium.launch({ ...(channel ? { channel } : {}), headless, timeout: 10_000, args: [...SIGN_IN_BROWSER_ARGS] })); }
   catch { return undefined; }
 }
 
