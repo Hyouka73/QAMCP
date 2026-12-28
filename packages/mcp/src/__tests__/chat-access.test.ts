@@ -51,6 +51,7 @@ interface Rig {
   site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd' }; answer: Answer;
   connect(options?: { forms?: boolean }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
+  call(name: string, args?: Record<string, unknown>): Promise<Record<string, any>>;
   close(): Promise<void>;
 }
 let rig: Rig | undefined;
@@ -113,8 +114,9 @@ async function setup(): Promise<Rig> {
           ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) },
       }));
     },
-    async start(args = {}) {
-      const text = toolText(await client!.callTool({ name: 'qap_start', arguments: { targetPath: workspace, ...args } }, undefined, { timeout: 120_000 }));
+    start: args => self.call('qap_start', args),
+    async call(name, args = {}) {
+      const text = toolText(await client!.callTool({ name, arguments: { targetPath: workspace, ...args } }, undefined, { timeout: 120_000 }));
       expect(text).not.toContain('7291');
       return JSON.parse(text) as Record<string, any>;
     },
@@ -266,5 +268,18 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.forms).toHaveLength(2); // It may be another account, so the person is asked again.
     await rig.connect();
     expect(await rig.start()).toMatchObject({ autenticacion: { status: 'reused' } });
+  }, 180_000);
+
+  it('con sesión iniciada también anota primero y abre solo lo elegido', async () => {
+    rig = await setup();
+    const first = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    expect(first.onboarding_inventory, JSON.stringify(first.onboarding_inventory)).toMatchObject({ choice_pending: true, inspected_routes: 1,
+      enlaces_anotados: [{ nombre: 'Pedidos', direccion: '/pedidos' }] });
+    expect(first.siguiente_accion).toMatchObject({ tool: 'qap_discover', parametros: { profile: first.autenticacion.profile } });
+    const { parametros } = first.siguiente_accion;
+    expect(await rig.call('qap_discover', { ...parametros, path: rig.url + '/pedidos' })).toMatchObject({ code: 'address_not_noted' });
+    const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos con ' + PASSWORD }] });
+    expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    expect(written(rig.base)).not.toContain('7291');
   }, 180_000);
 });

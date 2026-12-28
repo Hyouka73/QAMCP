@@ -56,12 +56,16 @@ export interface CrawlerDependencies {
   /** Host-derived frontier and checkpoints. Origin expansion requires distinct host consent. */
   inventory?: {
     followObservedNavigation: boolean;
+    /** Observed links are written down and never opened: only the entry page and the frontier chosen by the host are. */
+    noteLinksOnly?: boolean;
     frontier?: ReadonlyArray<{ pathname: string; depth: number }>;
     inspectedPathnames: readonly string[];
     /** Pathnames that an earlier exploration noted as actions. No spelling of them is opened. */
     actionPathnames?: readonly string[];
   };
 }
+/** Where a link was seen. Links inside forms, disabled ones or those that run code have no place: they cannot be chosen. */
+export type ObservedLinkPlace = 'menu' | 'menu_plegado' | 'contenido' | 'pagina' | 'redireccion';
 export interface ObservedControl {
   index: number;
   tag: string;
@@ -85,6 +89,9 @@ export interface CrawlerRoute {
   observed_public_pathname?: string;
   reason?: string;
   resumable?: boolean;
+  /** Visible name and place of the first link that leads here, so that the host can choose it. */
+  link_name?: string;
+  link_place?: ObservedLinkPlace;
   http_status?: number;
   view_id?: string;
 }

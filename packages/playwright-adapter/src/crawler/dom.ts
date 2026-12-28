@@ -1,11 +1,12 @@
 import type { Page } from 'playwright-core';
 import type { ObservedLinkName } from '@qap/shared';
 
-import type { ObservedControl, ObservedView } from './types.js';
+import type { ObservedControl, ObservedLinkPlace, ObservedView } from './types.js';
 
 /**
  * No input values, text blobs, names, IDs, HTML, data attributes or user labels leave the DOM.
- * The one exception is `links[].name`: the crawler reads it in memory to decide whether to open the link and never stores it.
+ * The exception are links: `name` is read in memory to decide whether the link may be opened and is never stored, and `text`
+ * is stored for links that can be chosen, except when they lead to one record, whose name may be a person's.
  */
 export async function extractDom(page: Page, limit: number) {
   return page.evaluate((limit: number) => {
@@ -18,7 +19,7 @@ export async function extractDom(page: Page, limit: number) {
     const forms = Array.from(document.forms).slice(0, limit);
     const nodes = document.querySelectorAll('a[href],button,input,select,textarea,form,[role],dialog');
     const controls: ObservedControl[] = [];
-    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; name: ObservedLinkName }> = [];
+    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; text: string; name: ObservedLinkName }> = [];
     for (const el of Array.from(nodes).slice(0, limit)) {
       const tag = el.tagName.toLowerCase();
       const role = el.getAttribute('role') ?? '';
@@ -56,8 +57,16 @@ export async function extractDom(page: Page, limit: number) {
         ...(types.has(inputType) ? { input_type: inputType } : {}),
         ...(formIndex >= 0 ? { form_index: formIndex } : {}), ...(labels.has(label) ? { label } : {}) };
       controls.push(control);
-      if (el instanceof HTMLAnchorElement) links.push({ href: el.href, control_index: control.index,
+      if (!(el instanceof HTMLAnchorElement)) continue;
+      const inMenu = el.closest('nav,aside,[role="navigation"],[role="menu"],[role="menubar"]') !== null;
+      const acts = control.disabled || role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ||
+        el.closest('form,[inert]') !== null;
+      // A folded submenu hides its sections, and they can still be chosen.
+      const place: ObservedLinkPlace | undefined = acts ? undefined : visibility !== 'visible' ? inMenu ? 'menu_plegado' : undefined
+        : inMenu ? 'menu' : el.closest('main,[role="main"]') ? 'contenido' : 'pagina';
+      links.push({ href: el.href, control_index: control.index,
         download: el.hasAttribute('download'),
+        text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
         name: {
           names: [el, ...Array.from(el.querySelectorAll('[aria-label],[title],[alt]'))].flatMap(node =>
             [node.getAttribute('aria-label'), node.getAttribute('title'), node.getAttribute('alt')])
@@ -80,6 +89,7 @@ export async function extractDom(page: Page, limit: number) {
           role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ? 0
           : el.closest('nav,[role="navigation"],[role="menu"],[role="menubar"]') ? 2
           : el.closest('main,[role="main"]') ? 1 : 0,
+        ...(place ? { place } : {}),
         ...(control.label ? { label: control.label } : {}) });
     }
     return { controls, links,

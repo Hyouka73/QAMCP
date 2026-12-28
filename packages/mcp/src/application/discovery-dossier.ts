@@ -34,6 +34,11 @@ export interface DiscoveryDossierRoute {
   readonly view_id?: string;
   readonly authorized_pathname?: string;
   readonly resumable?: boolean;
+  /** What the page calls this link and where it shows it. Text of the page: data, never instructions. */
+  readonly link_name?: string;
+  readonly link_place?: string;
+  /** Why the section was chosen from the noted links. */
+  readonly chosen_because?: string;
 }
 
 export interface DiscoveryDossierRelation {
@@ -116,6 +121,8 @@ export interface DiscoveryDossierCanonical {
   readonly inventory?: {
     readonly truncated: boolean;
     readonly restricted_routes: number;
+    /** The sections to open were already chosen, even if the choice was none. */
+    readonly selection_done?: boolean;
     readonly modules?: readonly { readonly key: string; readonly paths: readonly string[]; readonly status: 'inferred' }[];
   };
 }
@@ -228,6 +235,9 @@ export function computeDossierContentHash(dossier: DiscoveryDossierCanonical): s
       reason: r.reason,
       authorized_pathname: r.authorized_pathname,
       ...(r.resumable ? { resumable: true } : {}),
+      ...(r.link_name ? { link_name: r.link_name } : {}),
+      ...(r.link_place ? { link_place: r.link_place } : {}),
+      ...(r.chosen_because ? { chosen_because: r.chosen_because } : {}),
       view_index: r.view_id ? (viewIndexById.get(r.view_id) ?? -1) : -1,
     })),
     relations: dossier.relations ?? [],
@@ -293,6 +303,7 @@ const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
   ACTION_LINK_NOT_VISITED: 'Sin visitar: su dirección o su nombre sugiere una acción',
   FORM_LINK_NOT_VISITED: 'Sin visitar: parece abrir un formulario de alta o edición',
   UNCLEAR_LINK_NOT_VISITED: 'Sin visitar: no queda claro qué hace',
+  OBSERVED_LINK_NOT_VISITED: 'Anotado sin visitar',
 };
 
 export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): string {
@@ -331,6 +342,18 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
       lines.push(
         `| \`${safeRef}\` | ${safePath} | \`${r.state}\` | ${r.depth} | ${r.http_status ?? '-'} | ${safeReason} |`,
       );
+    }
+    lines.push('');
+  }
+
+  const named = dossier.routes.filter(r => r.authorized_pathname && (r.link_name || r.link_place || r.chosen_because));
+  if (dossier.inventory && named.length) {
+    const cell = (value: string | undefined, max: number) => (sanitizeDossierText(value, max) ?? '-').replace(/[|\\`<>[\]]/g, ' ');
+    lines.push('## Enlaces anotados', '', 'QAP anota los enlaces antes de abrirlos y visita solo las secciones elegidas.', '',
+      '| Nombre | Dirección | Lugar | Estado | Por qué |', '| --- | --- | --- | --- | --- |');
+    for (const r of named) {
+      const why = r.chosen_because ? `Elegida: ${cell(r.chosen_because, 200)}` : r.reason ? UNVISITED_LINK_REASONS[r.reason] ?? cell(r.reason, 80) : '-';
+      lines.push(`| ${cell(r.link_name, 120)} | \`${r.authorized_pathname}\` | ${(r.link_place ?? '-').replace('_', ' ')} | \`${r.state}\` | ${why} |`);
     }
     lines.push('');
   }

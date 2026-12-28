@@ -321,6 +321,19 @@ export class BlackBoxCrawler {
               result.warnings.push('AUTH_SESSION_INVALID');
               break navigation;
             }
+            if (inventory?.noteLinksOnly && !allowEntryRedirect && next.origin === target.origin && !next.search && !enqueued.has(next.href)) {
+              if (linkKey(next) === linkKey(current)) discoveredNavigation.add(next.href); // Only the final slash or the case changed.
+              else if (inventoryPath(next) && printable(next) && !knownActions.has(linkKey(next)) && !unsafeLinks.has(linkKey(next))) {
+                // The chosen section leads to another page: note it instead of following.
+                result.relations.push({ from: route.route, to: destination.route, kind: 'http_redirect' });
+                route.state = 'redirected';
+                if (destination.state === 'candidate') {
+                  destination.reason = 'OBSERVED_LINK_NOT_VISITED';
+                  destination.link_place ??= 'redireccion';
+                }
+                continue navigation;
+              }
+            }
             try { authorize(next); } catch { destination.state = 'blocked'; destination.reason = 'SCOPE_BLOCKED'; throw new ReconnaissanceError('SCOPE_BLOCKED'); }
             result.relations.push({ from: route.route, to: destination.route, kind: 'http_redirect' });
             route.state = 'redirected';
@@ -409,7 +422,13 @@ export class BlackBoxCrawler {
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const candidate = recordNavigation(linked, item.depth + 1);
-            if (inventory?.followObservedNavigation && link.navigation && !link.download &&
+            if (inventory && linked.origin === target.origin && printable(linked)) {
+              const name = link.text || link.name.names[0];
+              // "/clientes/17" is one record: its name may belong to a person.
+              if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
+              if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
+            }
+            if (inventory?.followObservedNavigation && !inventory.noteLinksOnly && link.navigation && !link.download &&
               linked.origin === target.origin && inventoryPath(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
             const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
             if (risk && candidate.state === 'candidate') {
@@ -431,6 +450,10 @@ export class BlackBoxCrawler {
                   candidate.state = 'blocked'; candidate.reason = 'SCOPE_OR_UNSAFE_LINK';
                 }
               }
+            }
+            if (inventory?.noteLinksOnly && !enqueued.has(linked.href)) {
+              permitted = false;
+              if (candidate.state === 'candidate') candidate.reason = 'OBSERVED_LINK_NOT_VISITED';
             }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });

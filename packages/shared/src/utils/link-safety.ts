@@ -74,7 +74,7 @@ const EN_VERBS = ('abort accept accrue activate adjust allocate apply approve ar
   'overwrite pause pay process print promote prune publish provision pull purge push quit reboot rebuild redeem reject refresh remove reopen reprocess reset resolve retry reverse revoke submit truncate recalculate reconcile refund reimburse remind remit regenerate reindex renew replace reply resend ' +
   'restart restore resume revert rollback rotate run save seed send settle ship shut shutdown sign snooze start stop subscribe suspend swap sync synchronize terminate thaw toggle ' +
   'transfer trash trigger unarchive unblock undo unfollow unfreeze uninstall unlink unlock unmute unpublish unshare update upgrade upload verify void vote waive wipe withdraw').split(' ');
-const EN_FORMS = ['cleanup', 'cron', 'dunning', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset', 'warmup'];
+const EN_FORMS = ['cleanup', 'cron', 'drain', 'dunning', 'fund', 'sms', 'wire', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset', 'warmup'];
 const EN_NOUNS = new Set(['ending', 'shipping']);
 /** What English verbs are usually glued to: "closecase", "cacheclear". */
 const EN_OBJECTS = '(?:account|cache|case|cart|data|db|email|file|invoice|item|job|mail|message|order|password|payment|record|server|service|session|task|token|trash|user)s?';
@@ -152,11 +152,13 @@ const EMBEDDED = new RegExp(`(?<!pr(?=elimin))(?<!(?:gr|m)(?=anul))(?:${EMBEDDED
 /** "clienteelimina": the same verbs closing a longer word. */
 const EMBEDDED_END = /(?:(?<!pr)elimin[ae]|suprime|purga|depura|desactiva|reenvia|rechaza|revoca|restablece|reinicia|ejecuta|notifica|transfiere|destruye|aprueba|timbra)$/;
 /** Several words that only act together. */
-const PHRASE = /(?:^| )(?:(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio))(?: |$)/;
+const PHRASE = /(?:^| )(?:post payments?|(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio))(?: |$)/;
 const CLITIC = /(?:me|se|(?<!n)te)?(?:lo|la|los|las)?$/;
 const EN_SUFFIX = /(?:all|it|me|now)$/;
 
 const MAX_NAME = 500;
+/** No section has an address this long, and reading one takes seconds. */
+const MAX_ADDRESS = 2048;
 const DESTRUCTIVE_ICON = new RegExp('trash|delete|remove|erase|times|xmark|power-?off|sign-?out|log-?out|borrar|eliminar|basura|' +
   '(?:^|[\\s-])(?:bin|ban)(?:$|[\\s-])|(?:^|\\s)(?:[a-z]{2,8}-)?x(?:-(?:lg|circle|square|octagon)[\\w-]*)?(?=\\s|$)', 'i');
 const DESTRUCTIVE_EMOJI = /[\u{1F5D1}\u{1F6AE}\u{1F9F9}\u{274C}\u{274E}\u{2716}\u{2715}\u{23CF}]/u;
@@ -188,6 +190,7 @@ function isAction(word: string): boolean {
 }
 
 export function textRisk(text: string): LinkRisk | undefined {
+  if (text.length > MAX_ADDRESS) return 'ACTION_LINK_NOT_VISITED';
   // "Leer más" only opens a page; "leer" alone can mark something as read.
   const found = words(text.replace(/(?<!\p{L})leer m[aá]s(?!\p{L})/giu, ' '));
   const joined = found.join('');
@@ -203,7 +206,8 @@ const isReceivables = (text: string) => RECEIVABLES.test(words(text).join(' '));
 /** The last segment of the address is that section and nothing before it is an action. */
 function isReceivablesAddress(pathname: string): boolean {
   const segments = decoded(pathname).replace(/\/+$/, '').split('/');
-  return isReceivables(segments.pop() ?? '') && !textRisk(segments.join('/'));
+  // "/factura/7/por-pagar" can change the state of one invoice.
+  return !/\d/.test(segments.join('')) && isReceivables(segments.pop() ?? '') && !textRisk(segments.join('/'));
 }
 
 /** Risk of an address when there is no visible name to compare it with. */
@@ -218,6 +222,7 @@ export function assetNameAllowed(pathname: string): boolean {
 }
 
 function decoded(pathname: string): string {
+  if (pathname.length > MAX_ADDRESS) return pathname;
   let path = pathname;
   try { for (let i = 0; i < 4 && path.includes('%'); i++) path = decodeURIComponent(path); } catch { /* Keep the last readable form. */ }
   return path;
@@ -225,6 +230,7 @@ function decoded(pathname: string): string {
 
 /** One key for every spelling of an address: case, encoding, repeated and final slashes do not make it another page. */
 export function addressKey(pathname: string): string {
+  if (pathname.length > MAX_ADDRESS) return pathname;
   return visible(decoded(pathname)).normalize('NFKC').replace(/\/{2,}/g, '/').replace(/(?<=.)\/+$/, '').toLowerCase();
 }
 
