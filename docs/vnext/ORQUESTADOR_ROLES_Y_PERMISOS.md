@@ -95,7 +95,7 @@ La especificación de MCP prohíbe pedir contraseñas con un formulario (`form`)
 
 ## Acciones con efecto (programadas, sin activar)
 
-Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. No funciona en una instalación normal: la herramienta `qap_flujo` solo existe si el servidor arranca con `QAP_EFECTOS_LOCAL=1`, y aun así solo acepta un sistema en `127.0.0.1` o `localhost`. Falta la auditoría antes de activarlo. Código en `packages/mcp/src/effects/` y `roles/permission-store.ts`.
+Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. No funciona en una instalación normal: la herramienta `qap_flujo` solo existe si el servidor arranca con `QAP_EFECTOS_LOCAL=1`, y aun así solo acepta un sistema en `127.0.0.1` o `localhost`. Para otro sistema hay un segundo interruptor, también apagado, y un permiso propio: [EFECTOS_EN_OTRO_SISTEMA.md](EFECTOS_EN_OTRO_SISTEMA.md). Falta la auditoría antes de activarlo. Código en `packages/mcp/src/effects/` y `roles/permission-store.ts`.
 
 ### Cómo se usa
 

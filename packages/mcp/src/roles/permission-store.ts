@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -33,14 +33,37 @@ export interface FlowGrant extends PermissionScope {
   /** Huella de los casos y pasos que aceptó la persona. */
   readonly digest: string;
   readonly expiresAt: number;
-  readonly actions: readonly { readonly effect: Effect; readonly used: boolean }[];
+  readonly actions: readonly { readonly effect: Effect; readonly used: boolean;
+    /** En céntimos, lo que cuenta para los topes del sitio. */
+    readonly amount?: string }[];
+  /** Permiso del sitio con el que se preparó. Si ese deja de valer, este también. */
+  readonly siteId?: string;
+}
+
+/** Cómo se sabe que un sistema es de pruebas: por su nombre o por un aviso en pantalla. */
+export type TestSign = { readonly kind: 'nombre'; readonly text: string } | { readonly kind: 'aviso'; readonly text: string; readonly page: string; readonly selector: string };
+/** La persona admite pruebas en un sistema que no está en este equipo, y hasta cuánto. No autoriza ninguna acción. */
+export interface SiteGrant extends PermissionScope {
+  readonly siteId: string;
+  readonly grantedAt: number;
+  readonly expiresAt: number;
+  readonly currency: string;
+  /** En céntimos. */
+  readonly perOperation: string;
+  readonly perTest: string;
+  /** Entre todas las pruebas, mientras dure este permiso. */
+  readonly total: string;
+  readonly spent: string;
+  /** La dirección real que dijo la persona, o `null` si no existe. */
+  readonly production: string | null;
+  readonly sign: TestSign;
 }
 
 export type PermissionDecision =
   | { readonly allowed: true }
   | { readonly allowed: false; readonly code: 'role_forbids_effect' | 'person_permission_required' | 'person_confirmation_required' };
 
-export type ReserveCode = 'role_forbids_effect' | 'person_permission_required' | 'flow_not_authorized' | 'flow_changed' | 'action_already_used';
+export type ReserveCode = 'role_forbids_effect' | 'person_permission_required' | 'flow_not_authorized' | 'flow_changed' | 'action_already_used' | 'over_limit';
 
 /** Además del permiso, la persona confirma cada una (`authorizeEffect`), salvo que esté en la lista de un flujo que ya aceptó. */
 export const CONFIRM_EACH: readonly (Effect | 'unknown')[] = ['borrar', 'enviar', 'pagar', 'revertir', 'dispersar', 'unknown'];
@@ -48,16 +71,20 @@ export const CONFIRM_EACH: readonly (Effect | 'unknown')[] = ['borrar', 'enviar'
 interface State {
   readonly grants: readonly Grant[];
   readonly flows: readonly FlowGrant[];
+  readonly sites: readonly SiteGrant[];
 }
 
-const EMPTY: State = { grants: [], flows: [] };
+const EMPTY: State = { grants: [], flows: [], sites: [] };
 const LOCK_WAIT_MS = 2000;
 const REREAD_WAIT_MS = 25;
+const BUSY_TRIES = 5;
 /** Cada cuánto se guarda la hora vista al consultar. */
 const CLOCK_STEP_MS = 60_000;
 const digestOf = (text: string) => createHash('sha256').update(text).digest('hex');
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
 const isEffect = (value: unknown): value is Effect => EFFECTS.some(effect => effect === value);
+const spentOn = (sites: readonly SiteGrant[], origin: string) => sites.filter(item => item.origin === origin).reduce((sum, item) => sum + BigInt(item.spent), 0n);
+const isCents = (value: unknown): value is string => typeof value === 'string' && /^\d{1,17}$/.test(value);
 const isScope = (value: Record<string, unknown>) =>
   typeof value.projectId === 'string' && typeof value.origin === 'string' && (value.account === null || typeof value.account === 'string');
 
@@ -66,13 +93,22 @@ const isGrant = (value: unknown): value is Grant => record(value) && isScope(val
 
 const isFlow = (value: unknown): value is FlowGrant => record(value) && isScope(value) && typeof value.flowId === 'string' &&
   typeof value.digest === 'string' && Number.isFinite(value.expiresAt) && Array.isArray(value.actions) &&
-  value.actions.every(item => record(item) && isEffect(item.effect) && typeof item.used === 'boolean');
+  value.actions.every(item => record(item) && isEffect(item.effect) && typeof item.used === 'boolean' && (item.amount === undefined || isCents(item.amount))) &&
+  (value.siteId === undefined || (typeof value.siteId === 'string' && value.actions.every(item => isCents((item as Record<string, unknown>).amount))));
+
+const isSign = (value: unknown): value is TestSign => record(value) && typeof value.text === 'string' &&
+  (value.kind === 'nombre' || (value.kind === 'aviso' && typeof value.page === 'string' && typeof value.selector === 'string'));
+const isSite = (value: unknown): value is SiteGrant => record(value) && isScope(value) && typeof value.siteId === 'string' && Number.isFinite(value.grantedAt) &&
+  Number.isFinite(value.expiresAt) && typeof value.currency === 'string' && isCents(value.perOperation) && isCents(value.perTest) && isCents(value.total) && isCents(value.spent) &&
+  (value.production === null || typeof value.production === 'string') && isSign(value.sign);
 
 const sameScope = (one: PermissionScope, other: PermissionScope) =>
   one.projectId === other.projectId && one.origin === other.origin && one.account === other.account;
 
 /** Dentro de un proceso los cambios van de uno en uno; entre procesos los ordena el cerrojo. */
 const queues = new Map<string, Promise<unknown>>();
+
+type Change = (state: State, withdrawn: string, now: number) => { readonly state: State; readonly withdrawn?: string };
 
 /**
  * Permisos que dio la persona. Se leen en cada consulta para que una retirada valga al instante en todos los
@@ -99,29 +135,46 @@ export class PermissionStore {
     try { await this.vault.read(); return true; } catch { return false; }
   }
 
-  private parse(anchor: Anchor | undefined): State | undefined {
+  /** En Windows, un antivirus o un indexador puede tener el archivo abierto un instante. Eso no es que falte ni que lo cambiaran. */
+  private async patiently<T>(work: () => T): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try { return work(); }
+      catch (error) {
+        if (attempt === BUSY_TRIES || !['EPERM', 'EACCES', 'EBUSY'].includes(String((error as NodeJS.ErrnoException).code))) throw error;
+        await new Promise(done => setTimeout(done, REREAD_WAIT_MS * 2 ** attempt));
+      }
+    }
+  }
+  private async text(): Promise<string | undefined> {
+    try { return await this.patiently(() => readFileSync(this.file, 'utf8')); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
+  }
+
+  private parse(anchor: Anchor | undefined, text: string | undefined): State | undefined {
     if (!anchor) return EMPTY;
+    if (text === undefined) return undefined;
     try {
-      const text = readFileSync(this.file, 'utf8');
       if (digestOf(text) !== anchor.digest) return undefined;
-      const { grants, flows } = JSON.parse(text) as Record<string, unknown>;
-      return Array.isArray(grants) && grants.every(isGrant) && Array.isArray(flows) && flows.every(isFlow) ? { grants, flows } : undefined;
+      const { grants, flows, sites = [] } = JSON.parse(text) as Record<string, unknown>;
+      return Array.isArray(grants) && grants.every(isGrant) && Array.isArray(flows) && flows.every(isFlow) &&
+        Array.isArray(sites) && sites.every(isSite) ? { grants, flows, sites } : undefined;
     } catch { return undefined; }
   }
 
   /** Lo vigente ahora mismo. Si algo no es de fiar, nada. */
   private async read(): Promise<State & { readonly withdrawn: string }> {
+    if (await this.stillWithdrawn()) return { ...EMPTY, withdrawn: randomUUID() };
     for (let attempt = 0; ; attempt += 1) {
       let anchor: Anchor | undefined;
       try { anchor = await this.vault.read(); } catch { return { ...EMPTY, withdrawn: randomUUID() }; }
-      const state = this.parse(anchor);
+      const state = this.parse(anchor, await this.text().catch(() => undefined));
       // Otro proceso puede estar entre sus dos escrituras: se mira de nuevo antes de negar.
       if (state || attempt === 3) {
         const alive = this.alive(state ?? EMPTY, this.now(anchor));
-        const { grants, flows } = state ?? EMPTY;
+        const { grants, flows, sites } = state ?? EMPTY;
         // Consultar también gasta tiempo: sin guardar la hora, atrasar el reloj devolvería lo caducado.
-        if (anchor && grants.length + flows.length > 0 &&
-            (this.now(anchor) - anchor.clock >= CLOCK_STEP_MS || alive.grants.length < grants.length || alive.flows.length < flows.length)) {
+        if (anchor && grants.length + flows.length + sites.length > 0 &&
+            (this.now(anchor) - anchor.clock >= CLOCK_STEP_MS || alive.grants.length < grants.length || alive.flows.length < flows.length || alive.sites.length < sites.length)) {
           await this.update(current => ({ state: current })).catch(() => undefined);
         }
         return { ...alive, withdrawn: anchor?.withdrawn ?? '' };
@@ -132,26 +185,56 @@ export class PermissionStore {
 
   private now(anchor: Anchor | undefined): number { return Math.max(this.clock(), anchor?.clock ?? 0); }
 
-  private alive({ grants, flows }: State, now: number): State {
-    return { grants: grants.filter(item => item.expiresAt === null || item.expiresAt > now), flows: flows.filter(item => item.expiresAt > now) };
+  private alive({ grants, flows, sites }: State, now: number): State {
+    const open = sites.filter(item => item.expiresAt > now);
+    return { grants: grants.filter(item => item.expiresAt === null || item.expiresAt > now), sites: open,
+      flows: flows.filter(item => item.expiresAt > now && (item.siteId === undefined || open.some(site => site.siteId === item.siteId && sameScope(site, item)))) };
   }
 
-  private update(change: (state: State, withdrawn: string, now: number) => { readonly state: State; readonly withdrawn?: string }): Promise<void> {
+  private update(change: Change, closing = false): Promise<void> {
     const work = async () => {
       const release = acquireProjectOperation(join(this.directory, 'role-permissions-lock'), LOCK_WAIT_MS);
       try {
+        const marks = this.pendingWithdrawals();
         const anchor = await this.vault.read();
         const now = this.now(anchor);
-        const current = anchor?.withdrawn ?? '';
-        const next = change(this.alive(this.parse(anchor) ?? EMPTY, now), current, now);
-        const text = JSON.stringify(next.state);
-        await this.vault.write({ digest: digestOf(text), withdrawn: next.withdrawn ?? current, clock: now });
-        atomicWritePrivateFile(this.file, text);
+        const current = marks.length ? randomUUID() : anchor?.withdrawn ?? '';
+        // Si no se puede leer, falla: seguir como si no hubiera permisos los borraría todos. Al retirar, eso es lo que se quiere.
+        const text = anchor && !marks.length ? await this.text().catch((error: unknown) => { if (closing) return undefined; throw error; }) : undefined;
+        const next = change(marks.length ? EMPTY : this.alive(this.parse(anchor, text) ?? EMPTY, now), current, now);
+        const written = JSON.stringify(next.state);
+        await this.vault.write({ digest: digestOf(written), withdrawn: next.withdrawn ?? current, clock: now });
+        // Desde aquí el archivo anterior ya no vale, se pueda cambiar o no.
+        for (const mark of marks) rmSync(join(this.marks, mark), { force: true });
+        await this.patiently(() => { atomicWritePrivateFile(this.file, written); }).catch((error: unknown) => { if (!closing) throw error; });
       } finally { release(); }
     };
     const result = (queues.get(this.file) ?? Promise.resolve()).then(work, work);
     queues.set(this.file, result.catch(() => undefined));
     return result;
+  }
+
+  /**
+   * Retirar no puede quedarse en un error: el permiso volvería a valer al liberarse el archivo. Si no se puede hacer con cuidado,
+   * se deja una marca aparte que retira todo, y que se mira antes de gastar y justo antes de pulsar.
+   */
+  private async withdraw(change: Change): Promise<void> {
+    try { await this.update(change, true); }
+    catch { await this.patiently(() => { atomicWritePrivateFile(join(this.marks, randomUUID()), ''); }); }
+  }
+  private get marks(): string { return join(this.directory, 'role-permissions-withdrawn'); }
+  /** Si la carpeta de marcas no se puede leer, falla, y quien llama no concede ni gasta. */
+  private pendingWithdrawals(): string[] {
+    try { return readdirSync(this.marks); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+  }
+  /** ¿Queda alguna retirada por aplicar? Primero intenta aplicarla. */
+  private async stillWithdrawn(): Promise<boolean> {
+    try {
+      if (!this.pendingWithdrawals().length) return false;
+      await this.update(state => ({ state, withdrawn: randomUUID() }), true);
+      return this.pendingWithdrawals().length > 0;
+    } catch { return true; }
   }
 
   /** Marca que se toma al abrir un formulario; si cambia antes de la respuesta, hubo una retirada. */
@@ -171,16 +254,21 @@ export class PermissionStore {
   }
 
   /** Igual que `grant`, para una lista exacta. Los tipos de acción que falten se conceden solo mientras dure el flujo. */
-  grantFlow(scope: PermissionScope, flow: { readonly flowId: string; readonly digest: string; readonly effects: readonly Effect[] }, ttlMs: number, mark: string): Promise<void> {
+  grantFlow(scope: PermissionScope, flow: { readonly flowId: string; readonly digest: string; readonly effects: readonly Effect[];
+    readonly site?: { readonly siteId: string; readonly amounts: readonly bigint[] } }, ttlMs: number, mark: string): Promise<void> {
     return this.update((state, withdrawn, now) => {
       if (withdrawn !== mark) throw new Error('permission_withdrawn_meanwhile');
+      const { site } = flow;
+      if (site && !state.sites.some(item => item.siteId === site.siteId && sameScope(item, scope))) throw new Error('permission_withdrawn_meanwhile');
       const expiresAt = now + ttlMs;
       const missing = EFFECTS.filter(effect => flow.effects.includes(effect) &&
         !state.grants.some(item => sameScope(item, scope) && item.effect === effect && (item.expiresAt === null || item.expiresAt >= expiresAt)));
       return { state: {
+        ...state,
         grants: this.granting(state, scope, missing, now, expiresAt, flow.flowId),
         flows: [...state.flows, { projectId: scope.projectId, origin: scope.origin, account: scope.account, flowId: flow.flowId, digest: flow.digest, expiresAt,
-          actions: flow.effects.map(effect => ({ effect, used: false })) }],
+          ...(site ? { siteId: site.siteId } : {}),
+          actions: flow.effects.map((effect, at) => ({ effect, used: false, ...(site ? { amount: String(site.amounts[at]) } : {}) })) }],
       } };
     });
   }
@@ -194,7 +282,39 @@ export class PermissionStore {
     if (!roleEffects(role).includes(action.effect)) fail('role_forbids_effect');
     if (found.digest !== flow.digest) fail('flow_changed');
     if (!state.grants.some(item => sameScope(item, scope) && item.effect === action.effect)) fail('person_permission_required');
+    // Lo ya gastado cuenta, saliera como saliera.
+    const site = found.siteId === undefined ? undefined : state.sites.find(item => item.siteId === found.siteId);
+    if (site) {
+      const spent = found.actions.reduce((sum, item, at) => (item.used && at !== index ? sum + BigInt(item.amount ?? 0) : sum), 0n);
+      const amount = BigInt(action.amount ?? 0);
+      if (amount > BigInt(site.perOperation) || spent + amount > BigInt(site.perTest)) fail('over_limit');
+      if (spentOn(state.sites, site.origin) + (action.used ? 0n : amount) > BigInt(site.total)) fail('over_limit');
+    }
     return { found, action };
+  }
+
+  /** Sustituye al que hubiera; las pruebas preparadas con el anterior dejan de valer. */
+  grantSite(scope: PermissionScope, site: Omit<SiteGrant, keyof PermissionScope | 'grantedAt' | 'expiresAt' | 'spent'>, ttlMs: number, mark: string): Promise<void> {
+    return this.update((state, withdrawn, now) => {
+      if (withdrawn !== mark) throw new Error('permission_withdrawn_meanwhile');
+      return { state: { ...this.withoutSite(state, scope), sites: [...state.sites.filter(item => !sameScope(item, scope)),
+        { projectId: scope.projectId, origin: scope.origin, account: scope.account, ...site, spent: '0', grantedAt: now, expiresAt: now + ttlMs }] } };
+    });
+  }
+
+  async site(scope: PermissionScope): Promise<SiteGrant | undefined> { return (await this.read()).sites.find(item => sameScope(item, scope)); }
+  /** Lo gastado en un sistema con los permisos que siguen vigentes, desde cualquier carpeta o cuenta. */
+  async spentOn(origin: string): Promise<bigint> { return spentOn((await this.read()).sites, origin); }
+
+  /** Se van el sitio, sus pruebas y los tipos de acción que se dieron para ellas. Los formularios abiertos ya no conceden. */
+  revokeSite(scope: PermissionScope): Promise<void> {
+    return this.withdraw(state => ({ withdrawn: randomUUID(), state: this.withoutSite(state, scope) }));
+  }
+
+  private withoutSite({ grants, flows, sites }: State, scope: PermissionScope): State {
+    const gone = new Set(flows.filter(item => item.siteId !== undefined && sameScope(item, scope)).map(item => item.flowId));
+    return { sites: sites.filter(item => !sameScope(item, scope)), flows: flows.filter(item => !gone.has(item.flowId)),
+      grants: grants.filter(item => item.flowId === undefined || !gone.has(item.flowId)) };
   }
 
   /** Gasta una acción de la lista. Lanza un `ReserveCode` si ya no está permitida; si no lanza, solo puede hacerse una vez. */
@@ -202,7 +322,10 @@ export class PermissionStore {
     return this.update(state => {
       const { found, action } = this.permitted(state, role, scope, flow, index);
       if (action.used) throw new Error('action_already_used' satisfies ReserveCode);
-      return { state: { ...state, flows: state.flows.map(item => item !== found ? item
+      return { state: { ...state,
+        // En la misma escritura que la gasta, y salga como salga.
+        sites: state.sites.map(item => item.siteId !== found.siteId ? item : { ...item, spent: String(BigInt(item.spent) + BigInt(action.amount ?? 0)) }),
+        flows: state.flows.map(item => item !== found ? item
         : { ...item, actions: item.actions.map((entry, at) => at === index ? { ...entry, used: true } : entry) }) } };
     });
   }
@@ -216,7 +339,8 @@ export class PermissionStore {
 
   /** Retira tipos de acción. Los flujos de esa cuenta que los usan se retiran enteros. */
   revoke(scope: PermissionScope, effects: readonly Effect[] = EFFECTS): Promise<void> {
-    return this.update(({ grants, flows }) => ({ withdrawn: randomUUID(), state: {
+    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+      sites: sites.filter(item => !sameScope(item, scope) || effects.length < EFFECTS.length),
       grants: grants.filter(item => !(sameScope(item, scope) && effects.includes(item.effect))),
       flows: flows.filter(item => !(sameScope(item, scope) && item.actions.some(action => effects.includes(action.effect)))),
     } }));
@@ -224,13 +348,15 @@ export class PermissionStore {
 
   /** Con el flujo se van los tipos de acción que se dieron para él. */
   revokeFlow(flowId: string): Promise<void> {
-    return this.update(({ grants, flows }) => ({ withdrawn: randomUUID(), state: { grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
+    return this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: { sites, grants: grants.filter(item => item.flowId !== flowId), flows: flows.filter(item => item.flowId !== flowId) } }));
   }
 
   /** Al borrar un proyecto, sus permisos se van con él. */
   async forgetProject(projectId: string): Promise<void> {
-    if (!existsSync(this.file)) return;
-    await this.update(({ grants, flows }) => ({ withdrawn: randomUUID(), state: {
+    // `existsSync` también dice que no cuando el archivo está ocupado.
+    try { lstatSync(this.file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; }
+    await this.withdraw(({ grants, flows, sites }) => ({ withdrawn: randomUUID(), state: {
+      sites: sites.filter(item => item.projectId !== projectId),
       grants: grants.filter(item => item.projectId !== projectId), flows: flows.filter(item => item.projectId !== projectId),
     } }));
   }

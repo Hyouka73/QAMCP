@@ -7,6 +7,8 @@ import { ensurePrivateDir } from '../application/safe-storage.js';
 import type { PermissionScope } from '../roles/permission-store.js';
 import type { Effect } from '../roles/policy.js';
 
+import { isLocal } from './site.js';
+
 const openDatabase = (path: string) => new (createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')).DatabaseSync(path);
 
 export type OperationState = 'preparada' | 'enviada' | 'confirmada' | 'parcial' | 'rechazada' | 'fallida' | 'incierta';
@@ -42,8 +44,17 @@ CREATE INDEX IF NOT EXISTS effect_operations_project ON effect_operations(projec
 CREATE TABLE IF NOT EXISTS effect_operation_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL REFERENCES effect_operations(operation_id) ON DELETE CASCADE,
   at TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('preparada','enviada','confirmada','parcial','rechazada','fallida','incierta')), detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS effect_site_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, project_id TEXT NOT NULL, origin TEXT NOT NULL, account TEXT, kind TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS effect_site_events_fixed BEFORE UPDATE ON effect_site_events BEGIN SELECT RAISE(ABORT, 'append_only'); END;
 CREATE TRIGGER IF NOT EXISTS effect_operations_fixed BEFORE UPDATE ON effect_operations BEGIN SELECT RAISE(ABORT, 'append_only'); END;
 CREATE TRIGGER IF NOT EXISTS effect_events_fixed BEFORE UPDATE ON effect_operation_events BEGIN SELECT RAISE(ABORT, 'append_only'); END;`;
+
+/** Lo que dijo la persona después de mirar ella el sistema. No es algo que QAP comprobara. */
+export const clarified = ({ events }: Pick<Operation, 'events'>) => events.map(event => event.detail.aclarada).filter(value => value === 'hecha' || value === 'no_hecha').at(-1);
+/** Pudo mover dinero y nadie sabe cómo acabó. */
+export const openDoubt = (item: Operation) => !['confirmada', 'rechazada', 'fallida'].includes(item.state) && clarified(item) === undefined &&
+  (item.amount !== null || ['pagar', 'dispersar', 'revertir'].includes(item.effect));
 
 /** Qué se hizo sobre el sistema probado. Solo crece: cada cambio de estado es una línea nueva. */
 export class OperationLog {
@@ -59,7 +70,11 @@ export class OperationLog {
   static forgetProject(directory: string, projectId: string): void {
     if (!existsSync(join(directory, 'effect-operations.sqlite'))) return;
     const log = new OperationLog(directory);
-    try { log.db.prepare('DELETE FROM effect_operations WHERE project_id = ?').run(projectId); } finally { log.close(); }
+    try {
+      // Lo que se cambió fuera de este equipo sigue cambiado: su registro, y sus dudas, no se borran con el proyecto.
+      const origins = log.db.prepare('SELECT DISTINCT origin FROM effect_operations WHERE project_id = ?').all(projectId) as Array<{ origin: string }>;
+      for (const { origin } of origins) if (isLocal(origin)) log.db.prepare('DELETE FROM effect_operations WHERE project_id = ? AND origin = ?').run(projectId, origin);
+    } finally { log.close(); }
   }
 
   close(): void { this.db.close(); }
@@ -80,8 +95,26 @@ export class OperationLog {
   }
 
   list(projectId: string, flowId?: string): Operation[] {
-    const rows = this.db.prepare(`SELECT * FROM effect_operations WHERE project_id = ? ${flowId ? 'AND flow_id = ?' : ''} ORDER BY rowid`)
-      .all(...(flowId ? [projectId, flowId] : [projectId])) as Array<Record<string, string | null>>;
+    return this.read(`project_id = ? ${flowId ? 'AND flow_id = ?' : ''}`, flowId ? [projectId, flowId] : [projectId]);
+  }
+
+  /** Lo que se hizo en el mismo sistema. Fuera de este equipo, también desde otras carpetas: el sistema es el mismo. */
+  related({ projectId, origin }: Pick<PermissionScope, 'projectId' | 'origin'>): Operation[] {
+    return isLocal(origin) ? this.list(projectId) : this.read('origin = ?', [origin]);
+  }
+
+  /** Historial de los permisos del sitio y de las listas aceptadas. */
+  note(scope: PermissionScope, kind: 'concedido' | 'retirado' | 'lista_aceptada', detail: Readonly<Record<string, unknown>>): void {
+    this.db.prepare('INSERT INTO effect_site_events (at, project_id, origin, account, kind, detail) VALUES (?,?,?,?,?,?)')
+      .run(new Date(this.now()).toISOString(), scope.projectId, scope.origin, scope.account, kind, JSON.stringify(detail));
+  }
+  notes({ projectId, origin }: PermissionScope): Array<Record<string, unknown>> {
+    return (this.db.prepare('SELECT at, account, kind, detail FROM effect_site_events WHERE project_id = ? AND origin = ? ORDER BY id').all(projectId, origin) as Array<Record<string, string | null>>)
+      .map(({ at, account, kind, detail }) => ({ cuando: at, que: kind, cuenta: account, ...JSON.parse(detail!) as Record<string, unknown> }));
+  }
+
+  private read(where: string, values: string[]): Operation[] {
+    const rows = this.db.prepare(`SELECT * FROM effect_operations WHERE ${where} ORDER BY rowid`).all(...values) as Array<Record<string, string | null>>;
     const events = this.db.prepare('SELECT at, state, detail FROM effect_operation_events WHERE operation_id = ? ORDER BY id');
     return rows.map(row => {
       const history = (events.all(row.operation_id) as Array<Record<string, string>>)

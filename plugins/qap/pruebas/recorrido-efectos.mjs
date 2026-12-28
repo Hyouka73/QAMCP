@@ -63,6 +63,9 @@ try {
   const orquestador = await conectar('orquestador');
   let ejecutor = await conectar('ejecutor');
   const { project_id } = bien(await orquestador('qap_start', { base_url: banco.origin }), 'Abre el proyecto');
+  const explorador = await conectar('explorador');
+  bien(await explorador('qap_project', { action: 'select', project_id }));
+  bien(await explorador('qap_discover', { name: 'inventario-provisional', path: banco.origin, visit: [{ path: '/pagos', reason: 'Los pagos que se van a probar' }] }), 'El explorador mira la sección elegida');
   bien(await orquestador('qap_context_set', { base_url: banco.origin, objective: 'Probar pagos, reversas y dispersión', roles: [{ name: 'visitante', source: 'user' }],
     critical_flows: [{ name: 'Pagar un crédito', source: 'user' }], source_of_truth: { type: 'none', declared: true, source: 'user' } }));
   bien(await orquestador('qap_session_plan', { modules: [{ module: 'pagos', path: '/pagar', priority: 'high', flujos: ['Pagar un crédito'] }], auth: { required: false } }));

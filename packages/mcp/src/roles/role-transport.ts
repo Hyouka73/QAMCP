@@ -3,6 +3,7 @@ import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/
 import type { CallToolResult, JSONRPCMessage, MessageExtraInfo, RequestId, Tool } from '@modelcontextprotocol/sdk/types.js';
 
 import { flowTool, handleFlow, type FlowSource } from '../effects/flow-tool.js';
+import { externalEnabled } from '../effects/site.js';
 
 import { ANSWER_TIMEOUT_MS } from './chat-test-authorizer.js';
 import { elicitationHookWarning } from './elicitation-hooks.js';
@@ -110,12 +111,13 @@ async function handlePermissions(
     };
   };
   if (args.accion === 'consultar') return reply({ status: 'ok', ...await current() });
-  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
+  // Retirar no depende de poder guardar permisos.
   if (args.accion === 'revocar') {
     await store.revoke(scope, effects);
     forms.withdraw(scope.projectId);
     return reply({ status: 'ok', ...await current() });
   }
+  if (!await store.canPersist()) return blocked('permission_storage_unavailable', 'QAP no puede guardar permisos en este equipo, así que no concede ninguno.');
   if (args.accion !== 'pedir' || !effects) return reply({ status: 'error', code: 'invalid_arguments' }, true);
   const mark = await store.withdrawalMark();
   forms.opened(scope.projectId);
@@ -260,8 +262,8 @@ export class RoleTransport implements Transport {
     const { role, store, server, projects } = this.session;
     const registered = registeredScope(projects, args.targetPath, undefined, args.cuenta);
     if ('problem' in registered) return blocked(registered.problem, PROBLEMS[registered.problem]);
-    if (args.accion === 'preparar') entry.projectId = registered.scope.projectId;
-    return handleFlow({ role, store, server, source, signal, ...registered }, args);
+    if (['permitir_sitio', 'preparar', 'aclarar'].includes(String(args.accion))) entry.projectId = registered.scope.projectId;
+    return handleFlow({ role, store, server, source, signal, external: externalEnabled(process.env), ...registered }, args);
   }
 
   private answer(id: RequestId, result: CallToolResult): void {

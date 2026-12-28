@@ -84,11 +84,12 @@ try {
 
   const { project_id } = bien(await orquestador('qap_start', { base_url: sistema }), 'Orquestador: abre el proyecto');
   negado(await orquestador('qap_discover', { name: 'pedidos', path: '/pedidos' }), 'Orquestador: no puede explorar él mismo');
+  for (const rol of [explorador, ejecutor, documentador]) bien(await rol('qap_project', { action: 'select', project_id }), 'Subagente: elige la carpeta ya autorizada');
+  bien(await explorador('qap_discover', { name: 'inventario-provisional', path: sistema, visit: [{ path: '/pedidos', reason: 'Los pedidos que se van a probar' }] }), 'Explorador: mira la sección elegida');
   negado(await explorador('qap_test', { module: 'pedidos' }), 'Explorador: no puede ejecutar pruebas');
   bien(await orquestador('qap_context_set', { base_url: sistema, objective: 'Comprobar que se ven los pedidos', roles: [{ name: 'visitante', source: 'user' }],
     critical_flows: [{ name: 'Consultar pedidos', source: 'user' }], source_of_truth: { type: 'none', declared: true, source: 'user' } }), 'Orquestador: guarda el objetivo');
   bien(await orquestador('qap_session_plan', { modules: [{ module: 'pedidos', path: '/pedidos', priority: 'high', flujos: ['Consultar pedidos'] }], auth: { required: false } }), 'Orquestador: reparte el trabajo por módulos');
-  for (const rol of [explorador, ejecutor, documentador]) bien(await rol('qap_project', { action: 'select', project_id }), 'Subagente: elige la carpeta ya autorizada');
   bien(await explorador('qap_discover', { name: 'pedidos', path: '/pedidos' }), 'Explorador: recorre la pantalla');
   negado(await documentador('qap_rules_set', { module: 'pedidos', rules: [{ id: 'r1', description: 'Se ve el pedido', category: 'proposito', status: 'confirmed', source: 'user' }] }), 'Documentador: no puede confirmar una regla');
   const texto = 'La pantalla de pedidos muestra el estado de cada pedido';
