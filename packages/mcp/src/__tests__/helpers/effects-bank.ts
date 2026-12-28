@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 
 export interface Payment { readonly folio: string; readonly importe: string; readonly destino: string; readonly referencia: string; estado: 'Aplicado' | 'Revertido' | 'RECHAZADO' }
 /** Cómo se porta mal la aplicación. */
@@ -20,6 +21,7 @@ export class EffectsBank {
   hidden = '';
   /** Lo que manda la reversa, y cómo escribe el banco la celda del estado. */
   reversal: Record<string, unknown> | undefined;
+  reversalLost = false;
   cell = (estado: string) => estado;
   /** Otra celda de la misma fila. */
   note = '';
@@ -41,12 +43,27 @@ export class EffectsBank {
   till: { shown?: string; later?: string; sent?: Record<string, unknown> } = {};
   /** Lo que enseña y lo que manda la bandeja de envíos, si no es lo que se eligió. */
   tray: { shown?: string; path?: string; body?: Record<string, unknown> } = {};
-  /** Cuántas veces se abrió una ficha. */
+  /** La lista de movimientos dice a quién, y cómo falla. */
+  wide = false;
+  listing: 'bien' | 'vacia' | 'error' = 'bien';
+  /** Aviso en la portada. */
+  banner = '';
+  /** Cuántas veces se abrió la lista de movimientos, y una ficha. */
+  listed = 0;
   opened = 0;
   origin = '';
   outside = '';
   private readonly servers = [createServer((request, response) => { void this.answer(request, response); }),
     createServer((request, response) => { this.changes.push(`FUERA ${request.method} ${request.url}`); response.writeHead(200, { 'Access-Control-Allow-Origin': '*' }).end('{}'); })];
+
+  /** Con certificado y nombre, hace de sistema que no está en este equipo. */
+  async startAs(name: string, secret: { key: string | Buffer; cert: string }): Promise<this> {
+    this.servers[0] = createSecureServer(secret, (request, response) => { void this.answer(request, response); });
+    await this.start();
+    this.origin = `https://${name}:${new URL(this.origin).port}`;
+    this.wide = true;
+    return this;
+  }
 
   async start(): Promise<this> {
     const addresses = await Promise.all(this.servers.map(server => new Promise<string>(done => {
@@ -73,7 +90,7 @@ export class EffectsBank {
         const r = await fetch('/api/ajustes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tema":"claro","importe":"500.00","destino":"CR-20451"}' }).catch(() => ({}));
         document.getElementById('resultado').textContent = r.ok ? 'Guardado' : 'No se pudo'; };</script>`);
       if (path === '/abiertas') return json(200, { total: this.opened });
-      if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
+      if (path === '/') return html(`<p id="ambiente">${this.banner}</p>` + '<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
       if (path === '/creditos/alta') return html(this.creditForm());
       if (path === '/caja') return html(this.tillForm());
       if (path === '/bandeja') return html(this.trayForm());
@@ -87,7 +104,9 @@ export class EffectsBank {
       }
       if (path === '/pagar') return html(this.payForm());
       if (path === '/dispersar') return html(this.dispersalForm());
-      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${this.payments.map(item => `<tr class="pago"><td>${item.folio}</td><td>${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td><td>${this.note}</td></tr>`).join('')}</table>`);
+      if (path === '/pagos') this.listed += 1;
+      if (path === '/pagos' && this.listing === 'error') return json(500, {});
+      if (path === '/pagos') return html(`<h1>Pagos</h1><table>${(this.listing === 'vacia' ? [] : this.payments).map(item => `<tr class="pago"><td>${item.folio}</td>${this.wide ? `<td class="destino">${item.destino}</td>` : ''}<td class="importe">${item.importe}</td><td>${item.referencia}</td><td class="estado">${this.cell(item.estado)}</td><td>${this.note}</td></tr>`).join('')}</table>`);
       const folio = /^\/pagos\/(P-\d+)$/.exec(path)?.[1];
       if (folio) return html(this.reversalForm(folio));
       return json(404, {});
@@ -125,6 +144,7 @@ export class EffectsBank {
       const payment = this.payments.find(item => item.folio === reversed);
       if (!payment) return json(404, {});
       payment.estado = 'Revertido';
+      if (this.reversalLost) { request.socket.destroy(); return; }
       return json(200, { folio: reversed });
     }
     if (path === '/api/dispersiones') {

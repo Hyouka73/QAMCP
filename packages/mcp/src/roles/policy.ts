@@ -42,7 +42,7 @@ const TOOL_POLICY: Readonly<Record<QapRole, Readonly<Record<string, Rule>>>> = {
     qap_status: true, qap_start: true, qap_init: true, qap_project: true, qap_context_set: true, qap_session_plan: true,
     qap_plan: true, qap_auth_add: true, qap_auth_list: true, qap_auth_provision: true, qap_rules_set: true, qap_report: true,
     qap_module_close: true, qap_session_close: true, [PERMISSIONS_TOOL]: true,
-    [FLOW_TOOL]: args => ['preparar', 'consultar', 'retirar'].includes(String(args.accion)),
+    [FLOW_TOOL]: args => ['permitir_sitio', 'preparar', 'aclarar', 'consultar', 'retirar'].includes(String(args.accion)),
   },
   explorador: {
     qap_status: true, qap_project: readProject, qap_auth_list: true, qap_discover: true, [PERMISSIONS_TOOL]: args => args.accion === 'consultar',

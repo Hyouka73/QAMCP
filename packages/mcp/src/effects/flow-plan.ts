@@ -74,7 +74,11 @@ export interface EffectStep {
   /** Campo donde QAP escribe su referencia, para reconocer después la operación. */
   readonly reference?: string;
   /** Dónde buscarla después, qué celda de su fila es el estado y qué dice, exactamente, cuando se hizo. */
-  readonly lookup?: { readonly url: string; readonly rows: string; readonly status: string; readonly success: string };
+  readonly lookup?: { readonly url: string; readonly rows: string; readonly status: string; readonly success: string;
+    /** Celdas del importe y de a quién o sobre qué: si se dicen, también tienen que coincidir. */
+    readonly amount?: string; readonly target?: string;
+    /** Un movimiento que ya está en esa lista. Encontrarlo prueba que la búsqueda funciona. */
+    readonly known?: string };
   /** Dato que otro paso usará como {{nombre}}. */
   readonly capture?: { readonly name: string; readonly selector: string };
   readonly creates?: Creation;
@@ -409,7 +413,7 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   const recipients = reader.has('recipients') ? reader.child('recipients') : undefined;
   recipients?.known('selector', 'list');
   const lookup = reader.has('lookup') ? reader.child('lookup') : undefined;
-  lookup?.known('url', 'rows', 'status', 'success');
+  lookup?.known('url', 'rows', 'status', 'success', 'amount', 'target', 'known');
   const capture = reader.has('capture') ? reader.child('capture') : undefined;
   capture?.known('name', 'selector');
   const destination = reader.has('destination') ? reader.child('destination') : undefined;
@@ -439,7 +443,8 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
     }),
     result: compact({ selector: result.text('selector'), success: result.text('success', 120), failure: result.optional('failure', 120), receipt: result.optional('receipt'), rows: result.optional('rows'), rowStatus: result.optional('rowStatus') }),
     reference: reader.optional('reference'),
-    lookup: lookup && { url: lookup.address('url', origin), rows: lookup.text('rows'), status: lookup.text('status'), success: lookup.text('success', 60) },
+    lookup: lookup && compact({ url: lookup.address('url', origin), rows: lookup.text('rows'), status: lookup.text('status'), success: lookup.text('success', 60),
+      amount: lookup.optional('amount'), target: lookup.optional('target'), known: lookup.optional('known', 60) }),
     capture: capture && { name: capture.text('name', 30), selector: capture.text('selector') },
     creates: reader.has('creates') ? creation(reader.child('creates'), origin) : undefined,
     reverts: reader.optional('reverts', 30),
@@ -464,6 +469,8 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
       (item.tokenFields ?? []).some(name => !isTokenName(name)) || new Set(namesOf(item)).size !== namesOf(item).length ||
       // Lo que lleva importe y destino tiene que ser el importe y el destino autorizados, no otros escritos aparte.
       (pays(item) && !paysWith(item)))) reader.fail('requests');
+  // «Pagos» o «1» estarían en cualquier lista.
+  if (step.lookup?.known !== undefined && (step.lookup.known.includes('{{') || !/\d/.test(step.lookup.known) || step.lookup.known.length < 4)) reader.fail('lookup');
   // «Rechazado» no puede ser la señal de que un pago se hizo.
   if (!['revertir', 'borrar'].includes(effect) && [step.result.success, step.lookup?.success ?? ''].some(text => NOT_DONE.test(plain(text)))) reader.fail('success');
   // Una sola petición, con la referencia de QAP: así la respuesta que la repite es la de esta alta y no otra.
@@ -580,6 +587,53 @@ export const operationData = (step: EffectStep): Record<string, string | number>
 });
 export const stepAmount = (step: EffectStep) => (step.amount ? canonicalAmount(cents(step.amount.value)!) : null);
 
+/* ---------- Fuera de este equipo ---------- */
+
+export interface Limits { readonly currency: string; readonly perOperation: string; readonly perTest: string }
+export const MONEY: readonly Effect[] = ['pagar', 'dispersar', 'revertir'];
+/** La acción de esta misma lista que se revierte. */
+export const reversed = (plan: FlowPlan, step: EffectStep): EffectStep | undefined => (step.reverts ? plan.actions.find(item => item.step.capture?.name === step.reverts)?.step : undefined);
+
+/** Lo que mueve una acción, en céntimos: por petición, el mayor de sus importes. Un importe que no se entiende no se puede limitar. */
+function charge(step: EffectStep, currency: string): bigint {
+  const unknown = (): never => { throw new FlowPlanError('amount_unknown', `Paso «${safeText(step.label, 60)}»: hay un importe que QAP no entiende o en otra moneda, así que no puede compararlo con el tope de ${currency}.`); };
+  if (step.amount && step.amount.currency !== currency) unknown();
+  const own = step.amount ? cents(step.amount.value)! : 0n;
+  const sent = step.requests.map(item => {
+    const amounts = [item.amountField || item.listField ? own : 0n, ...Object.entries(item.fields ?? {}).filter(field => field[1] !== '' && isMoneyField(field))
+      .map(([, value]) => (otherCurrency(value, currency) ? unknown() : readAmount(value, currency) ?? unknown()))];
+    return amounts.reduce((most, item) => (item > most ? item : most), 0n);
+  }).reduce((sum, item) => sum + item, 0n);
+  return sent > own ? sent : own;
+}
+
+/**
+ * Lo que se exige además en un sistema que no está en este equipo: caber en los topes que puso la persona y, donde hay
+ * dinero, poder averiguar después qué pasó. Devuelve lo que gasta cada acción.
+ */
+export function chargesWithin(plan: FlowPlan, { currency, perOperation, perTest }: Limits): bigint[] {
+  const over = (which: string, total: bigint, limit: string): never => {
+    throw new FlowPlanError('over_limit', `${which} mueve ${canonicalAmount(total)} ${currency} y el tope es ${canonicalAmount(BigInt(limit))} ${currency}.`);
+  };
+  const charges = plan.actions.map(({ step }, index) => {
+    const original = reversed(plan, step);
+    const total = charge(step, currency);
+    if (total > BigInt(perOperation)) over(`La acción ${index + 1}`, total, perOperation);
+    if (!MONEY.includes(step.effect)) return total;
+    const { lookup } = step;
+    const own = step.reference && step.requests.some(item => item.referenceField);
+    if (!lookup || lookup.url.includes('{{') || !lookup.amount || (step.effect !== 'dispersar' && !lookup.target) || !(own ? lookup.known ?? original : original?.reference)) {
+      throw new FlowPlanError('search_required', `Acción ${index + 1}: fuera de este equipo no se mueve dinero si después no se puede averiguar qué pasó. El caso tiene que decir dónde va la referencia de QAP («reference» y «referenceField») y dónde se busca («lookup», con «amount», «target» y «known», un movimiento que ya esté en esa lista).`);
+    }
+    if (step.effect === 'revertir' && !original && !step.amount) throw new FlowPlanError('amount_unknown', `Acción ${index + 1}: la reversa no dice de cuánto es. Decláralo en «amount».`);
+    // Deshacer algo de esta misma lista, por lo mismo, no gasta más.
+    return original && total <= charge(original, currency) ? 0n : total;
+  });
+  const total = charges.reduce((sum, item) => sum + item, 0n);
+  if (total > BigInt(perTest)) over('La prueba', total, perTest);
+  return charges;
+}
+
 interface Done { readonly effect: Effect; readonly amount: string | null; readonly currency: string | null; readonly label: string; readonly data: Readonly<Record<string, string | number>> }
 const bare = (value: string | number) => String(value).normalize('NFKC').replace(/[^\p{L}\d]/gu, '').toLowerCase();
 /**
@@ -647,6 +701,7 @@ export function describeActions(plan: FlowPlan): string {
     const block = [parts.join(' · '), ...(step.recipients?.list ?? []).map((item, at) => `   ${at + 1}) ${shown(item.destination)} ${canonicalAmount(cents(item.amount)!)}`),
       ...step.requests.map(item => sends(step, item)),
       ...(paying > 1 ? [`   OJO: manda el importe y el destino en ${paying} peticiones. Si cada una paga, se pagará ${paying} veces.`] : [])];
+    if (step.lookup?.known) block.push(`   Antes de pulsar, QAP comprueba que puede buscarla después: abre ${inside(new URL(step.lookup.url).pathname, 300)} y tiene que encontrar ${shown(step.lookup.known)}.`);
     if (step.creates) block.push(`   El sistema dará el identificador en «${step.creates.idField}», con la forma ${inside(step.creates.format)}, y tiene que devolver la referencia en «${step.creates.referenceField}».`);
     const target = step.destination?.created && made.get(step.destination.created)!.step.creates!.record;
     if (target) {

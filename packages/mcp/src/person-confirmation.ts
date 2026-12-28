@@ -27,7 +27,7 @@ async function askDeletion(server: Server, prefix: string, message: string, titl
 export const askProjectDeletion = (server: Server): ConfirmProjectDeletion => ({ folder, purgeFiles }, signal) => askDeletion(server, 'project_delete',
   `QAP va a borrar lo que sabe de este proyecto: su memoria, sus reglas, sus pruebas y sus permisos.\nCarpeta: ${folder}\n` +
   (purgeFiles ? 'También borrará la carpeta .qa, con las imágenes y los informes.' : 'La carpeta .qa con sus archivos se conserva.') +
-  '\nTu sistema y tu código no se tocan.', 'Sí, borrar este proyecto de QAP', signal);
+  '\nTu sistema y tu código no se tocan. Si QAP cambió algo en un sistema que no está en este equipo, ese registro se conserva.', 'Sí, borrar este proyecto de QAP', signal);
 
 /** `plan` es el resultado de la misma limpieza en modo auditoría: de ahí salen las cantidades que ve la persona. */
 export function askPrune(server: Server, folder: string, plan: Readonly<Record<string, unknown>>, signal: AbortSignal): ReturnType<Confirm> {

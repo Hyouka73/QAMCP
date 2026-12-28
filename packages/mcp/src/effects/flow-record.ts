@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto';
 import type { ExecutedCase, ExecutedStep, ExecutionResult, ExecutionTimelineStep } from '@qap/shared';
 
 import type { CaseReport, StepTrace } from './flow-runner.js';
-import { mayHaveHappened, type Operation } from './operation-log.js';
+import { clarified, mayHaveHappened, type Operation } from './operation-log.js';
 
 /** Un caso tal como se cuenta en el informe. */
 export interface RecordedCase { readonly report: CaseReport; readonly steps: readonly StepTrace[] }
 
 const MOTIVES: Readonly<Record<string, string>> = {
   action_already_used: 'La acción ya se había usado: no se repite.',
+  aclarada_por_la_persona: 'La persona miró el sistema y dijo qué pasó. QAP no lo comprobó.',
   amount_changed: 'El importe de la pantalla no era el autorizado.',
   answer_unclear: 'El sistema contestó, pero no dejó claro si la hizo.',
   browser_not_available: 'Falta el navegador reducido de Playwright.',
@@ -29,6 +30,7 @@ const MOTIVES: Readonly<Record<string, string>> = {
   expected_not_met: 'La pantalla no mostró lo esperado.',
   flow_not_authorized: 'El permiso se retiró o caducó antes de pulsar.',
   found_by_reference: 'Se encontró después en el sistema por su referencia.',
+  found_different: 'Está en el sistema con su referencia, pero el importe o el destino de su fila no son los autorizados.',
   found_not_done: 'Está en el sistema con su referencia, pero su fila no dice con claridad que se hiciera.',
   interrumpida: 'La ejecución se cortó antes de saber si se hizo.',
   label_changed: 'El botón no decía lo autorizado.',
@@ -39,6 +41,7 @@ const MOTIVES: Readonly<Record<string, string>> = {
   only_reads_sent: 'No salió la petición esperada, pero sí otras, y alguna pudo hacerla.',
   operation_incierta: 'No se sabe si una operación se hizo.',
   operation_parcial: 'Una operación se hizo solo en parte.',
+  over_limit: 'Pasaba de los topes que puso la persona.',
   page_not_available: 'La página no se pudo abrir.',
   person_permission_required: 'El permiso para esta clase de acción se retiró o caducó antes de pulsar.',
   previous_action_missing: 'Faltaba el resultado de una acción anterior.',
@@ -47,13 +50,18 @@ const MOTIVES: Readonly<Record<string, string>> = {
   request_not_allowed: 'La aplicación intentó un cambio distinto del autorizado y se impidió.',
   result_already_visible: 'El mensaje de éxito ya estaba en pantalla antes de pulsar.',
   screen_changed: 'La pantalla cambió justo antes de pulsar.',
+  search_not_proven: 'QAP no pudo comprobar que después sabría buscarla en los movimientos: no se pulsó.',
+  stopped_by_doubt: 'Una operación anterior quedó en duda y la prueba paró.',
   system_refused: 'El sistema no aceptó la operación.',
+  test_sign_missing: 'Ya no se ve el aviso de que es un sistema de pruebas.',
   undeclared_effect: 'Un botón podía cambiar datos y no estaba en la lista autorizada.',
 };
 const explain = (motive: string) => MOTIVES[motive] ?? `No se pudo seguir (${motive}).`;
 
 /** Estado de una operación con las palabras del informe. */
 export function operationStatus(item: Operation, all: readonly Operation[]): string {
+  const said = clarified(item);
+  if (said && item.state !== 'confirmada') return `dudosa (${said === 'hecha' ? 'hecha' : 'no se hizo'}, según la persona)`;
   switch (item.state) {
     case 'confirmada': return all.some(other => other.reverts === item.operationId && other.state === 'confirmada') ? 'revertida' : 'hecha';
     case 'rechazada': return 'no autorizada';
@@ -95,6 +103,7 @@ function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep
   const born = source ? `, creado en la acción ${source.actionIndex + 1}` : '';
   const motive = item.events.at(-1)?.detail.motivo;
   const found = last(item, 'encontrado');
+  const searches = item.events.filter(event => event.detail.busqueda !== undefined).length;
   const image = last(item, 'despues') ?? last(item, 'antes');
   const { destino, objeto, destinatarios } = item.data;
   const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}${born}` : '', objeto ? `sobre ${objeto}${born}` : '',
@@ -104,7 +113,7 @@ function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep
     step_index: item.stepIndex, action: item.effect, expected: what, observed: `${created ? `Creado ${created} · ` : ''}${folio ? `Folio ${folio}` : 'Sin folio'} · ${status}`,
     status: item.state === 'confirmada' ? 'passed' : item.state === 'fallida' ? 'failed' : status.split(' (')[0],
     started_at: from, finished_at: to, duration_ms: Math.max(0, Date.parse(to) - Date.parse(from)),
-    message: `Operación ${status}. Referencia ${item.reference}.${recipients(item)}${typeof motive === 'string' ? ` ${explain(motive)}` : ''}${found ? ` Su fila dice: «${found}».` : ''}${stopped(item)}`,
+    message: `Operación ${status}. Referencia ${item.reference}.${recipients(item)}${typeof motive === 'string' ? ` ${explain(motive)}` : ''}${found ? ` Su fila dice: «${found}».` : ''}${searches ? ` Se buscó ${searches} ${searches === 1 ? 'vez' : 'veces'} sin aclararlo.` : ''}${stopped(item)}`,
     ...(image ? { screenshot: image } : { artifact_error: 'No se pudo guardar la imagen.' }),
   };
 }

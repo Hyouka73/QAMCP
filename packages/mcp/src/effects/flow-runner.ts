@@ -1,18 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 
 import type { StorageState } from '@qap/auth';
 import { captureFocusedOrFallbackScreenshot } from '@qap/playwright-runner';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 
-import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
+import type { PermissionScope, PermissionStore, SiteGrant } from '../roles/permission-store.js';
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate, pageTokens } from './browser-gate.js';
-import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, recordAddress, rowsMatch, safeKeeping, safeText, sameAction,
+import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, MONEY, normalText, operationData, readAmount, recordAddress, rowsMatch, safeKeeping, safeText, sameAction,
   statesCurrency, stepAmount, type Creation, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
+import { isLocal } from './site.js';
 
 export type CaseOutcome = 'pasa' | 'falla' | 'sin_comprobar';
 export interface CaseReport {
@@ -47,6 +49,10 @@ export interface FlowContext {
   readonly signal: AbortSignal;
   /** Cuándo aceptó la persona la lista. */
   readonly grantedAt?: number;
+  /** Permiso del sitio, cuando no está en este equipo. */
+  readonly site?: SiteGrant;
+  /** Solo para las pruebas de QAP: ninguna herramienta ni variable de entorno llega aquí. */
+  readonly browserArgs?: readonly string[];
   /** Tiempo que se espera la respuesta del sistema a una acción. */
   readonly answerMs?: number;
 }
@@ -72,19 +78,19 @@ export function reducedBrowser(full: string): string | undefined {
  * Solo el Chromium reducido, por su ruta y sin otro de respaldo: en Windows, abrir Chrome, Edge o el Chromium completo con
  * un perfil nuevo suma intentos de contraseña fallidos y puede bloquear la cuenta de la persona.
  */
-export async function openBrowser(signal: AbortSignal, full = chromium.executablePath()): Promise<Browser> {
+export async function openBrowser(signal: AbortSignal, full = chromium.executablePath(), args: readonly string[] = []): Promise<Browser> {
   signal.throwIfAborted();
   const executablePath = reducedBrowser(full);
   if (!executablePath) {
     throw new FlowPlanError('browser_not_available', 'Falta el navegador reducido de Playwright (chrome-headless-shell), y QAP no abre otro para esto. No se ha hecho nada. Se instala con: npx playwright install chromium-headless-shell');
   }
-  try { return await chromium.launch({ executablePath, headless: true, timeout: 10_000 }); }
+  try { return await chromium.launch({ executablePath, headless: true, timeout: 10_000, args: [...args] }); }
   catch { signal.throwIfAborted(); throw new FlowPlanError('browser_not_started', 'El navegador reducido de Playwright no arrancó a tiempo. No se ha hecho nada: vuelve a intentarlo.'); }
 }
 
 /** Un navegador aislado con las dos barreras puestas antes de abrir nada. */
-export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 'scope' | 'signal'>, openings: readonly string[], run: (page: Page, gate: BrowserGate) => Promise<T>): Promise<T> {
-  const browser = await openBrowser(context.signal);
+export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'browserArgs'>, openings: readonly string[], run: (page: Page, gate: BrowserGate) => Promise<T>): Promise<T> {
+  const browser = await openBrowser(context.signal, undefined, context.browserArgs);
   const close = () => { void browser.close().catch(() => undefined); };
   context.signal.addEventListener('abort', close, { once: true });
   try {
@@ -362,7 +368,7 @@ class FlowRun {
   }
 
   private async runEffect(caseId: string, index: number, step: EffectStep, target?: Made): Promise<void> {
-    const { page, gate, context: { store, log, role, scope, folder, signal, grantedAt, answerMs = 15_000 } } = this;
+    const { page, gate, context: { store, log, role, scope, folder, signal, grantedAt, site, answerMs = site ? 60_000 : 15_000 } } = this;
     const operationId = randomUUID();
     const reference = `QAP-${operationId.slice(0, 8).toUpperCase()}`;
     this.references.push(reference);
@@ -376,13 +382,14 @@ class FlowRun {
     const data: Record<string, string | number> = {
       ...operationData(step),
       ...(target ? { [step.effect === 'pagar' ? 'paga_lo_creado_en' : 'envia_lo_creado_en']: target.operationId } : {}),
+      ...(this.context.site ? { permiso_del_sitio: this.context.site.siteId, reconocido_por: this.context.site.sign.text } : {}),
       peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
     };
     let permission: string | undefined;
     if (!problem) {
       if (await shows(page, step.result.selector, step.result.success)) permission = 'result_already_visible';
       // Otra prueba la hizo después de que la persona contestara: entonces no pudo ver el aviso.
-      else if (log.list(scope.projectId).some(item => item.flowId !== this.flowId && item.origin === scope.origin && mayHaveHappened(item) &&
+      else if (log.related(scope).some(item => item.flowId !== this.flowId && item.origin === scope.origin && mayHaveHappened(item) &&
         (target !== undefined || Date.parse(item.events[0].at) >= (grantedAt ?? Infinity)) && sameAction(item, step))) permission = 'repeated_meanwhile';
       else {
         // Salga como salga, lo creado no se vuelve a pagar ni a enviar.
@@ -411,6 +418,14 @@ class FlowRun {
     const before = await capture(page, folder, `operacion-${operationId}-antes`);
     const unfit = target && await recordProblem(this.context, page, target, step.effect === 'pagar');
     if (unfit) await refuse(unfit);
+    if (site && (step.amount || MONEY.includes(step.effect))) {
+      if (!await signSeen(this.context).catch(() => false)) await refuse(signal.aborted ? 'cancelled' : 'test_sign_missing');
+      if (MONEY.includes(step.effect)) {
+        const original = reverts ? log.list(scope.projectId, this.flowId).find(item => item.operationId === reverts) : undefined;
+        const blind = await searchProblem(this.context, page, this.plan.openings, step, reference, original);
+        if (blind) await refuse(blind);
+      }
+    }
     const tokens = await pageTokens(page).catch(() => new Set<string>());
     const statuses: number[] = [];
     const listen = (response: { request(): { method(): string }; status(): number }) => {
@@ -437,7 +452,7 @@ class FlowRun {
     const receipt = step.result.receipt && settled.state === 'confirmada'
       ? normalText(await page.locator(step.result.receipt).first().innerText({ timeout: 3000 }).catch(() => '')) : '';
     const made = step.creates && settled.state === 'confirmada' ? gate.created : undefined;
-    const known = made && 'id' in made && alreadyKnown(log.list(scope.projectId).filter(item => item.operationId !== operationId), scope.origin, made.id);
+    const known = made && 'id' in made && alreadyKnown(log.related(scope).filter(item => item.operationId !== operationId), scope.origin, made.id);
     log.add(operationId, settled.state, { ...settled.detail, ...(receipt ? { folio: keptId(receipt) } : {}),
       ...(made && 'id' in made ? { creado: keptId(made.id) } : {}), despues: after });
     if (settled.state === 'fallida') {
@@ -462,41 +477,114 @@ class FlowRun {
 export const stepDigest = (step: EffectStep) => createHash('sha256').update(JSON.stringify(step)).digest('hex');
 
 export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: string): Promise<FlowReport> {
+  if (!await signSeen(context)) throw new FlowPlanError('test_sign_missing', 'Ya no se ve el aviso de que es un sistema de pruebas. No se ha hecho nada.');
   return withGuardedPage(context, plan.openings, async (page, gate) => {
     const run = new FlowRun(page, gate, context, plan, flowId);
     const casos: CaseReport[] = [];
-    for (let position = 0; position < plan.cases.length; position += 1) casos.push(await run.runCase(position));
+    for (let position = 0; position < plan.cases.length; position += 1) {
+      // Fuera de este equipo, una duda para la prueba entera: lo que sigue podría agravarla.
+      const doubt = context.site && context.log.list(context.scope.projectId, flowId).some(item => item.state === 'incierta' || item.state === 'parcial');
+      const { caseId, steps } = plan.cases[position];
+      casos.push(doubt ? { caso: caseId, resultado: 'sin_comprobar', motivo: 'stopped_by_doubt', sin_ejecutar: steps.length } : await run.runCase(position));
+    }
     return { casos, cambios_impedidos: [...new Set(gate.stopped)], pasos: run.traces };
   });
 }
 
+/** ¿Es la misma operación, además de llevar la referencia? Compara las celdas que el caso declaró. */
+async function rowMatches(row: Locator, { amount, target }: NonNullable<EffectStep['lookup']>, wanted: Pick<Operation, 'amount' | 'currency' | 'data'>): Promise<boolean> {
+  const cell = async (selector: string) => (await row.locator(selector).count() === 1 ? normalText(await row.locator(selector).innerText()) : '');
+  if (amount && (wanted.amount === null || readAmount(await cell(amount), wanted.currency!) !== cents(wanted.amount))) return false;
+  if (!target) return true;
+  const about = wanted.data.destino ?? wanted.data.objeto;
+  return about !== undefined && safeText(await cell(target)) === about;
+}
+
+/** Una reversa sin referencia propia se busca en la fila de lo que revierte. */
+const searched = (operation: Pick<Operation, 'reference'>, original: Operation | undefined, step: EffectStep) => (step.reference || !original ? operation.reference : original.reference);
+
+/**
+ * Antes de mover dinero fuera de este equipo: ¿sabría QAP encontrarlo después? Que la lista cargue no basta, porque podría
+ * estar filtrada. Tiene que aparecer un movimiento que ya existe, con sus celdas legibles, y no la referencia nueva.
+ */
+async function searchProblem(context: FlowContext, page: Page, openings: readonly string[], step: EffectStep, reference: string, original: Operation | undefined): Promise<string | undefined> {
+  const { lookup } = step;
+  if (!lookup) return 'search_not_proven';
+  try {
+    const session = await page.context().storageState();
+    return await withGuardedPage({ ...context, session }, openings, async view => {
+      const response = await view.goto(lookup.url, { waitUntil: 'load' });
+      if (!response?.ok() || view.url() !== lookup.url) return 'search_not_proven';
+      const rows = view.locator(lookup.rows);
+      await rows.first().waitFor({ state: 'visible', timeout: 5000 });
+      if (step.reference && await rows.filter({ hasText: reference }).count() > 0) return 'search_not_proven';
+      const text = normalText(lookup.known ?? '');
+      // El movimiento conocido, en una celda entera: «P-200» no es «P-2001».
+      const known = rows.filter(original ? { hasText: original.reference } : { has: view.getByText(text, { exact: true }) });
+      if ((!original && !text) || await known.count() !== 1) return 'search_not_proven';
+      const read = async (selector: string) => (await known.locator(selector).count() === 1 ? normalText(await known.locator(selector).innerText()) : '');
+      if (!await read(lookup.status) || (lookup.target && !await read(lookup.target))) return 'search_not_proven';
+      if (lookup.amount && readAmount(await read(lookup.amount), step.amount?.currency ?? original?.currency ?? '') === undefined) return 'search_not_proven';
+      // Si ya dice «Revertido», después no probaría que se revirtió ahora.
+      return original && (!await rowMatches(known, lookup, original) || await rowDone(known, lookup.status, lookup.success)) ? 'search_not_proven' : undefined;
+    });
+  } catch (error) { return context.signal.aborted ? 'cancelled' : error instanceof FlowPlanError ? error.code : 'search_not_proven'; }
+}
+
+/** El aviso de que es un sistema de pruebas, tal como se lee ahora. */
+export async function readNotice(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'browserArgs'>, address: string, selector: string): Promise<string | undefined> {
+  return withGuardedPage(context, [], async page => {
+    const response = await page.goto(address, { waitUntil: 'load' }).catch(() => null);
+    return response?.ok() ? look(page, selector).catch(() => undefined) : undefined;
+  });
+}
+const signSeen = async (context: FlowContext) => {
+  const sign = context.site?.sign;
+  return sign?.kind !== 'aviso' || await readNotice(context, new URL(sign.page, context.scope.origin).href, sign.selector) === sign.text;
+};
+
 /**
  * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo las da por hechas una fila con la referencia
  * única que puso QAP, con la celda del estado exactamente como se declaró y sin otra que la contradiga. No encontrarla no prueba que no llegara, y otro estado
- * hay que mirarlo: en los dos casos siguen en duda.
+ * hay que mirarlo: en los dos casos siguen en duda. Fuera de este equipo lo intenta varias veces, porque el sistema puede tardar en anotarla.
  */
-export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder'>, operations: readonly Operation[],
-  steps: ReadonlyMap<string, EffectStep>, openings: readonly string[]): Promise<void> {
-  const pending = operations.flatMap(operation => {
-    const step = steps.get(operation.stepDigest);
-    return operation.state === 'incierta' && step?.reference && step.lookup && !step.lookup.url.includes('{{') ? [{ operation, lookup: step.lookup }] : [];
-  });
-  if (pending.length === 0) return;
-  await withGuardedPage(context, openings, async page => {
-    for (const { operation, lookup } of pending) {
-      const response = await page.goto(lookup.url, { waitUntil: 'load' }).catch(() => null);
-      if (!response?.ok()) continue;
-      await page.locator(lookup.rows).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-      const rows = page.locator(lookup.rows).filter({ hasText: operation.reference });
-      if (await rows.count() !== 1) continue;
-      const row = normalText(await rows.innerText());
-      if (!await rowDone(rows, lookup.status, lookup.success)) {
-        const encontrado = safeKeeping(row, [operation.reference], ROW_MAX);
-        if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
-        continue;
+export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder' | 'browserArgs'>, operations: readonly Operation[],
+  steps: ReadonlyMap<string, EffectStep>, openings: readonly string[], waits: readonly number[] = [0]): Promise<void> {
+  const { log, scope } = context;
+  const external = !isLocal(scope.origin);
+  for (const wait of waits) {
+    const all = log.related(scope);
+    const pending = operations.flatMap(({ operationId }) => {
+      const operation = all.find(item => item.operationId === operationId);
+      const step = operation && steps.get(operation.stepDigest);
+      const original = operation?.reverts ? all.find(item => item.operationId === operation.reverts) : undefined;
+      return operation?.state === 'incierta' && step?.lookup && (step.reference || (external && original)) && !step.lookup.url.includes('{{') ? [{ operation, step, original, lookup: step.lookup }] : [];
+    });
+    if (pending.length === 0) return;
+    if (wait) await pause(wait, undefined, { signal: context.signal });
+    await withGuardedPage(context, openings, async page => {
+      for (const { operation, step, original, lookup } of pending) {
+        const reference = searched(operation, original, step);
+        const last = operation.events.at(-1)!.detail;
+        // Cada búsqueda queda anotada, sin perder por qué quedó en duda.
+        const still = (busqueda: string) => { if (external) log.add(operation.operationId, 'incierta', { motivo: last.motivo ?? 'no_answer', busqueda }); };
+        const response = await page.goto(lookup.url, { waitUntil: 'load' }).catch(() => null);
+        if (!response?.ok() || (external && page.url() !== lookup.url)) { still('lista_no_disponible'); continue; }
+        await page.locator(lookup.rows).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+        const rows = page.locator(lookup.rows).filter({ hasText: reference });
+        const count = await rows.count();
+        if (count !== 1) { still(count ? 'varias_filas' : 'no_aparece'); continue; }
+        const row = normalText(await rows.innerText());
+        const encontrado = safeKeeping(row, [reference], ROW_MAX);
+        const same = await rowMatches(rows, lookup, original ?? operation);
+        if (!same || !await rowDone(rows, lookup.status, lookup.success)) {
+          const motivo = same ? 'found_not_done' : 'found_different';
+          if (external || last.encontrado !== encontrado) log.add(operation.operationId, 'incierta', { motivo, encontrado, ...(external ? { busqueda: motivo } : {}) });
+          continue;
+        }
+        log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado,
+          despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
       }
-      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeKeeping(row, [operation.reference], ROW_MAX),
-        despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
-    }
-  });
+    });
+  }
 }

@@ -1,6 +1,6 @@
 # Acciones con efecto en un sistema que no está en este equipo
 
-Fecha: 2026-12-28. Estado: **solo diseño, sin código**. Hoy `isLocal` (`effects/flow-tool.ts`) rechaza cualquier sistema que no esté en este equipo, y así sigue hasta que este cambio se programe, se audite y se confirme.
+Fecha: 2026-12-28. Estado: **programado y apagado por defecto**, pendiente de auditar. Sin `QAP_EFECTOS_EXTERNOS=1`, QAP sigue rechazando cualquier sistema que no esté en este equipo. Solo se ha probado contra un banco de ejemplo con `https` en este mismo equipo. No debe encenderse hasta que se audite y se confirme.
 
 Los ejemplos usan direcciones inventadas. Ningún cliente, dirección ni importe va escrito en el código.
 
@@ -8,7 +8,7 @@ Los ejemplos usan direcciones inventadas. Ningún cliente, dirección ni importe
 
 Para cambiar algo en otro sistema hacen falta cuatro cosas a la vez. Si falta una, no se hace nada:
 
-1. La instalación admite sistemas externos (`QAP_EFECTOS_EXTERNOS=1`, distinto del interruptor actual, que solo abre este equipo).
+1. La instalación admite sistemas externos: `QAP_EFECTOS_EXTERNOS=1`, además de `QAP_EFECTOS_LOCAL=1`, que por sí solo abre únicamente este equipo.
 2. **Permiso del sitio:** la persona escribió la dirección exacta y puso los topes.
 3. Hay una señal comprobable de que es una instancia de pruebas, y ninguna en contra.
 4. **Permiso de la prueba:** la persona aceptó la lista exacta, como hoy.
@@ -19,7 +19,7 @@ El primero lo pone quien instala; no se pide en el chat ni lo puede cambiar la I
 
 ### Cómo se pide
 
-Una acción nueva de `qap_flujo`, `permitir_sitio`, solo para el orquestador. QAP muestra un formulario en el chat:
+La acción `permitir_sitio` de `qap_flujo`, solo para el orquestador. QAP muestra un formulario en el chat:
 
 > QAP pide permiso para cambiar datos en un sistema que no está en este equipo.
 > Proyecto: créditos. Cuenta: caja. Sistema registrado: `https://pruebas.ejemplo.test`
@@ -64,7 +64,7 @@ Se piden en dos formularios separados. Unirlos llevaría a aceptar los topes sin
 
 El permiso de la prueba guarda el identificador del permiso del sitio con el que se preparó. Si ese se retira, caduca o se sustituye por otro, la prueba deja de valer y hay que prepararla de nuevo.
 
-Se comprueban en cuatro momentos: al aprobar el caso, al preparar la lista, al gastar cada acción (en la misma escritura que la descuenta) y justo antes de pulsar. Hoy esa pregunta está escrita en dos sitios (`flow-tool.ts` y `conversational-case-workflow.ts`); pasará a una sola función.
+Se comprueban al preparar la lista, al gastar cada acción (en la misma escritura que la descuenta) y justo antes de pulsar. Al aprobar el caso se mira solo la dirección y el interruptor, porque ahí aún no hay permiso del sitio.
 
 ## 3. Topes de importe
 
@@ -88,13 +88,15 @@ No hay tope por día: cada prueba exige su propia lista aceptada. Si se quiere, 
 | Señal | Efecto |
 |---|---|
 | La dirección es la que la persona dijo que es la real | Cerrado |
+| El entorno está registrado en QAP como producción | Cerrado |
 | El nombre lleva `prod`, `produccion`, `live` o `www` como parte entera | Cerrado |
-| El nombre lleva una parte entera como `pruebas`, `test`, `qa`, `uat`, `staging`, `sandbox`, `dev` o `preprod` | A favor |
-| La pantalla enseña un aviso de pruebas que la persona copió («Ambiente de pruebas»), en el lugar donde se vio al explorar | A favor |
-| Ninguna de las dos últimas | **No se sabe: cerrado** |
+| El nombre lleva una parte entera como `pruebas`, `test`, `qa`, `uat`, `staging`, `sandbox` o `dev` | A favor |
+| El nombre lleva `preprod` | No cuenta: suele estar conectado a servicios reales |
+| La pantalla enseña un aviso de pruebas («Ambiente de pruebas»). La IA solo dice dónde está; QAP lo lee y lo enseña en el formulario | A favor |
+| Ni el nombre ni un aviso | **No se sabe: cerrado** |
 
 - Hace falta la declaración de la persona **y** al menos una señal a favor. Una en contra gana siempre.
-- Solo cuentan las partes delante del dominio propio. En `ejemplo.dev`, `.dev` no dice nada; en `qa.ejemplo.dev`, `qa` sí. Si QAP no sabe dónde empieza el dominio propio, el nombre no cuenta.
+- Solo cuentan las partes delante del dominio propio. En `ejemplo.dev`, `.dev` no dice nada; en `qa.ejemplo.dev`, `qa` sí. Si QAP no sabe dónde empieza el dominio propio (`qa.com.mx`), el nombre no cuenta.
 - Si la señal es el aviso en pantalla, se comprueba al empezar y antes de cada acción con dinero. Si desaparece, la prueba para.
 - La palabra «producción» en una pantalla no cierra nada: es normal en muchos negocios.
 
@@ -112,22 +114,33 @@ Una instancia de pruebas con datos copiados de producción, conectada a un banco
 
 ### Antes de pagar: que se pueda averiguar
 
-En un sistema externo, `pagar`, `dispersar` y `revertir` solo se preparan si el caso declara dónde va la referencia de QAP (`reference` y `referenceField`) y dónde se busca después (`lookup`). Hoy son opcionales.
+En un sistema externo, `pagar`, `dispersar` y `revertir` solo se preparan si el caso declara dónde va la referencia de QAP (`reference` y `referenceField`) y dónde se busca después:
 
-Justo antes de pulsar, QAP abre esa lista de movimientos y comprueba que carga y que la referencia aún no está. Si no puede consultarla, **no paga**: tampoco podría averiguar el resultado.
+```json
+"lookup": { "url": "/pagos", "rows": "tr.pago", "status": ".estado", "success": "Aplicado",
+  "amount": ".importe", "target": ".destino", "known": "P-2000" }
+```
+
+`known` es un movimiento que **ya está** en esa lista, como el pago que se hizo a mano el primer día. Se enseña en la lista que acepta la persona.
+
+Justo antes de pulsar, QAP abre los movimientos y exige que aparezca `known` en una celda entera, con su estado, su importe y su destino legibles, y que la referencia nueva no esté. Que la lista cargue no basta: puede estar vacía por un filtro. Si algo falla, **no paga**, porque tampoco podría averiguar el resultado.
+
+Una reversa puede no tener campo para la referencia. Si revierte un pago de la misma lista, se busca en la fila de ese pago, que además sirve de movimiento conocido. Antes de revertir, esa fila no puede decir ya «Revertido».
 
 Si el sistema no admite una referencia, en esta versión no se paga. Buscar por importe y hora no distingue dos pagos iguales. Eso se verá en la primera exploración.
 
 ### Durante
 
-- La operación consta como «enviada» en el disco antes de pulsar. La petición sale una vez, sin reintentos ni redirecciones. Ya es así.
-- La espera de la respuesta sube de 15 a 60 segundos en sistemas externos.
+- La operación consta como «enviada» en el disco antes de pulsar. La petición sale una vez, sin reintentos ni redirecciones.
+- **La manda QAP, nunca el navegador.** Si se corta una conexión, el navegador reenvía solo un POST y llegan dos. Por eso toda petición que cambia algo sale por `route.fetch` con `maxRetries: 0` y `maxRedirects: 0` (`browser-gate.ts`). Cambiar ese camino exige otra auditoría. Una prueba con `https` corta la conexión y cuenta en el banco las peticiones recibidas.
+- La espera de la respuesta es de 60 segundos en sistemas externos y de 15 en este equipo.
 - Cualquier corte deja la operación **dudosa**, aunque parezca que no salió. Distinguir «no llegó a conectar» ahorraría algunas dudas, pero un error ahí repetiría un pago.
 
 ### Después: averiguar sin repetir
 
 1. QAP abre un navegador nuevo, de solo lectura, y busca la referencia en los movimientos: al momento, a los 30 segundos y a los 2 minutos.
-2. Si hay **una** fila con esa referencia y su estado es exactamente el declarado, pasa a hecha.
+2. Si hay **una** fila con esa referencia, su estado es exactamente el declarado y coinciden el importe y el crédito, pasa a hecha.
+   Si el importe o el crédito son otros, sigue dudosa y lo dice.
 3. Si la fila dice «En proceso» u otra cosa, sigue dudosa y se enseña la fila entera.
 4. Si no aparece, sigue dudosa. No encontrarla no prueba que no llegara.
 5. Si la sesión caducó, QAP lo dice. Tras dar acceso otra vez, `comprobar` repite la búsqueda.
@@ -136,14 +149,14 @@ Lo mismo vale si se cierra Claude Code o se apaga el equipo: al volver, lo envia
 
 ### Mientras haya una duda
 
-- La prueba **para entera**. Hoy siguen los demás casos de la lista.
-- No se prepara ni se ejecuta otra acción con dinero en ese sistema, desde ninguna carpeta. Hoy solo se avisa, y solo dentro del mismo proyecto.
-- Solo la cierran la búsqueda por referencia o la persona. Para esto se añade `aclarar`: un formulario con la operación entera y dos opciones, «La vi hecha en el sistema» y «Comprobé que no se hizo».
+- La prueba **para entera**. En este equipo siguen los demás casos de la lista.
+- No se prepara ni se ejecuta otra acción con dinero en ese sistema, desde ninguna carpeta. En este equipo solo se avisa, y solo dentro del mismo proyecto.
+- Solo la cierran la búsqueda por referencia o la persona. Para esto está `aclarar`: un formulario con la operación entera y dos opciones, «La vi hecha en el sistema» y «Comprobé que no se hizo».
 - Lo que diga la persona se anota como suyo («hecha, según la persona»). Nunca se mezcla con lo que QAP comprobó. Repetir el pago exige después una lista nueva, con su aviso.
 
 ## 6. Retirar el permiso
 
-- `retirar` con el sitio anula el permiso, todas sus pruebas pendientes, los tipos de acción concedidos para ellas y los formularios abiertos. No pregunta nada y no necesita formularios.
+- `retirar` con `sitio: true` anula el permiso, todas sus pruebas pendientes, los tipos de acción concedidos para ellas y los formularios abiertos. No pregunta nada y no necesita formularios.
 - Vale desde otra conversación, aunque haya una prueba en marcha. Se vuelve a mirar pegado al clic.
 - Interrumpir la tarea en el chat también cancela la prueba.
 - **Una petición ya enviada no se puede detener.** Se espera su resultado, se anota y se dice: «El permiso está retirado. Una operación ya había salido: …».
@@ -172,19 +185,19 @@ Lo mismo vale si se cierra Claude Code o se apaga el equipo: al volver, lo envia
 
 | Qué | Contenido |
 |---|---|
-| Permiso del sitio | Cuándo se dio, dirección, cuenta, topes, duración, señales y dirección real declarada. Y cuándo se retiró o caducó. Hoy los permisos no dejan historial |
-| Lista aceptada | El texto que vio la persona, ya enmascarado. Hoy solo se guarda su huella |
+| Permiso del sitio | Cuándo se dio, dirección, cuenta, topes, duración, señales y dirección real declarada. Y cuándo se retiró o caducó. `consultar` lo enseña |
+| Lista aceptada | El texto que vio la persona, ya enmascarado |
 | Cada operación | Lo de hoy, más el permiso del sitio usado y la señal comprobada |
 | Cada búsqueda | Hora, si cargó la lista y qué fila había |
 | Aclaración | Qué dijo la persona y cuándo |
 
 Va en la base que solo crece (`effect-operations.sqlite`) y sale en el informe. Nunca se guardan contraseñas, códigos ni la petición completa.
 
-**Borrar el proyecto** borra hoy también sus operaciones. Con un sistema externo se perdería la única prueba de lo que se cambió, y también el aviso de un pago en duda. El formulario de borrado dirá cuántas hay, y las operaciones externas se conservarán aparte. Borrar sigue preguntando siempre.
+**Borrar el proyecto** borra las operaciones hechas en este equipo y conserva las externas: son la única prueba de lo que se cambió, y el aviso de un pago en duda. El formulario de borrado lo dice, sin contarlas. Borrar sigue preguntando siempre.
 
-## 9. Dos huecos de hoy que fuera de este equipo importan más
+## 9. Dos huecos que fuera de este equipo importan más
 
-1. **Dos carpetas con el mismo sistema.** El cerrojo y el aviso de repetición son por proyecto. Dos proyectos hacia el mismo sistema podrían pagar a la vez sin verse. Para sistemas externos, los dos serán también por dirección. Dos equipos distintos siguen sin verse.
+1. **Dos carpetas con el mismo sistema.** El cerrojo y el aviso de repetición son por proyecto. Para sistemas externos, los dos son también por dirección, así que dos proyectos no pueden pagar a la vez sin verse. Dos equipos distintos siguen sin verse.
 2. **Un túnel de `localhost` hacia otro sistema** pasa como «este equipo» y se salta todo lo anterior. QAP no puede detectarlo siempre. Sigue prohibido, y quien use un túnel debe registrar la dirección verdadera.
 
 ## 10. Camino al pago mínimo y su reversa
@@ -196,7 +209,7 @@ Los siete pasos son los del auditor (17:06 UTC del 28 de diciembre).
 | 1. Los dos ajustes de efectos | Hechos, con GO local | Nada |
 | 2. Pantalla de acceso y primera exploración | Lo lleva otro hilo | La exploración tiene que responder a las preguntas de abajo |
 | 3. Unir con la exploración y auditar la unión | Lo lleva el hilo de integración | Se programa sobre esa unión |
-| 4. Permitir solo la dirección exacta, con `https` | **Este diseño** | Secciones 1 a 6 |
+| 4. Permitir solo la dirección exacta, con `https` | **Este bloque**, por auditar | Secciones 1 a 6 |
 | 5. Ensayo en Claude Code con el banco de ejemplo | Pendiente | Incluye los dos formularios, una retirada a mitad y un corte de conexión |
 | 6. Crédito de prueba, importe mínimo y reversa conocida | Lo elige la persona | Los topes se ponen iguales a ese importe |
 | 7. Permiso con la lista delante | Lo da la persona | Pago y reversa van en la misma lista |
@@ -216,22 +229,22 @@ Los siete pasos son los del auditor (17:06 UTC del 28 de diciembre).
 5. Si el pago sale y la reversa no, QAP dice primero que el pago sigue hecho, con su folio, para revertirlo a mano.
 6. Al terminar, se retira el permiso del sitio.
 
-## 11. Dónde se programaría
+## 11. Dónde está
 
 | Archivo | Cambio |
 |---|---|
-| `effects/site.ts` (nuevo) | Dirección válida, señales y la única función que dice si se puede trabajar en un sistema |
+| `effects/site.ts` | Dirección válida, interruptor y señales |
 | `roles/permission-store.ts` | Permisos de sitio, su enlace con las pruebas y los topes dentro de `reserve` |
 | `effects/flow-tool.ts` | `permitir_sitio`, `aclarar`, `retirar` con sitio, textos y bloqueo por dudas |
 | `effects/flow-plan.ts` | Referencia y búsqueda obligatorias, e importes que cuentan para el tope |
 | `effects/flow-runner.ts` | Consulta previa, parada total ante una duda, búsquedas espaciadas y señal en pantalla |
 | `effects/operation-log.ts` | Historial de permisos, lista aceptada, aclaraciones y consulta por dirección |
-| `handlers/conversational-case-workflow.ts` | Usar la función única en lugar de `isLocal` |
+| `handlers/conversational-case-workflow.ts` | Admitir casos de un sistema externo válido y que no sea producción |
 | `roles/policy.ts` | `permitir_sitio` y `aclarar`, solo para el orquestador |
 
 ## 12. Pruebas que debe pasar
 
-Todas contra un banco de ejemplo en este equipo, con `https` y un nombre externo simulado. El nombre y el certificado de prueba se dan solo desde el código de las pruebas; ninguna variable de entorno puede hacerlo en una instalación.
+Todas contra un banco de ejemplo en este equipo, con `https` y un nombre externo simulado. El nombre y el certificado de prueba se dan solo desde el código de las pruebas; ninguna variable de entorno ni herramienta llega a esa opción. Están en `effects-site.test.ts`.
 
 - Sin cada una de las cuatro condiciones, el banco no recibe ningún cambio. Se cuenta en el banco, no en QAP.
 - Direcciones rechazadas: `http`, otra IP, otro puerto, un subdominio, un nombre que imita a otro, certificado vencido y redirección.

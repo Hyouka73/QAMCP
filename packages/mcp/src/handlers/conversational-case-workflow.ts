@@ -21,7 +21,8 @@ import {
   type RuleAssertType,
 } from '../application/scoped-rule-resolver.js';
 import { FlowPlanError, hasEffects, hidesText, parseSteps } from '../effects/flow-plan.js';
-import { effectsEnabled, isLocal } from '../effects/flow-tool.js';
+import { effectsEnabled } from '../effects/flow-tool.js';
+import { addressProblem, externalEnabled, isLocal } from '../effects/site.js';
 import { reviewDigest } from '../host-review.js';
 import { requestRuleReview, type RuleReviewInvocation } from '../client-elicitation-authorizers.js';
 import { EFFECTS, FLOW_TOOL } from '../roles/policy.js';
@@ -1138,7 +1139,8 @@ export async function runConversationalCaseWorkflow(
     const changing = eligibleCases.filter(c => hasEffects(c.steps));
     if (changing.length > 0) {
       const url = snapshot.environment?.base_url;
-      if (!effectsEnabled(process.env) || !url || !isLocal(url)) return blocked('effects_not_available', { case_ids: changing.map(c => c.case_id) });
+      const reachable = url && (isLocal(url) || (externalEnabled(process.env) && !snapshot.environment?.is_production && !addressProblem(new URL(url).origin)));
+      if (!effectsEnabled(process.env) || !reachable) return blocked('effects_not_available', { case_ids: changing.map(c => c.case_id) });
       try { for (const c of changing) parseSteps(c.case_id, c.steps, new URL(url).origin, EFFECTS); }
       catch (error) {
         if (error instanceof FlowPlanError) return blocked(error.code, { razon: error.detail });
