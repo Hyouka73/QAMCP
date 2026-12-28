@@ -15,7 +15,7 @@ describe('Constantes de patrones de acceso y normalización (P4.4)', () => {
     expect(isAuthPath('/auth')).toBe(true);
     expect(isAuthPath('/auth/callback')).toBe(true);
     expect(isAuthPath('/acceso')).toBe(true);
-    expect(isAuthPath('/ingresar')).toBe(true);
+    for (const path of ['/ingresar', '/entrar', '/acceder', '/iniciar-sesion']) expect(isAuthPath(path)).toBe(true);
     expect(isAuthPath('/sso')).toBe(true);
     expect(isAuthPath('http://localhost:3000/login')).toBe(true);
 

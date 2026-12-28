@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { AuthManager, TieredCredentialVault, isValidUsernameIdentifier, readProfiles, type StorageState } from '@qap/auth';
 import { isAuthPath, type AuthProfile, type EnvironmentRecord } from '@qap/shared';
@@ -14,9 +16,21 @@ export function scopedRoute(route: unknown, origin: string): string | undefined 
   return url.origin === origin ? url.pathname : undefined;
 }
 
+/** Tells two passwords apart without storing either. The key stays in the private folder of the host. */
+function passwordMac(hostDir: string, account: string, password: string): string {
+  const file = join(hostDir, 'login-attempts.key');
+  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  const key = readFileSync(file, 'utf8');
+  if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('login_attempt_key_invalid');
+  return createHmac('sha256', key).update(JSON.stringify([account, password])).digest('hex');
+}
+
 export async function authenticateScopedPassword(
   service: QapApplicationService, projectId: string, environment: EnvironmentRecord, root: string,
   args: Record<string, unknown>, signal: AbortSignal, authority: () => boolean,
+  /** Asks the person, never the assistant, if a password whose result is unknown may be sent again. */
+  confirmRetry?: (request: { origin: string; account: string }) => Promise<boolean>,
 ): Promise<Record<string, unknown>> {
   const blocked = (code: string, extra?: Record<string, unknown>) => ({ status: 'blocked', code, ...extra });
   if (!service.withProjectOperation(authority)) return blocked('capability_access_revoked');
@@ -63,20 +77,31 @@ export async function authenticateScopedPassword(
   // The host provisions the password. Tool arguments select an existing profile.
   const account = createHash('sha256').update(JSON.stringify([origin, username])).digest('hex');
   let password: string | undefined;
+  let loginName = username;
   try {
     if (previous.credential_source === 'keychain') {
       // The host owns the provider and its lifecycle, including isolated fixture vaults.
       const vault = new TieredCredentialVault({ keychain: service.credentialProvider });
-      password = (await new AuthManager(root, { vault }).getProfileCredentials(previous, true))?.password;
+      const saved = await new AuthManager(root, { vault }).getProfileCredentials(previous, true);
+      password = saved?.password;
+      if (previous.username_in_vault && saved?.username) loginName = saved.username;
     }
     // An explicitly provisioned host secret supersedes the last verified version.
     // Never retry an unsuccessful login with an older password.
     if (!password && previous.verified && (existing?.credential_ref_key === account ||
         existing?.credential_ref_key?.startsWith(account + ':'))) {
-      password = (await service.readProfileSecret(projectId, existing.profile_id))?.password;
+      const saved = await service.readProfileSecret(projectId, existing.profile_id);
+      password = saved?.password;
+      if (previous.username_in_vault && saved?.username) loginName = saved.username;
     }
   } catch { return blocked('keychain_unavailable'); }
-  if (!password) return blocked('credentials_not_saved');
+  if (!password || (previous.username_in_vault && loginName === username)) return blocked('credentials_not_saved');
+  let mac: string;
+  try { mac = passwordMac(service.artifacts.rootDir, account, password); } catch { return blocked('login_attempt_not_recorded'); }
+  const sameUnconfirmed = previous.login_unconfirmed_at !== undefined && (previous.login_unconfirmed_mac ?? mac) === mac;
+  if (sameUnconfirmed && !(await confirmRetry?.({ origin, account: username }))) {
+    return blocked('login_unconfirmed', { perfil: id, secretSaved: true, downgraded_to_anonymous: false });
+  }
 
   const profile: AuthProfile = {
     ...previous, id, env: environment.name, username, login_mode: 'auto', login_origin: origin,
@@ -86,12 +111,12 @@ export async function authenticateScopedPassword(
     post_login_condition: condition?.type === 'selector_present' ? condition : undefined,
     role: typeof args.role === 'string' ? args.role : previous?.role,
     credential_source: 'keychain', session_cache: { enabled: true }, verified: false,
-    verified_at: undefined, verified_route: undefined,
+    verified_at: undefined, verified_route: undefined, login_unconfirmed_at: undefined, login_unconfirmed_mac: undefined,
   };
-  const persist = () => {
+  const persist = (stored: AuthProfile = profile) => {
     const currentProfiles = readProfiles(root);
     atomicWritePrivateFile(profilesPath, JSON.stringify({
-      _version: '1', profiles: [...currentProfiles.filter(item => item.id !== id || item.env !== environment.name), profile],
+      _version: '1', profiles: [...currentProfiles.filter(item => item.id !== id || item.env !== environment.name), stored],
     }, null, 2));
   };
   const admitted = service.withProjectOperation(() => {
@@ -134,7 +159,7 @@ export async function authenticateScopedPassword(
     }
   };
   try {
-    await service.credentialProvider.set(ref, { password });
+    await service.credentialProvider.set(ref, { password, ...(previous.username_in_vault ? { username: loginName } : {}) });
     secretWritten = true;
   } catch {
     return blocked(await cleanup() ? 'keychain_unavailable' : 'credential_cleanup_failed');
@@ -144,12 +169,22 @@ export async function authenticateScopedPassword(
   if (!service.withProjectOperation(authorized)) return blocked(await cleanup() ? 'capability_access_revoked' : 'credential_cleanup_failed');
   const timeout = typeof args.timeout_ms === 'number' && Number.isFinite(args.timeout_ms) ? args.timeout_ms : 30_000;
   let captured: Awaited<ReturnType<typeof captureVerifiedPassword>>;
+  let submitted = false;
+  // Written before the password leaves, so that a crash or a cut connection also counts as an unknown result.
+  const onSubmit = () => {
+    if (!service.withProjectOperation(() => {
+      if (!authorized()) return false;
+      persist({ ...previous, login_unconfirmed_at: new Date().toISOString(), login_unconfirmed_mac: mac });
+      return true;
+    })) throw new Error('capability_access_revoked');
+    submitted = true;
+  };
   try { captured = await captureVerifiedPassword({
     origin, loginUrl: new URL(loginPath, origin).href, timeoutMs: Math.min(45_000, Math.max(5_000, timeout)),
     ...(verificationPath ? { verificationUrl: new URL(verificationPath, origin).href } : {}),
     selector: profile.post_login_condition?.value,
-  }, profile, { username, password }, signal); }
-  catch { return blocked(await cleanup() ? 'authentication_required' : 'credential_cleanup_failed'); }
+  }, profile, { username: loginName, password }, signal, onSubmit); }
+  catch { return blocked(await cleanup() ? 'authentication_required' : 'credential_cleanup_failed', submitted ? { login_unconfirmed: true } : {}); }
   // A rejected password is forgotten, together with the older verified one: trying again could lock the account.
   if (captured.failureReason === 'credentials_rejected') {
     const vault = new TieredCredentialVault({ keychain: service.credentialProvider });
@@ -164,6 +199,7 @@ export async function authenticateScopedPassword(
     if (!captured.state || !captured.verificationPath) {
       return blocked(captured.code ?? 'authentication_required', {
       ...(captured.failureReason ? { login_result: captured.failureReason } : {}),
+      ...(submitted && captured.failureReason !== 'credentials_rejected' ? { login_unconfirmed: true } : {}),
       perfil: id, secretSaved: false, downgraded_to_anonymous: false,
       });
     }

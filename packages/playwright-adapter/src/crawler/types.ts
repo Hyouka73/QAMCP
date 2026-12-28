@@ -51,6 +51,8 @@ export interface CrawlerDependencies {
   followEntryRedirects?: boolean;
   /** Trusted executable selection only; no arbitrary launch arguments or user profiles. */
   browser?: { channel?: 'chrome' | 'msedge'; executable_path?: string };
+  /** Hides text the host knows to be secret before anything observed is returned or stored. */
+  redact?: (text: string) => string;
   /** Host-derived frontier and checkpoints. Origin expansion requires distinct host consent. */
   inventory?: {
     followObservedNavigation: boolean;

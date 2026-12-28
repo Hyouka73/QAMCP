@@ -26,6 +26,7 @@ import {
   syncDiscoveryAuthorizationsFromDisk,
   atomicRecordDiscoveryAuthorization,
 } from '../discovery-authorizer.js';
+import { projectRedaction } from '../chat-access.js';
 import type { InteractiveAccess } from '../interactive-access.js';
 
 import { binding, definition, isObject, projectRoot, result, validateBase, type StateDependencies } from './state-services.js';
@@ -662,8 +663,10 @@ export class DiscoveryHandler implements IMcpToolHandler {
         navigation_timeout_ms: Math.min(baseLimits?.navigation_timeout_ms ?? 6000, 6000),
         total_timeout_ms: Math.min(baseLimits?.total_timeout_ms ?? 16000, 16000),
       } : baseLimits;
+      // A page may print the password, or the account name when both are the same.
+      const redact = appService && appProject ? await projectRedaction(appService, appProject.project_id, root) : undefined;
       const originInventory = initialInventory && config.navigationOrigin === baseOrigin;
-      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap,
+      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap, ...(redact ? { redact } : {}),
         followEntryRedirects: Boolean((entryInventory || initialInventory) && config.navigationOrigin === baseOrigin &&
           env.entity.is_production !== true),
         ...(initialInventory ? { inventory: {

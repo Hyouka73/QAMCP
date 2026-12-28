@@ -26,6 +26,13 @@ import { requestRuleReview, type RuleReviewInvocation } from '../client-elicitat
 import type { HumanReviewRequest } from './canonical-interview-service.js';
 import { binding, isObject, type StateDependencies } from './state-services.js';
 
+/** The confirmed result replaces every earlier check of the case, and the person should know it before answering. */
+function replacedChecksNotice(steps: ServiceTestCaseRecord['steps']): string {
+  const checks = steps.filter(step => step.type === 'assert').length;
+  return checks === 0 ? '' : checks === 1 ? ' Al confirmarlo, sustituye a la comprobación que ya tenía este caso.'
+    : ` Al confirmarlo, sustituye a las ${checks} comprobaciones que ya tenía este caso.`;
+}
+
 const ALLOWED_ACTIONS = new Set([
   'propose_from_observations',
   'decide_oracles',
@@ -894,8 +901,8 @@ export async function runConversationalCaseWorkflow(
       const existingRevision = existingReq?.revision ?? 0;
       const questionId = `oracle:${current.case_id}:v${current.version}`;
       const questionText =
-        current.expectation.business_risk_question ??
-        `¿Cuál es el resultado de negocio esperado para "${current.title}"?`;
+        (current.expectation.business_risk_question ??
+        `¿Cuál es el resultado de negocio esperado para "${current.title}"?`) + replacedChecksNotice(current.steps);
       const assertType: RuleAssertType =
         dec.assert_type === 'visible' || dec.assert_type === 'exists' ||
         dec.assert_type === 'contains' || dec.assert_type === 'equals' ? dec.assert_type : 'contains';

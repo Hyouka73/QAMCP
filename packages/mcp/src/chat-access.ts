@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { AuthManager, TieredCredentialVault, isValidUsernameIdentifier, readProfiles } from '@qap/auth';
@@ -8,6 +8,7 @@ import type { QapApplicationService } from './application/application-service.js
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
 import { CONSENT_TIMEOUT_MS } from './client-elicitation-authorizers.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
+import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { findLoginRoute } from './verified-handoff.js';
 
 const MAX_PASSWORD_LENGTH = 1024;
@@ -27,22 +28,48 @@ export function takeChatCredential(params: { arguments?: Record<string, unknown>
     ? { username, password } : 'invalid';
 }
 
-/**
- * Last barrier: whatever a tool answers, the password it was given does not come back.
- * A short one is hidden only as a whole word, or it would break names such as "qap_test".
- */
-export function withoutPassword(text: string, password: string): string {
-  const forms = [...new Set([password, JSON.stringify(password).slice(1, -1), encodeURIComponent(password)])]
-    .sort((a, b) => b.length - a.length);
-  return forms.reduce((safe, form) => {
-    const literal = form.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-    const pattern = form.length >= 8 ? literal : `(?<![\\p{L}\\p{N}_-])${literal}(?![\\p{L}\\p{N}_-])`;
-    return form.length < 4 ? safe : safe.replace(new RegExp(pattern, 'gu'), '[contraseña oculta]');
-  }, text);
+const passwordManager = (service: QapApplicationService, root: string) =>
+  new AuthManager(root, { vault: new TieredCredentialVault({ keychain: service.credentialProvider }) });
+
+/** Hides every password that QAP keeps for this project, for text that a page may show. */
+export async function projectRedaction(service: QapApplicationService, projectId: string, root: string): Promise<(text: string) => string> {
+  const secrets = new Set<string>();
+  const add = (saved: { username?: string; password?: string } | null) => {
+    if (saved?.password) secrets.add(saved.password);
+    if (saved?.password && saved.username && accountIsSecret({ username: saved.username, password: saved.password })) secrets.add(saved.username);
+  };
+  const manager = passwordManager(service, root);
+  for (const profile of readProfiles(root)) {
+    if (profile.credential_source === 'keychain') add(await manager.getProfileCredentials(profile, true).catch(() => null));
+  }
+  for (const profile of service.resumeProject(projectId).profiles) add(await service.readProfileSecret(projectId, profile.profile_id).catch(() => null));
+  return text => [...secrets].reduce(withoutPassword, text);
+}
+
+/** The password was sent once and the result is unknown. Only the person can decide to send it again. */
+export async function requestLoginRetry(server: Server | undefined, request: { origin: string; account: string }, signal: AbortSignal): Promise<boolean> {
+  if (server?.getClientCapabilities()?.elicitation?.form === undefined) return false;
+  try {
+    const answer = await server.elicitInput({
+      mode: 'form',
+      message: [
+        '¿Vuelvo a enviar la contraseña?',
+        '',
+        'Sistema: ' + request.origin,
+        'Cuenta: ' + request.account,
+        '',
+        'La envié una vez y no supe si el sistema la aceptó. Si es incorrecta, repetirla puede bloquear la cuenta.',
+      ].join('\n'),
+      requestedSchema: { type: 'object', properties: { authorize: { type: 'boolean', title: 'Enviar otra vez' } }, required: ['authorize'] },
+    }, { signal, timeout: CONSENT_TIMEOUT_MS });
+    const approved = answer.action === 'accept' && answer.content?.authorize === true;
+    authorizationDiagnostic('chat_access_retry', { outcome: approved ? 'approved' : 'rejected' });
+    return approved;
+  } catch { return false; }
 }
 
 /** One question in the chat for folder, system and account. Only the person's client can answer it. */
-export async function requestChatConsent(server: Server | undefined, request: { root: string; origin: string; username: string },
+export async function requestChatConsent(server: Server | undefined, request: { root: string; origin: string; username: string; hidden?: boolean },
   signal: AbortSignal): Promise<ChatConsent> {
   if (server?.getClientCapabilities()?.elicitation?.form === undefined) return 'unavailable';
   let outcome: ChatConsent;
@@ -53,7 +80,7 @@ export async function requestChatConsent(server: Server | undefined, request: { 
         '¿Permites que QAP entre en este sistema?',
         '',
         'Sistema: ' + request.origin,
-        'Cuenta: ' + request.username,
+        'Cuenta: ' + (request.hidden ? 'la que escribiste (no la muestro porque es igual a la contraseña)' : request.username),
         'Carpeta: ' + request.root,
         '',
         'La contraseña se guarda cifrada en este equipo y QAP vuelve a entrar solo cuando caduca la sesión.',
@@ -88,16 +115,35 @@ export async function saveChatAccess(input: {
   credential: ChatCredential; entryUrl: string; signal: AbortSignal; authority: () => boolean;
   /** The same question already answered while the folder was being authorized. */
   approved: boolean;
-  consent: (request: { root: string; origin: string; username: string }) => Promise<ChatConsent>;
+  consent: (request: { root: string; origin: string; username: string; hidden?: boolean }) => Promise<ChatConsent>;
 }): Promise<ChatAccessResult> {
   const { service, projectId, environment, root, credential: { username, password }, signal, authority } = input;
   const refuse = (code: string): ChatAccessResult => ({ ok: false, code });
   if (environment.is_production) return refuse('login_outside_configured_qa_environment');
   const origin = new URL(environment.base_url).origin;
-  const account = accountKey(origin, username);
+  // The host owns this provider: closing it here would forget what was just saved.
+  const manager = passwordManager(service, root);
+  const secretName = accountIsSecret(input.credential);
+
+  // Accounts whose name is secret have a random label. They are found by what the encrypted store says.
+  let hidden: AuthProfile | undefined;
+  let unknownAccount = false;
+  try {
+    for (const item of readProfiles(root)) {
+      if (!item.username_in_vault || item.env !== environment.name || item.login_origin !== origin) continue;
+      const alias = service.resolveProfileAlias(projectId, item.id, environment.env_id);
+      if (alias.status === 'matched' && (alias.profile.status === 'revoked' || alias.profile.revoked_at)) continue;
+      const saved = await manager.getProfileCredentials(item, true);
+      if (saved?.username === username) { hidden = item; unknownAccount = false; break; }
+      // Its password was rejected and forgotten, so nobody can tell whose it was: reuse it, but ask again.
+      if (!saved && !hidden) { hidden = item; unknownAccount = true; }
+    }
+  } catch { return refuse('keychain_unavailable'); }
+  const label = hidden?.id ?? (secretName ? 'cuenta-' + randomBytes(3).toString('hex') : undefined);
+  const account = accountKey(origin, label ?? username);
 
   // A revoked profile stays revoked. Granting access again creates another one.
-  const base = `${normalizeSlug(username.split('@')[0]).slice(0, 40) || 'cuenta'}-${account.slice(0, 6)}`;
+  const base = label ?? `${normalizeSlug(username.split('@')[0]).slice(0, 40) || 'cuenta'}-${account.slice(0, 6)}`;
   let id = base;
   let match = service.resolveProfileAlias(projectId, id, environment.env_id);
   for (let n = 2; match.status === 'matched' && (match.profile.status === 'revoked' || match.profile.revoked_at); n++) {
@@ -109,8 +155,8 @@ export async function saveChatAccess(input: {
   if (!tenant.ok) return refuse(tenant.code);
   const scope = { origin, profile_id: id, ...(tenant.tenant_id ? { tenant_id: tenant.tenant_id } : {}) };
 
-  if (!service.authority.check(projectId, 'login', scope).allowed) {
-    const answer = input.approved ? 'approved' : await input.consent({ root, origin, username });
+  if (unknownAccount || !service.authority.check(projectId, 'login', scope).allowed) {
+    const answer = input.approved ? 'approved' : await input.consent({ root, origin, username, hidden: secretName });
     if (answer !== 'approved') return refuse('chat_access_' + answer);
     const granted = service.withProjectOperation(() => {
       if (signal.aborted || !authority()) return false;
@@ -124,16 +170,15 @@ export async function saveChatAccess(input: {
   const loginRoute = previous?.login_route ?? await findLoginRoute(input.entryUrl, origin, signal) ??
     (isAuthPath(new URL(input.entryUrl).pathname) ? new URL(input.entryUrl).pathname : '/login');
   const profile: AuthProfile = previous ?? {
-    id, username, env: environment.name, login_origin: origin, login_route: loginRoute, credential_source: 'keychain',
+    id, username: label ?? username, ...(label ? { username_in_vault: true } : {}), env: environment.name, login_origin: origin, login_route: loginRoute, credential_source: 'keychain',
     login_mode: 'auto', verified: false, session_cache: { enabled: true },
   };
-  if (profile.username !== username || profile.login_origin !== origin || profile.credential_source !== 'keychain') return refuse('auth_profile_changed');
+  if (profile.username !== (label ?? username) || profile.login_origin !== origin || profile.credential_source !== 'keychain') return refuse('auth_profile_changed');
 
-  // The host owns this provider: closing it here would forget what was just saved.
-  const manager = new AuthManager(root, { vault: new TieredCredentialVault({ keychain: service.credentialProvider }) });
   try {
-    const passwordChanged = (await manager.getProfileCredentials(profile, true))?.password !== password;
-    if (passwordChanged) await manager.setProfileSecret(profile, password);
+    const saved = await manager.getProfileCredentials(profile, true);
+    const passwordChanged = saved?.password !== password || (label !== undefined && saved.username !== username);
+    if (passwordChanged) await manager.setProfileSecret(profile, password, username);
     const published = service.withProjectOperation(() => {
       if (!authority()) return false;
       if (!previous) {
@@ -162,6 +207,8 @@ const CHAT_ACCESS_MESSAGES: Readonly<Record<string, string>> = {
   chat_access_url_required: 'Falta la dirección del sistema. Envíala junto con la cuenta y la contraseña.',
   chat_access_unavailable: 'Este programa no puede mostrar la pregunta del permiso en el chat. No se guardó nada.',
   credentials_rejected: 'El sistema rechazó la cuenta o la contraseña. QAP la borró y no la volverá a probar, para no bloquear la cuenta. Escribe la correcta cuando quieras.',
+  login_unconfirmed: 'QAP envió la contraseña y no supo si el sistema la aceptó. No la repite por su cuenta, para no bloquear la cuenta. ' +
+    'Comprueba que el sistema responde y pide que lo intente otra vez: QAP te preguntará antes de enviarla.',
   login_outside_configured_qa_environment: 'El sistema está marcado como producción y QAP no inicia sesión ahí.',
   keychain_unavailable: 'No se pudo usar el almacén de contraseñas de este equipo.',
 };

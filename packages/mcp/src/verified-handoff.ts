@@ -3,6 +3,8 @@ import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, Intera
 import { isAuthPath, type AuthProfile } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
+import { withoutPassword } from './secret-text.js';
+
 export interface HandoffRequest {
   origin: string;
   loginUrl: string;
@@ -201,7 +203,7 @@ async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, s
 export function captureVerifiedPassword(
   { origin, loginUrl, timeoutMs, verificationUrl, selector }: Omit<HandoffRequest, 'verificationUrl' | 'selector'> &
     { verificationUrl?: string; selector?: string },
-  profile: AuthProfile, credentials: AuthCredentials, signal: AbortSignal,
+  profile: AuthProfile, credentials: AuthCredentials, signal: AbortSignal, onSubmit?: () => void,
 ): Promise<CaptureResult & { verificationPath?: string }> {
   let verificationPath: string | undefined;
   return withHeadlessBrowser({ timeoutMs }, signal, async browser => {
@@ -210,8 +212,11 @@ export function captureVerifiedPassword(
     let state: StorageState;
     try {
       state = scopedState(await executeAutoLogin({ ...profile, login_route: loginUrl }, credentials, context,
-        { origin, timeoutMs, onLanding: url => { landing = url; } }), origin);
+        { origin, timeoutMs, onSubmit, onLanding: url => { landing = url; } }), origin);
     } finally { await context.close().catch(() => undefined); }
+    // "/usuarios/<cuenta>" would write a secret account name to disk.
+    if (landing && [credentials.password, ...(profile.username_in_vault ? [credentials.username] : [])]
+      .some(secret => secret && withoutPassword(decodeURIComponent(landing!), secret) !== decodeURIComponent(landing!))) landing = new URL('/', origin).href;
     const probe = verificationUrl ?? landing;
     if (!probe || !sameOrigin(probe, origin) || isAuthPath(normalizePath(probe)) ||
         normalizePath(probe) === normalizePath(loginUrl)) {

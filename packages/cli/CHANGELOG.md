@@ -39,7 +39,9 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Correcciones
 
-- Una contraseña que el sistema rechaza se borra del equipo y no se vuelve a probar. El rechazo se reconoce también cuando el sistema muestra otra vez el formulario en otra dirección.
+- Una contraseña que el sistema rechaza se borra del equipo y no se vuelve a probar. El rechazo se reconoce también cuando el sistema responde 401 o 403 con una página simple, o muestra otra vez el formulario en otra dirección.
+- Si QAP envía la contraseña y no sabe si entró (error del sistema, corte de red o una página inesperada), la conserva y no la repite: solo la envía otra vez si la persona lo acepta en el chat o da una contraseña distinta. El navegador tampoco la repite por su cuenta cuando se corta la conexión.
+- Cuando la cuenta es igual a la contraseña, el nombre de la cuenta también se guarda cifrado y no aparece en respuestas, preguntas ni documentos. Lo que una página muestre de una contraseña guardada se oculta antes de escribirlo.
 - Las preguntas de permiso en el chat esperan 30 minutos. Antes caducaban al minuto.
 - Al cambiar el elemento o el resultado esperado de un caso, la comprobación nueva sustituye a la anterior. Antes se conservaba la primera y el caso ya no se podía aprobar.
 - El resultado de `qap_test` y `run` ya se guarda en `.qa/executions/` y aparece en `report` y en el visor. Se marca como comprobación de estructura, sin veredicto funcional y sin imágenes, video ni texto de la página. En JUnit, una comprobación que pasa figura como omitida (`STRUCTURAL_ONLY`).

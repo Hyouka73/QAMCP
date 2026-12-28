@@ -58,7 +58,7 @@ export class AuthManager {
     const result = await this.invoke(() => this.vault.provider(profile.credential_source as 'keychain' | 'vault' | 'ephemeral').get(this.reference(profile)));
     if (!result) return null;
     const credentials = validateCredentials(result);
-    if (scoped && credentials.username !== undefined && credentials.username !== profile.username) {
+    if (scoped && !profile.username_in_vault && credentials.username !== undefined && credentials.username !== profile.username) {
       throw new CredentialError('INVALID_INPUT');
     }
     return credentials;
@@ -76,9 +76,10 @@ export class AuthManager {
     return 'QAP_AUTH_TOKEN_' + digest.toUpperCase();
   }
 
-  async setProfileSecret(profile: AuthProfile, password: string): Promise<void> {
+  /** `username` is stored only when the profile keeps the account name with the password. */
+  async setProfileSecret(profile: AuthProfile, password: string, username?: string): Promise<void> {
     if (profile.credential_source === 'env') throw new CredentialError('INVALID_INPUT');
-    await this.invoke(() => this.vault.provider(profile.credential_source as 'keychain' | 'vault' | 'ephemeral').set(this.reference(profile), { password }));
+    await this.invoke(() => this.vault.provider(profile.credential_source as 'keychain' | 'vault' | 'ephemeral').set(this.reference(profile), profile.username_in_vault && username ? { username, password } : { password }));
   }
 
   /** Presence only: remote expiry/validity cannot be inferred without an authorized login. */

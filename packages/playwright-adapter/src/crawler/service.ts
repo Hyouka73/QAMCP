@@ -51,6 +51,14 @@ function safeNavigation(url: URL, allowed = (path: string) => addressRisk(path) 
   return !url.search && !path.includes('%') && allowed(path);
 }
 
+/** Same structure with every text passed through the redaction of the host. */
+function redacted<T>(value: T, redact: (text: string) => string): T {
+  if (typeof value === 'string') return redact(value) as T;
+  if (Array.isArray(value)) return value.map(item => redacted<unknown>(item, redact)) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redacted<unknown>(item, redact)])) as T;
+}
+
 /** Static, anonymous observation only. Chromium never performs the application's HTTP transport. */
 export class BlackBoxCrawler {
   constructor(private readonly store: IKnowledgeStore, private readonly dependencies: CrawlerDependencies = {}) {}
@@ -141,9 +149,14 @@ export class BlackBoxCrawler {
     }) ?? [{ url: target.href, depth: 0 }];
     const enqueued = new Set(queue.map(item => item.url));
     const attempted = new Set((inventory?.inspectedPathnames ?? []).map(path => new URL(path, target.origin).href));
+    const redact = this.dependencies.redact ?? ((text: string) => text);
+    // An address that contains a known secret is counted but never written down.
+    const printable = (url: URL) => {
+      try { const path = decodeURIComponent(url.pathname); return redact(path) === path; } catch { return false; }
+    };
     const recordNavigation = (url: URL, depth: number) => {
       const route = record(url.href, depth);
-      if (inventory && url.origin === target.origin && publicPath(url)) route.observed_public_pathname = url.pathname;
+      if (inventory && url.origin === target.origin && publicPath(url) && printable(url)) route.observed_public_pathname = url.pathname;
       return route;
     };
     for (const item of queue) {
@@ -358,6 +371,7 @@ export class BlackBoxCrawler {
             if (inventory) continue;
           }
           const dom = await extractDom(page, limits.max_elements);
+          Object.assign(dom, redacted({ controls: dom.controls, menus: dom.menus, headings: dom.headings, forms: dom.forms }, redact));
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
           const evidenceId = randomUUID();
           const view: ObservedView = { id: randomUUID(), route: route.route,
@@ -401,7 +415,7 @@ export class BlackBoxCrawler {
             if (risk && candidate.state === 'candidate') {
               candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;
               // Later visits need the address to refuse it, also outside the initial inventory.
-              if (publicPath(linked)) candidate.observed_public_pathname = linked.pathname;
+              if (publicPath(linked) && printable(linked)) candidate.observed_public_pathname = linked.pathname;
             }
             let permitted = true;
             try { authorize(linked); if (link.download) throw new ReconnaissanceError('SCOPE_BLOCKED'); }
@@ -409,7 +423,7 @@ export class BlackBoxCrawler {
               permitted = false;
               if (candidate.state === 'candidate') {
                 const publicLink = (inventory || this.dependencies.followEntryRedirects) && linked.origin === target.origin &&
-                  !link.download && /^\/[a-z\d/_.~-]*$/i.test(linked.pathname) && safeNavigation(linked);
+                  !link.download && /^\/[a-z\d/_.~-]*$/i.test(linked.pathname) && safeNavigation(linked) && printable(linked);
                 if (publicLink && (!inventory || inventoryPath(linked))) {
                   candidate.observed_public_pathname = linked.pathname;
                   candidate.reason = 'OBSERVED_LINK_NOT_VISITED';
@@ -419,7 +433,7 @@ export class BlackBoxCrawler {
               }
             }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
-              ...(link.label ? { label: link.label } : {}) });
+              ...(link.label ? { label: redact(link.label) } : {}) });
             if (!result.relations.some(r => r.from === route.route && r.to === candidate.route && r.kind === 'link_candidate')) {
               result.relations.push({ from: route.route, to: candidate.route, kind: 'link_candidate' });
             }

@@ -127,7 +127,8 @@ import { MODULE_ACTIONS } from './handlers/module-operations.js';
 import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
-import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, saveChatAccess, takeChatCredential, withoutPassword, type ChatAccessResult } from './chat-access.js';
+import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestLoginRetry, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
@@ -1243,7 +1244,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             return canonicalResult({ status: 'blocked', code: 'chat_access_url_required', mensaje: chatAccessMessage('chat_access_url_required') }, true);
           }
           const chatConsent = chatOrigin && chatCredential ? await requestChatConsent(server,
-            { root: resolvedWorkspace, origin: chatOrigin, username: chatCredential.username }, context.signal) : undefined;
+            { root: resolvedWorkspace, origin: chatOrigin, username: chatCredential.username, hidden: accountIsSecret(chatCredential) }, context.signal) : undefined;
           if (chatConsent === 'approved') chatConsentOrigin = chatOrigin;
           // Access asked for in the chat is answered in the chat: it never falls back to a window.
           if (chatConsent && chatConsent !== 'approved') {
@@ -1646,7 +1647,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const bound = selectedBinding && { ...selectedBinding, rootAuthorization: selectedBinding.rootAuthorization && { ...selectedBinding.rootAuthorization }, projectAccess: selectedBinding.projectAccess && { ...selectedBinding.projectAccess } };
       const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
       const auth = await authenticateScopedPassword(applicationService, scopedProject.project_id, scopedEnv,
-        eventWorkspace, rawArgs ?? {}, context.signal, authority);
+        eventWorkspace, rawArgs ?? {}, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
       const snapshot = applicationService.resumeProject(scopedProject.project_id);
       const collectingInventory = auth.status === 'success' && snapshot.tasks.some(task =>
         task.task_id === initialInventoryTaskId(scopedProject.project_id, scopedEnv.env_id)) && !snapshot.modules.length;
@@ -1731,12 +1732,13 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         const bound = eventBinding && { ...eventBinding, rootAuthorization: eventBinding.rootAuthorization && { ...eventBinding.rootAuthorization }, projectAccess: eventBinding.projectAccess && { ...eventBinding.projectAccess } };
         const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
         const outcome = await authenticateScopedPassword(applicationService, scopedProject.project_id, environment,
-          eventWorkspace, args, context.signal, authority);
+          eventWorkspace, args, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
         applicationService.withProjectOperation(() => { if (eventBinding && options.workspaceBootstrap?.validateBinding(eventBinding)) qapEventLog.record({ workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':auth',
           tool: 'qap_auth_add', args: { profile: label, action: args.action }, result: canonicalResult(outcome, outcome.status !== 'success'),
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
-        const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected' : String(outcome.code);
+        const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected'
+          : outcome.login_unconfirmed ? 'login_unconfirmed' : String(outcome.code);
         auth = success ? { status: 'renewed', profile: label, secretSaved: true }
           : { ...outcome, profile: label, ...(chatAccessMessage(failure) ? { message: chatAccessMessage(failure) } : {}) };
         status = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);
@@ -5580,7 +5582,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     try {
       const outcome = await operation;
       return !chatCredential ? outcome : { ...outcome, content: outcome.content.map(item => item.type === 'text'
-        ? { ...item, text: withoutPassword(item.text, chatCredential.password) } : item) };
+        ? { ...item, text: withoutPassword(accountIsSecret(chatCredential) ? withoutPassword(item.text, chatCredential.username) : item.text, chatCredential.password) } : item) };
     }
     finally {
       try {

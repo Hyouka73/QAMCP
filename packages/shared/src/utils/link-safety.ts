@@ -197,6 +197,7 @@ export function textRisk(text: string): LinkRisk | undefined {
   return found.some(word => FORM.test(word)) ? 'FORM_LINK_NOT_VISITED' : undefined;
 }
 
+const LOGIN_PAGE = /^\/(?:entrar|acceder|ingresar|iniciar-sesion)\/?$/i;
 const isReceivables = (text: string) => RECEIVABLES.test(words(text).join(' '));
 
 /** The last segment of the address is that section and nothing before it is an action. */
@@ -207,7 +208,8 @@ function isReceivablesAddress(pathname: string): boolean {
 
 /** Risk of an address when there is no visible name to compare it with. */
 export function addressRisk(pathname: string): LinkRisk | undefined {
-  return isReceivablesAddress(pathname) ? undefined : textRisk(decoded(pathname));
+  // Being sent to the login page is how an expired session shows. As a link, its name still decides.
+  return LOGIN_PAGE.test(decoded(pathname)) || isReceivablesAddress(pathname) ? undefined : textRisk(decoded(pathname));
 }
 
 /** Same-origin script and style files keep the first filter only: pages need them to render. */

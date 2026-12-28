@@ -16,6 +16,7 @@ import { authenticateScopedPassword } from '../scoped-password.js';
 describe('scoped password publication fence', () => {
   for (const revoke of [false, true]) it(revoke ? 'cleans its secret when G1 is replaced during provider write' : 'persists an authorized password and verified session', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'qap-secret-test-'));
+    const hostDir = mkdtempSync(join(tmpdir(), 'qap-host-test-'));
     try {
       let release!: () => void;
       let entered!: () => void;
@@ -32,6 +33,7 @@ describe('scoped password publication fence', () => {
         delete: async (ref: { account: string }) => { const path = pathFor(ref); if (existsSync(path)) unlinkSync(path); return true; },
       };
       const service = {
+        artifacts: { rootDir: hostDir },
         withProjectOperation: (fn: () => unknown) => fn(),
         resolveProfileAlias: () => row ? { status: 'matched', profile: row } : { status: 'missing' },
         validateTenantScope: () => ({ ok: true }),
@@ -56,6 +58,6 @@ describe('scoped password publication fence', () => {
       expect(readFileSync(otherSecret, 'utf8')).toBe('retained');
       expect(files).toHaveLength(revoke ? 1 : 2);
       if (!revoke) expect(JSON.parse(readFileSync(join(dir, files.find(file => file !== 'other-operation')!), 'utf8'))).toEqual({ password: 'test-password' });
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally { rmSync(hostDir, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
   });
 });
