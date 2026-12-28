@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,9 +7,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ElicitRequestSchema, ListToolsRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { SchemaValidator, type ExecutionResult, type ServiceTestCaseRecord } from '@qap/shared';
+import { chromium } from 'playwright-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { executionOf } from '../effects/flow-record.js';
+import { openBrowser, reducedBrowser } from '../effects/flow-runner.js';
 import { effectsEnabled, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { OperationLog } from '../effects/operation-log.js';
 import { readRisk } from '../effects/read-guard.js';
@@ -332,12 +334,44 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
 
   it.each<[string, string]>([
     ['Reversado', 'incierta'], ['Contracargo', 'incierta'], ['<b>Extornado</b> por caja', 'incierta'], ['<a>Pago rechazado</a>', 'incierta'], ['<button>Revertir</button> reversado', 'incierta'],
+    ['No aplicado', 'incierta'], ['Desaplicado', 'incierta'], ['NO APLICADO', 'incierta'], ['Reembolsado', 'incierta'], ['Refunded', 'incierta'], ['Por aplicar', 'incierta'], ['Fondos insuficientes', 'incierta'],
+    ['Regresado', 'incierta'], ['Estornado', 'incierta'], ['Nulo', 'incierta'], ['Not applied', 'incierta'], ['No se aplicó', 'incierta'], ['Aplicado', 'confirmada'],
     ['<button>Cancelar</button> <button>Revertir</button>', 'confirmada'], ['Caja 3', 'confirmada'],
   ])('con el estado «Aplicado» y otra celda que dice «%s», queda %s', async (note, state) => {
     const run = await prepare();
     bank.mischief = 'corta';
     bank.note = note;
     expect(states(await flow('ejecutor', run))).toEqual([state]);
+    // El informe enseña la fila entera, para que la persona juzgue.
+    expect(recorded.at(-1)!.cases[0].steps!.map(step => step.message).join()).toMatch(/Su fila dice: «P-1001 500\.00 QAP-[\dA-F]{8} Aplicado/);
+  });
+
+  it('no abre otro navegador si falta el reducido, y lo dice', async () => {
+    const browsers = join(base, 'navegadores');
+    const full = join(browsers, 'chromium-77', 'chrome-win64', 'chrome.exe');
+    mkdirSync(join(full, '..'), { recursive: true });
+    writeFileSync(full, '');
+    expect(reducedBrowser(full)).toBeUndefined();
+    await expect(openBrowser(new AbortController().signal, full)).rejects.toMatchObject({ code: 'browser_not_available' });
+    const reduced = join(browsers, 'chromium_headless_shell-77', 'chrome-headless-shell-win64', 'chrome-headless-shell.exe');
+    mkdirSync(join(reduced, '..'), { recursive: true });
+    writeFileSync(reduced, '');
+    expect(reducedBrowser(full)).toBe(reduced);
+    for (const other of ['', 'C:/Program Files/Google/Chrome/Application/chrome.exe']) expect(reducedBrowser(other)).toBeUndefined();
+    const own = reducedBrowser(chromium.executablePath())!;
+    expect(own).toMatch(/headless.shell(?:\.exe)?$/);
+  });
+
+  it.each<[string, Step]>([
+    ...['correo', 'email', 'telefono', 'para', 'cc', 'celularCliente', 'cliente'].map((name): [string, Step] => [`el campo «${name}»`, { requests: [{ method: 'POST', path: '/api/avisos', fields: { [name]: '{{folio}}' } }] }]),
+    ['el registro', { object: { selector: '#cual', value: '{{folio}}' } }], ['la dirección', { requests: [{ method: 'POST', path: '/api/clientes/{{folio}}/avisos' }] }],
+  ])('en un envío no puede venir de la página %s', async (_name, extra) => {
+    const send = (more: Step) => paidThen({ type: 'effect', effect: 'enviar', selector: '#enviar', label: 'Enviar aviso', object: { selector: '#cual', value: 'Ana' }, requests: [{ method: 'POST', path: '/api/avisos' }], result: { selector: '#resultado', success: 'Listo' }, ...more });
+    cases = send(extra);
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago', 'otro'] })).toMatchObject({ code: 'payment_not_fixed' });
+    cases = send({ requests: [{ method: 'POST', path: '/api/avisos', fields: { correo: 'ana.prueba', folio: '{{folio}}' } }] });
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago', 'otro'] })).toMatchObject({ status: 'ok' });
+    expect(forms.at(-1)).toContain('OJO: «correo» parece otro destino');
   });
 
   it('en una dispersión tampoco cuenta un «Pagado» con un «Contracargo» al lado', async () => {

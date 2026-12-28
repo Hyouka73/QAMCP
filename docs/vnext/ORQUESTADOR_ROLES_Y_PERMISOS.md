@@ -120,11 +120,12 @@ La lista enseña cada petición con todos sus campos, y todos los destinatarios 
 - Un campo de más, de menos o con otro valor frena la petición, y también una cabecera poco común. QAP dice cuál en `cambios_impedidos` y en el informe, sin copiar el valor.
 - Una petición con importe y destino solo se acepta en una acción que mueve dinero, y con los valores autorizados.
 - «$» no dice la moneda. Hace falta el código en pantalla, o `currencyField`, que es el único campo que puede nombrarla y tiene que coincidir (`MXN` o `484`).
-- Un destino es siempre fijo, sea cual sea la acción. En toda petición con dinero, además, lo es todo. En una reversa solo puede venir de otra acción el folio que se revierte, en la dirección o en un campo que nombre esa operación.
+- Las acciones solo se hacen con el navegador reducido de Playwright (`chrome-headless-shell`). Si falta, QAP para y lo dice; no abre Chrome ni Edge.
+- Un destino es siempre fijo, sea cual sea la acción. En un envío, de otra acción solo puede venir un folio. En toda petición con dinero, además, lo es todo. En una reversa solo puede venir de otra acción el folio que se revierte, en la dirección o en un campo que nombre esa operación.
 - Una lectura (`GET`) pasa por la protección de enlaces. Si su nombre es una acción y lleva datos, o hay algo más que una sección y la acción (`/pagos/7/ejecutar`, `/clientes/ana/eliminar`), no se abre nunca. Si solo es eso (`/pagar`, `/creditos/pagar`), se abre si la persona la vio en la lista.
 - Si no salió la petición esperada pero sí alguna lectura, aunque se llame como una imagen, la operación queda dudosa. Solo se dice «se impidió» si no salió nada.
 - Antes de repetir una acción igual, hecha o dudosa, avisa en la misma pregunta, venga del caso que venga. Con dinero compara tipo, importe, moneda y destino, e ignora lo demás. Si otra prueba la hizo después de aceptar, no se hace y hay que volver a preguntar.
-- Una operación dudosa solo pasa a hecha si, en la fila con su referencia, la celda `lookup.status` entera es exactamente `lookup.success` y ninguna otra la contradice («Reversado», «Contracargo»). La lista enseña ese texto. En una dispersión, igual con `result.rowStatus`.
+- Una operación dudosa solo pasa a hecha si, en la fila con su referencia, la celda `lookup.status` entera es exactamente `lookup.success` y ninguna otra la contradice («Reversado», «No aplicado»). El informe enseña la fila entera, porque una lista de palabras nunca está completa. La lista enseña ese texto. En una dispersión, igual con `result.rowStatus`.
 - El permiso se mira otra vez justo antes de pulsar. Retirar un flujo retira los tipos de acción que se dieron para él.
 
 ### En el informe de la prueba

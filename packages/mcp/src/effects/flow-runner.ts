@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { StorageState } from '@qap/auth';
@@ -10,7 +10,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate, pageTokens } from './browser-gate.js';
-import { affirms, cents, clearlyDone, contradicts, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
+import { affirms, cents, clearlyDone, contradicts, classifyEffect, FlowPlanError, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowsMatch, safeText, sameAction,
   statesCurrency, stepAmount, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
 import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
@@ -57,15 +57,29 @@ class Stop extends Error {
 }
 const unsure = (reason: string) => new Stop('sin_comprobar', reason);
 const STEP_MS = 10_000;
+/** Una fila entera, para que la persona juzgue lo que QAP dio por hecho. */
+const ROW_MAX = 1000;
 
-export async function openBrowser(signal: AbortSignal): Promise<Browser> {
-  // El navegador instalado solo sirve si falta el propio. Un arranque lento no es motivo: en Windows, abrir Chrome con un
-  // perfil nuevo suma intentos de contraseña fallidos y puede bloquear la cuenta.
-  for (const channel of existsSync(chromium.executablePath()) ? [undefined] : ['msedge', 'chrome'] as const) {
-    signal.throwIfAborted();
-    try { return await chromium.launch({ ...(channel ? { channel } : {}), headless: true, timeout: 10_000 }); } catch { /* Se prueba el siguiente. */ }
+/** Ruta del Chromium reducido de Playwright, que está junto al completo y con su mismo número. */
+export function reducedBrowser(full: string): string | undefined {
+  const [, base, revision] = /^(.*[\\/])chromium-(\d+)[\\/]/.exec(full) ?? [];
+  if (!revision) return undefined;
+  const folder = join(base, `chromium_headless_shell-${revision}`);
+  return (existsSync(folder) ? readdirSync(folder) : []).flatMap(inside => ['chrome-headless-shell.exe', 'chrome-headless-shell', 'headless_shell'].map(name => join(folder, inside, name))).find(path => existsSync(path));
+}
+
+/**
+ * Solo el Chromium reducido, por su ruta y sin otro de respaldo: en Windows, abrir Chrome, Edge o el Chromium completo con
+ * un perfil nuevo suma intentos de contraseña fallidos y puede bloquear la cuenta de la persona.
+ */
+export async function openBrowser(signal: AbortSignal, full = chromium.executablePath()): Promise<Browser> {
+  signal.throwIfAborted();
+  const executablePath = reducedBrowser(full);
+  if (!executablePath) {
+    throw new FlowPlanError('browser_not_available', 'Falta el navegador reducido de Playwright (chrome-headless-shell), y QAP no abre otro para esto. No se ha hecho nada. Se instala con: npx playwright install chromium-headless-shell');
   }
-  throw unsure('browser_not_available');
+  try { return await chromium.launch({ executablePath, headless: true, timeout: 10_000 }); }
+  catch { signal.throwIfAborted(); throw new FlowPlanError('browser_not_started', 'El navegador reducido de Playwright no arrancó a tiempo. No se ha hecho nada: vuelve a intentarlo.'); }
 }
 
 /** Un navegador aislado con las dos barreras puestas antes de abrir nada. */
@@ -106,21 +120,24 @@ const shows = async (page: Page, selector: string, text: string) =>
  */
 async function rowDone(row: Locator, selector: string, success: string): Promise<boolean> {
   const read = await row.evaluate((node, query) => {
-    interface Node { tagName: string; parentElement: Node | null; innerText: string; childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>; closest(query: string): Node | null; contains(other: Node): boolean; querySelectorAll(query: string): ArrayLike<Node> }
+    interface Node { tagName: string; parentElement: Node | null; innerText: string; childNodes: ArrayLike<{ nodeType: number; textContent: string | null; innerText?: string }>; closest(query: string): Node | null; contains(other: Node): boolean; querySelectorAll(query: string): ArrayLike<Node> }
     const root = node as unknown as Node;
     const found = root.querySelectorAll(query);
     if (found.length !== 1 || Array.from(root.childNodes).some(child => child.nodeType === 3 && child.textContent?.trim())) return undefined;
     // Un trozo de la celda podría decir «Aplicado» y el resto «(reversado)».
     let cell = found[0].closest('td, th, [role="cell"], [role="gridcell"]');
     if (!cell || cell === root || !root.contains(cell)) for (cell = found[0]; cell.parentElement && cell.parentElement !== root;) cell = cell.parentElement;
+    // El resto de la fila: todo menos esa celda, que es la única donde sobra la palabra declarada.
+    const others: string[] = [];
+    for (let at: Node = cell; at !== root && at.parentElement; at = at.parentElement) {
+      for (const next of Array.from(at.parentElement.childNodes)) if ((next as unknown) !== at) others.push((next.nodeType === 1 ? next.innerText : next.nodeType === 3 ? next.textContent : '') ?? '');
+    }
     // El nombre de un botón dice lo que se podría hacer, no lo que pasó: «Cancelar», «Revertir».
     const buttons = Array.from(root.querySelectorAll('button, a, [role="button"]')).map(item => item.innerText.trim()).filter(name => /^\p{L}+[aei]r$/u.test(name));
-    return { state: cell.innerText, row: root.innerText, buttons };
+    return { state: cell.innerText, others: others.join(' | '), buttons };
   }, selector).catch(() => undefined);
-  const wanted = normalText(success);
-  if (!read || normalText(read.state) !== wanted) return false;
-  const rest = read.buttons.reduce((text, name) => text.replace(name, ' '), normalText(read.row).replaceAll(wanted, ' '));
-  return !contradicts(rest);
+  if (!read || normalText(read.state) !== normalText(success)) return false;
+  return !contradicts(read.buttons.reduce((text, name) => text.replace(name, ' '), normalText(read.others)), success);
 }
 
 /** Compara lo que hay en pantalla con lo que aceptó la persona. Devuelve por qué no coincide. */
@@ -192,7 +209,7 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
   if (answer === 'success' && complete) {
     if (step.result.rows) {
       const rows = await Promise.all((await page.locator(step.result.rows).all()).map(async row =>
-        ({ resultado: safeText(await row.innerText()), hecho: await rowDone(row, step.result.rowStatus!, step.result.success) })));
+        ({ resultado: safeText(await row.innerText(), ROW_MAX), hecho: await rowDone(row, step.result.rowStatus!, step.result.success) })));
       const done = rows.filter(row => row.hecho).length;
       const destinatarios = rows.slice(0, 500);
       return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
@@ -415,11 +432,11 @@ export async function checkUncertain(context: Pick<FlowContext, 'session' | 'sco
       if (await rows.count() !== 1) continue;
       const row = normalText(await rows.innerText());
       if (!await rowDone(rows, lookup.status, lookup.success)) {
-        const encontrado = safeText(row);
+        const encontrado = safeText(row, ROW_MAX);
         if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
         continue;
       }
-      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(row),
+      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(row, ROW_MAX),
         despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
     }
   });

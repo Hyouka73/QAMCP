@@ -75,13 +75,15 @@ function recipients(item: Operation): string {
   const list = item.events.map(event => event.detail.destinatarios).filter(value => Array.isArray(value)).at(-1) as Array<{ resultado: string; hecho: boolean }> | undefined;
   if (!list) return '';
   const missing = list.filter(row => !row.hecho).map(row => row.resultado);
-  return ` ${list.length - missing.length} de ${list.length} destinatarios hechos.${missing.length ? ` Sin hacer: ${missing.slice(0, 20).join('; ')}${missing.length > 20 ? `; y ${missing.length - 20} más` : ''}.` : ''}`;
+  const done = list.filter(row => row.hecho).map(row => `«${row.resultado}»`);
+  return ` ${list.length - missing.length} de ${list.length} destinatarios hechos.${missing.length ? ` Sin hacer: ${missing.slice(0, 20).join('; ')}${missing.length > 20 ? `; y ${missing.length - 20} más` : ''}.` : ''}${done.length ? ` Filas dadas por hechas: ${done.join('; ')}.` : ''}`;
 }
 
 function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep {
   const status = operationStatus(item, all);
   const folio = last(item, 'folio');
   const motive = item.events.at(-1)?.detail.motivo;
+  const found = last(item, 'encontrado');
   const image = last(item, 'despues') ?? last(item, 'antes');
   const { destino, objeto, destinatarios } = item.data;
   const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}` : '', objeto ? `sobre ${objeto}` : '',
@@ -91,7 +93,7 @@ function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep
     step_index: item.stepIndex, action: item.effect, expected: what, observed: `${folio ? `Folio ${folio}` : 'Sin folio'} · ${status}`,
     status: item.state === 'confirmada' ? 'passed' : item.state === 'fallida' ? 'failed' : status.split(' (')[0],
     started_at: from, finished_at: to, duration_ms: Math.max(0, Date.parse(to) - Date.parse(from)),
-    message: `Operación ${status}. Referencia ${item.reference}.${recipients(item)}${typeof motive === 'string' ? ` ${explain(motive)}` : ''}${stopped(item)}`,
+    message: `Operación ${status}. Referencia ${item.reference}.${recipients(item)}${typeof motive === 'string' ? ` ${explain(motive)}` : ''}${found ? ` Su fila dice: «${found}».` : ''}${stopped(item)}`,
     ...(image ? { screenshot: image } : { artifact_error: 'No se pudo guardar la imagen.' }),
   };
 }

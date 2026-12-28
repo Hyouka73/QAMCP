@@ -7,12 +7,15 @@ const AMOUNT = /import|monto|amount|cantidad|total|saldo|dinero|money|\bmto|\bmn
 /** Palabras que también acompañan a una cuenta: «cuenta_abono» es un destino. */
 const MAYBE_AMOUNT = /valor|price|precio|capital|abono|comision|\bfee/;
 const PLACE = /destin|cuenta|account|\bct[ao]|\bacct|clabe|iban|tarjeta|card|\bbenef|recipient|receiver|payee|credito|receptor|wallet|monedero|\bdest\b|\bdst\b|\bto\b/;
+/** A quién le llega un mensaje. */
+const CONTACT = /correo|mail|telefon|\btel\b|phone|celular|\bmovil|\bcel\b|whats|\bsms\b|contact|destinat|\bpara\b|\bc?cc\b|\bcco\b|\bbcc\b/;
 const CURRENCY = /moned|currenc|\bdivisas?\b|\bccy\b|\bcurr?\b/;
 /** Con todas estas palabras, un campo solo puede nombrar la operación que se revierte. */
 const FOLIO = new Set('id uuid folio num numero no de pago payment operacion operation transaccion transaction movimiento movement referencia reference ref original'.split(' '));
 
 export const isPlaceName = (name: string) => PLACE.test(plainName(name));
 export const isMoneyName = (name: string) => AMOUNT.test(plainName(name)) || (MAYBE_AMOUNT.test(plainName(name)) && !isPlaceName(name));
+export const isContactName = (name: string) => CONTACT.test(plainName(name));
 export const isCurrencyName = (name: string) => CURRENCY.test(plainName(name));
 export const isFolioName = (name: string) => words(name).length > 0 && words(name).every(word => FOLIO.has(word));
 

@@ -6,7 +6,7 @@ import { redactCredentials } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 import type { Effect } from '../roles/policy.js';
 
-import { isCurrencyName, isFolioName, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
+import { isContactName, isCurrencyName, isFolioName, isMoneyField, isMoneyName, isPlaceName, movesMoney, readRisk, type NamedValue } from './read-guard.js';
 
 /**
  * Una petición de cambio que la acción necesita. Cada una puede salir una sola vez, y solo si lleva exactamente los
@@ -169,7 +169,7 @@ export function readAmount(text: string, currency: string): bigint | undefined {
   return cents(`${whole.replace(/[.,]/g, '')}.${decimal ? decimal[2] : '00'}`);
 }
 
-const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|devoluc|revert|revers|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo|parcial|partial|revis|review|reten|held|contracarg|chargeback|programad|scheduled|extorn|bloquead|disput|aclarac|invalid|suspend|sin aplicar|sin efecto/;
+const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|devoluc|revert|revers|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo|parcial|partial|revis|review|reten|held|contracarg|chargeback|programad|scheduled|extorn|bloquead|disput|aclarac|invalid|suspend|sin aplicar|sin efecto|sin fondos|desaplic|reembols|refund|\bpor (?:aplicar|pagar|cobrar|procesar|confirmar|autorizar|abonar|liquidar)|insuficien|insufficien|regres|estorn|\bnul[oa]s?\b|rebot|bounce|unpaid|impag|incomplet|retorn|returned|en espera|en cola|queued|abort|errone|\bnot\b|\bno (?:se |fue |ha sido |esta )?(?:aplic|pag|hech|hizo|realiz|complet|liquid|acredit|abon|cobr|envi|efectu|autoriz|recib|entreg|exitos)/;
 /** ¿Dice el texto que se hizo? «No aplicado» o «Desaplicado» no lo dicen. */
 export function affirms(text: string, success: string): boolean {
   for (let at = text.indexOf(success); at >= 0; at = text.indexOf(success, at + 1)) {
@@ -178,8 +178,11 @@ export function affirms(text: string, success: string): boolean {
   }
   return false;
 }
-/** ¿Dice algo de este texto que la operación no quedó hecha? */
-export const contradicts = (text: string) => NOT_DONE.test(plain(text));
+/** ¿Dice algo de este texto que la operación no quedó hecha? También si niega lo declarado: «No aplicado», «Desaplicado». */
+export function contradicts(text: string, success: string): boolean {
+  const [said, wanted] = [plain(text), plain(success).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')];
+  return NOT_DONE.test(said) || new RegExp(`(?:\\p{L}|(?:^|\\P{L})(?:no|sin|not|nunca)\\P{L}+(?:(?:fue|se ha|ha sido|esta)\\P{L}+)?)${wanted}`, 'u').test(said);
+}
 
 /** El mensaje de la pantalla dice que se hizo y nada más lo contradice. */
 export const clearlyDone = (row: string, success: string) => affirms(row, success) && !NOT_DONE.test(plain(row.replace(success, ' ')));
@@ -286,8 +289,12 @@ function checkCurrency(step: EffectStep): void {
  */
 function checkFixed(step: EffectStep): void {
   // A quién o adónde va algo no lo decide la página, sea cual sea la acción.
-  if (step.destination?.value.includes('{{') || step.requests.some(item => Object.entries(item.fields ?? {}).some(([name, value]) => isPlaceName(name) && value.includes('{{')))) {
+  if (step.destination?.value.includes('{{') || step.requests.some(item => Object.entries(item.fields ?? {}).some(([name, value]) => (isPlaceName(name) || isContactName(name)) && value.includes('{{')))) {
     throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: un destino tiene que ser fijo, no salir de otra acción.`);
+  }
+  // En un envío, casi cualquier dato puede decidir quién lo recibe: también el registro o la dirección. Solo un folio puede venir de antes.
+  if (step.effect === 'enviar' && JSON.stringify({ ...step, requests: step.requests.map(item => ({ ...item, fields: Object.entries(item.fields ?? {}).filter(([name]) => !isFolioName(name)) })) }).includes('{{')) {
+    throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: en un envío, quien lo recibe tiene que ser fijo. Solo un folio puede venir de otra acción, en un campo que lo nombre.`);
   }
   if (!['pagar', 'dispersar', 'revertir'].includes(step.effect) && !step.amount && !step.requests.some(item => fieldsOf(item).some(isMoneyField))) return;
   const folio = step.effect === 'revertir' && step.reverts ? `{{${step.reverts}}}` : undefined;
@@ -499,7 +506,7 @@ export function describeActions(plan: FlowPlan): string {
       ...(paying > 1 ? [`   OJO: manda el importe y el destino en ${paying} peticiones. Si cada una paga, se pagará ${paying} veces.`] : [])];
     for (const [name, value] of step.requests.flatMap(item => Object.entries(item.fields ?? {}))) {
       if (!value) continue;
-      if (isPlaceName(name)) block.push(`   OJO: «${name}» parece otro destino.`);
+      if (isPlaceName(name) || (step.effect === 'enviar' && isContactName(name))) block.push(`   OJO: «${name}» parece otro destino.`);
       if (isMoneyField([name, value]) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
     }
     const twin = plan.actions.slice(0, index).findIndex(other => sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,
