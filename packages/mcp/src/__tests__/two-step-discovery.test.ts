@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -229,5 +229,76 @@ describe('exploración en dos pasos', () => {
       expect(stored).not.toMatch(/Persona Inventada|persona-inventada|CURP-FALSO|SALDO-|example\.test|JUAN-9988/);
       expect(stored).toContain('## Datos que QAP no dej');
     } finally { other.closeAllConnections(); other.close(); }
+  }, 240_000);
+
+  it('arma el plan con una sola petición, sin preguntar, y deja las dudas para el final', async () => {
+    const rig = await setup({
+      '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a><a href="/informes">Informes</a></nav><h1>Inicio</h1>',
+      '/pedidos': '<h1>Pedidos</h1><button>Nuevo</button>', '/clientes': '<h1>Clientes</h1><button>Alta</button>', '/informes': '<h1>Informes</h1>',
+    });
+    const plan = (extra: Answer = {}) => rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba los pedidos', ...extra } });
+    const next = async () => (await rig.call('qap_status')) as { fase: string; siguiente_accion: Answer; por_confirmar?: Answer[] };
+    await rig.call('qap_start', { base_url: rig.url });
+    // The sections are not chosen yet.
+    expect(await plan()).toMatchObject({ status: 'blocked', code: 'initial_inventory_required' });
+    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]);
+    expect((await next()).siguiente_accion).toMatchObject({ tipo: 'trabajo', tool: 'qap_session_plan', parametros: { desde_inventario: {} } });
+    expect(await plan({ modulos: ['informes'] })).toMatchObject({ status: 'blocked', code: 'sections_not_explored', sin_explorar: 1 });
+    // A blank request, or the example of the suggested step, is not something the person asked.
+    for (const peticion of ['   ', '...', '<lo que pidió la persona, sin cuentas ni contraseñas>']) {
+      expect(await plan({ peticion })).toMatchObject({ status: 'blocked', code: 'request_required' });
+    }
+    const contextFile = join(rig.workspace, '.qa/project/context.yaml');
+    const intact = readFileSync(contextFile);
+    for (const broken of ['objective: [sin cerrar', '- una lista']) {
+      writeFileSync(contextFile, broken);
+      expect(await plan()).toMatchObject({ status: 'blocked', code: 'project_file_corrupt', archivo: '.qa/project/context.yaml' });
+      expect(readFileSync(contextFile, 'utf8')).toBe(broken);
+    }
+    writeFileSync(contextFile, intact);
+    expect((await next()).fase).toBe('ONBOARDING');
+    const done = await plan({ modulos: ['pedidos'] });
+    expect(done, JSON.stringify(done)).toMatchObject({ status: 'success', fase: 'WORKING', auth: { required: false, source: 'inferred' }, siguiente_accion: { tipo: 'trabajo' } });
+    expect((done.plan as Answer[]).map(item => item.path)).toEqual(['/pedidos']);
+    // Nothing that the person did not say counts as confirmed.
+    const themes = (done.por_confirmar as Answer[]).map(item => item.tema);
+    expect(themes).toEqual(['objetivo', 'roles', 'flujos importantes', 'reglas del negocio', 'acceso']);
+    const context = readFileSync(join(rig.workspace, '.qa/project/context.yaml'), 'utf8');
+    expect(context).toContain('Probar estas secciones, en este orden: pedidos');
+    expect(context).not.toContain('Prueba los pedidos');
+    expect(context).not.toMatch(/source: (?:user|prd)|declared: true/);
+    const after = await next();
+    expect(after).toMatchObject({ fase: 'WORKING', siguiente_accion: { tipo: 'trabajo' } });
+    expect(after.por_confirmar).toHaveLength(5);
+    expect(await plan()).toMatchObject({ status: 'blocked', code: 'plan_already_defined' });
+    // Every suggested step can be followed as it comes.
+    const action = (await next()).siguiente_accion as { tool: string; parametros?: Answer };
+    const proposed = await rig.call(action.tool, action.parametros ?? {});
+    const follow = proposed.siguiente_accion as { tool: string; parametros?: Answer };
+    expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
+  }, 240_000);
+
+  it('la petición no llega al disco, a los registros ni a la respuesta, tampoco cuando falla', async () => {
+    const rig = await setup({ '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>', '/pedidos': '<h1>Pedidos</h1>', '/clientes': '<h1>Clientes</h1>' });
+    const answers: Answer[] = [];
+    const plan = async (extra: Answer = {}) => {
+      answers.push(await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, métete con anabel girasolina', ...extra } }));
+      return answers.at(-1)!;
+    };
+    await rig.call('qap_start', { base_url: rig.url });
+    expect(await plan()).toMatchObject({ code: 'initial_inventory_required' });
+    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Lo pidió' }]);
+    expect(await plan({ modulos: ['girasolina'] })).toMatchObject({ code: 'sections_not_explored', sin_explorar: 1 });
+    await plan({ peticion: ['girasolina'] });
+    await plan({ peticion: 'girasolina '.repeat(200), modulos: 'girasolina' , nota: 'girasolina' });
+    const contextFile = join(rig.workspace, '.qa/project/context.yaml');
+    const made = answers.find(answer => answer.fase === 'WORKING') ?? await plan({ modulos: ['clientes', 'pedidos'] });
+    expect(made, JSON.stringify(made)).toMatchObject({ fase: 'WORKING' });
+    expect((made.por_confirmar as Answer[])[0].supuse).toContain('Hay una parte de la petición que no entendí');
+    expect(await plan()).toMatchObject({ code: 'plan_already_defined' });
+    answers.push(await rig.call('qap_status'));
+    expect(readFileSync(contextFile, 'utf8')).toContain('Probar estas secciones');
+    const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
+    expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(answers)).not.toMatch(/girasolina|anabel/i);
   }, 240_000);
 });

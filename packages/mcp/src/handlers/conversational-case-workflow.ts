@@ -803,7 +803,8 @@ export async function runConversationalCaseWorkflow(
       },
       siguiente_accion: {
         tipo: proposalRes.proposed.length > 0 ? 'decision' : 'trabajo',
-        tool: 'qap_plan',
+        // Without cases to approve there is nothing to send to qap_plan: qap_status says which case or module goes next.
+        tool: proposalRes.proposed.length > 0 ? 'qap_plan' : 'qap_status',
         descripcion:
           proposalRes.proposed.length > 0
             ? 'Aprueba el lote de casos válidos (approve_batch) o resuelve los oráculos pendientes (decide_oracles).'

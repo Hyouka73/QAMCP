@@ -22,7 +22,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'qap_init',
-    description: `Inicializa la arquitectura canónica .qa/ y configuraciones base en el proyecto actual, verificando el preflight del navegador y escaneando rutas en repo-map.json. Si falta navegador, ejecuta 'npx playwright install chromium' como paso de trabajo autónomo. QAP observa la app con su propio navegador mediante qap_discover; no uses navegadores ni herramientas de otros servidores MCP ni del IDE para explorarla (no se persistiría conocimiento en .qa). ${UX_DIRECTIVE}\n\n${QAP_CORE_DIRECTIVES}`,
+    description: `Inicializa la arquitectura canónica .qa/ y configuraciones base en el proyecto actual, verificando el preflight del navegador y escaneando rutas en repo-map.json. Si falta navegador, díselo a la persona e instálalo con el comando de preflight.comando_instalacion. QAP observa la app con su propio navegador mediante qap_discover; no uses navegadores ni herramientas de otros servidores MCP ni del IDE para explorarla (no se persistiría conocimiento en .qa). ${UX_DIRECTIVE}\n\n${QAP_CORE_DIRECTIVES}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -429,6 +429,16 @@ export const TOOLS: Tool[] = [
           },
           description: 'Lista de módulos a incluir en el plan de sesión',
         },
+        desde_inventario: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Arma el plan con lo que pidió la persona y lo ya explorado, sin preguntar. Lo que la persona no dijo queda por confirmar y se cuenta al final. No se combina con modules ni auth.',
+          properties: {
+            peticion: { type: 'string', minLength: 3, maxLength: 1000, description: 'Lo que pidió la persona, con sus palabras y sin cuentas ni contraseñas' },
+            modulos: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1 }, description: 'Secciones de candidate_modules que pide. Sin esto, todas las exploradas' },
+          },
+          required: ['peticion'],
+        },
         desde_candidatos: {
           type: 'array',
           description: 'Lista de identificadores de candidatos tomados de module-candidates.json o con ruta custom',
@@ -679,7 +689,7 @@ export const TOOLS: Tool[] = [
         },
         headed: {
           type: 'boolean',
-          description: 'Si es true, abre el navegador visualmente durante la ejecución de Playwright',
+          description: 'Si es true, abre una ventana del navegador durante la ejecución. Úsalo solo si la persona pidió verla: QAP le pregunta antes, porque en Windows puede contar como un fallo de contraseña',
           default: false,
         },
         case_ids: {

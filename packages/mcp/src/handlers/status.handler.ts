@@ -12,6 +12,7 @@ import { readProfiles } from '@qap/auth';
 import { ApplicationServiceError } from '../application/application-service.js';
 import { sanitizeTargetPathname, type DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
 import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectInitialInventory } from '../application/initial-inventory.js';
+import { pendingConfirmations } from '../application/plan-from-inventory.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
 import type { InteractiveAccess } from '../interactive-access.js';
@@ -1130,6 +1131,13 @@ export class StatusHandler implements IMcpToolHandler {
       }
     }
 
+    // The request and what was explored are enough to start. What nobody said is told at the end.
+    if (coverage?.can_scope && guidance.siguiente_accion.tipo !== 'trabajo' && !stateUnreadable) {
+      guidance.siguiente_accion = { tipo: 'trabajo', tool: 'qap_session_plan',
+        descripcion: 'Arma el plan con lo que pidió la persona y las secciones exploradas, sin preguntarle nada más. Si pidió solo una parte, indica modulos.',
+        parametros: { targetPath: rootDir, desde_inventario: { peticion: '<lo que pidió la persona, sin cuentas ni contraseñas>' } } };
+    }
+
     if (!browserCheck.disponible && !this.dependencies.prepareWorkspace) {
       guidance.siguiente_accion = installAccion;
     }
@@ -1238,6 +1246,8 @@ export class StatusHandler implements IMcpToolHandler {
 
 
     const lastRevision = lifecycleState.plan_revisions?.at(-1);
+    const planned = currentPhase === 'WORKING' || currentPhase === 'WRAP_UP';
+    const pending = pendingConfirmations(parsedContext, lifecycleState.session?.auth);
     const payload = {
       status: 'success',
       directorio_objetivo: rootDir,
@@ -1256,6 +1266,7 @@ export class StatusHandler implements IMcpToolHandler {
       faltantes,
       ...(pendingLoginAccess ? { pending_login_access: true } : {}),
       ...(coverage ? { onboarding_inventory: { ...coverage, revision_id: currentInventory?.revision_id } } : {}),
+      ...(planned && pending.length ? { por_confirmar: pending } : {}),
       siguiente_accion: guidance.siguiente_accion,
       scan,
       hallazgos_workspace: hallazgos,
