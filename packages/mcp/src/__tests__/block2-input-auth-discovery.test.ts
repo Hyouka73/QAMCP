@@ -210,7 +210,8 @@ describe('Bloque 2 — Entrada conversacional, autenticación duradera, ingesta 
     // The host granted this login in advance (provisionSpa), so no dialog interrupts the conversation
     expect(env.authAuthorizer.requestAuthorization).not.toHaveBeenCalled();
     // Credentials stored in host CredentialProvider (host-provisioned secret + verified version), NOT plaintext on profiles.json
-    expect(creds.entries.size).toBe(2);
+    // The key of the attempt digests is not a credential.
+    expect([...creds.entries.keys()].filter(key => !key.includes('login-attempts'))).toHaveLength(2);
     const profilesOnDisk = readFileSync(join(env.workspaceRoot, '.qa', 'project', 'auth', 'profiles.json'), 'utf8');
     expect(profilesOnDisk).not.toContain('StagingPass#2026');
 

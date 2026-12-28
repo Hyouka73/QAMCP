@@ -73,6 +73,15 @@ describe('link classification', () => {
       expect(textRisk(name)).toBeUndefined();
     });
 
+  it('blocks moving money in English, the state of one invoice and endless addresses', () => {
+    for (const name of ['Fund', 'Wire funds', 'Drain', 'SMS blast', 'Post payment']) expect(linkRisk('/a', named(name)), name).toBe('ACTION_LINK_NOT_VISITED');
+    for (const path of ['/post-payment', '/wire', '/factura/7/por-pagar', '/' + 'á'.repeat(32_000)]) expect(isActionAddress(path), path.slice(0, 30)).toBe(true);
+    expect(linkRisk('/factura/7/por-pagar', named('Por pagar'))).toBe('ACTION_LINK_NOT_VISITED');
+    const started = performance.now();
+    linkRisk('/' + 'á'.repeat(32_000), named('Pagos'));
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   it('opens accounts "por cobrar" and "por pagar" only when the whole name and the address are that section', () => {
     const at = (path: string, ...names: string[]) => linkRisk(path, { names, icons: '', unclear: false });
     for (const [path, name] of [['/cuentas-por-pagar', 'Cuentas por pagar'], ['/finanzas/cuentas_por_cobrar/', 'Cuentas por cobrar (12)'], ['/porPagar', 'Por pagar']]) {

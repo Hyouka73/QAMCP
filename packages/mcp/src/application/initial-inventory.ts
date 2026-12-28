@@ -1,6 +1,6 @@
 import { isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
 
-import type { DiscoveryDossierCanonical, DiscoveryRevisionRecord } from './discovery-dossier.js';
+import { unopenedMenu, type DiscoveryDossierCanonical, type DiscoveryRevisionRecord } from './discovery-dossier.js';
 
 export const inventoryName = 'inventario-provisional';
 
@@ -13,6 +13,7 @@ const maxRelations = 2048;
 export function mergeInitialInventory(
   batch: DiscoveryDossierCanonical,
   previous?: DiscoveryDossierCanonical,
+  selectionDone = false,
 ): DiscoveryDossierCanonical {
   const routes: DiscoveryDossierCanonical['routes'][number][] = [];
   const routeSlots = new Map<string, number>();
@@ -27,8 +28,13 @@ export function mergeInitialInventory(
       const index = routeSlots.get(path);
       if (index !== undefined) {
         const prior = routes[index];
+        // What the menu calls a section and why it was chosen outlive its visit.
+        const kept = { link_name: route.link_name ?? prior.link_name, link_place: route.link_place ?? prior.link_place,
+          chosen_because: route.chosen_because ?? prior.chosen_because };
+        const known = Object.fromEntries(Object.entries(kept).filter(([, value]) => value !== undefined));
         // A rediscovered link does not replace an earlier inspection or denial.
-        if (route.state !== 'candidate' || (prior.state === 'candidate' && route.resumable)) routes[index] = route;
+        if (route.state !== 'candidate' || (prior.state === 'candidate' && route.resumable)) routes[index] = { ...route, ...known };
+        else routes[index] = { ...prior, ...known };
         return index;
       }
       if (routes.length >= maxRoutes) { truncated = true; return -1; }
@@ -61,6 +67,7 @@ export function mergeInitialInventory(
     groups.set(key, paths);
   }
   const inventory = { truncated,
+    ...(previous?.inventory?.selection_done || selectionDone ? { selection_done: true } : {}),
     restricted_routes: Math.max(previous?.inventory?.restricted_routes ?? 0, restricted),
     modules: [...groups].map(([key, paths]) => ({ key, paths, status: 'inferred' as const })) };
   const consolidated = { ...batch, routes, relations: [...relations.values()],
@@ -77,6 +84,19 @@ export function mergeInitialInventory(
     : coverage.state === 'PARTIAL_READY' ? 'partial' : 'blocked' };
 }
 
+type DossierRoute = DiscoveryDossierCanonical['routes'][number];
+
+/** A noted link that the person's request may choose. The filter did not see an action in it, and that is all it says. */
+export const isChoosable = (route: DossierRoute): boolean => route.state === 'candidate' && !route.resumable &&
+  route.reason === 'OBSERVED_LINK_NOT_VISITED' && Boolean(route.link_place && route.authorized_pathname && route.authorized_pathname !== '/[REDACTED]');
+
+const isExcluded = (route: DossierRoute): boolean => route.state === 'blocked' && /_LINK_NOT_VISITED$/.test(route.reason ?? '') &&
+  Boolean(route.authorized_pathname);
+
+const maxListedLinks = 80;
+const listed = (route: DossierRoute) => ({ ...(route.link_name ? { nombre: route.link_name } : {}), direccion: route.authorized_pathname!,
+  ...(route.link_place ? { lugar: route.link_place } : {}) });
+
 export function hasLoginWall(dossier?: DiscoveryDossierCanonical): boolean {
   return Boolean(dossier?.gaps.some(gap => gap.code === 'auth_required') ||
     dossier?.routes.some(route => route.reason === 'AUTH_REQUIRED') ||
@@ -91,14 +111,25 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
     !isAuthPath(route.authorized_pathname ?? '')).length;
   const authRequired = hasLoginWall(dossier);
   const pending = routes.filter(route => route.state === 'candidate' && route.resumable).length;
-  const incomplete = Boolean(dossier?.inventory?.truncated || dossier?.inventory?.restricted_routes ||
+  const choosable = routes.filter(isChoosable);
+  const excluded = routes.filter(isExcluded);
+  const choicePending = !authRequired && visited > 0 && choosable.length > 0 && !dossier?.inventory?.selection_done;
+  const unopened = dossier && unopenedMenu(dossier);
+  const incomplete = Boolean(dossier?.inventory?.truncated || unopened?.total || dossier?.inventory?.restricted_routes ||
     routes.some(route => route.state !== 'visited' && route.state !== 'redirected') ||
     dossier?.views.some(view => view.truncated || view.state === 'loading_or_script_dependent') ||
     dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' ||
       limitation === 'INVENTORY_API_OUTSIDE_ALLOWLIST'));
   return {
     state: authRequired || !visited ? 'BLOCKED' as const : incomplete ? 'PARTIAL_READY' as const : 'READY' as const,
-    can_scope: !authRequired && visited > 0 && pending === 0,
+    can_scope: !authRequired && visited > 0 && pending === 0 && !choicePending,
+    choice_pending: choicePending,
+    ...(choosable.length ? { enlaces_anotados: choosable.slice(0, maxListedLinks).map(listed), enlaces_anotados_total: choosable.length } : {}),
+    ...(excluded.length ? { enlaces_descartados: excluded.slice(0, maxListedLinks).map(route => ({ ...listed(route), motivo: route.reason })),
+      enlaces_descartados_total: excluded.length } : {}),
+    ...(unopened?.total ? { menu_sin_abrir: unopened.items.slice(0, maxListedLinks).map(item => ({ nombre: item.name, motivo: item.kind,
+      ...(item.action ? { parece_accion: true } : {}) })), menu_sin_abrir_total: unopened.total } : {}),
+    ...(unopened?.notice ? { aviso_cobertura: unopened.notice } : {}),
     auth_required: authRequired,
     resumable_routes: pending,
     inspected_routes: visited,

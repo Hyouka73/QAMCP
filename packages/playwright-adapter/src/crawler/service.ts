@@ -13,7 +13,9 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
-  type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView } from './types.js';
+  type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
+
+const MAX_UNOPENED_ITEMS = 100;
 
 const defaults: CrawlerLimits = { max_pages: 10, max_depth: 3, total_timeout_ms: 30000,
   navigation_timeout_ms: 5000, max_requests: 20, max_bytes: 524288, max_redirects: 3, max_elements: 250 };
@@ -321,6 +323,19 @@ export class BlackBoxCrawler {
               result.warnings.push('AUTH_SESSION_INVALID');
               break navigation;
             }
+            if (inventory?.noteLinksOnly && !allowEntryRedirect && next.origin === target.origin && !next.search && !enqueued.has(next.href)) {
+              if (linkKey(next) === linkKey(current)) discoveredNavigation.add(next.href); // Only the final slash or the case changed.
+              else if (inventoryPath(next) && printable(next) && !knownActions.has(linkKey(next)) && !unsafeLinks.has(linkKey(next))) {
+                // The chosen section leads to another page: note it instead of following.
+                result.relations.push({ from: route.route, to: destination.route, kind: 'http_redirect' });
+                route.state = 'redirected';
+                if (destination.state === 'candidate') {
+                  destination.reason = 'OBSERVED_LINK_NOT_VISITED';
+                  destination.link_place ??= 'redireccion';
+                }
+                continue navigation;
+              }
+            }
             try { authorize(next); } catch { destination.state = 'blocked'; destination.reason = 'SCOPE_BLOCKED'; throw new ReconnaissanceError('SCOPE_BLOCKED'); }
             result.relations.push({ from: route.route, to: destination.route, kind: 'http_redirect' });
             route.state = 'redirected';
@@ -397,6 +412,15 @@ export class BlackBoxCrawler {
             if (risks.get(key) !== 'ACTION_LINK_NOT_VISITED') risks.set(key, risk);
             unsafeLinks.add(key);
           }
+          const unopened: UnopenedMenu = { ...dom.unopened, items: [] };
+          const leaveOut = (name: string | undefined, kind: UnopenedMenuItem['kind'], isNew = true) => {
+            if (isNew) unopened.total++;
+            if (unopened.items.length >= MAX_UNOPENED_ITEMS) return;
+            // Long numbers and addresses usually are accounts or people.
+            const shown = name && !/\d{4}|@/.test(name) ? redact(name).slice(0, 120) : undefined;
+            unopened.items.push({ kind, ...(shown ? { name: shown } : {}), ...(name && addressRisk(name) === 'ACTION_LINK_NOT_VISITED' ? { action: true } : {}) });
+          };
+          if (inventory) for (const item of dom.unopened.items) leaveOut(item.name, item.kind, false);
           for (const link of dom.links) {
             let linked: URL;
             try { linked = new URL(link.href); linked.hash = ''; linked = parseUrl(linked.href); }
@@ -408,8 +432,16 @@ export class BlackBoxCrawler {
               continue;
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
+            const samePage = linked.href === current.href;
+            if (inventory && link.menu && samePage && link.hash) leaveOut(link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
             const candidate = recordNavigation(linked, item.depth + 1);
-            if (inventory?.followObservedNavigation && link.navigation && !link.download &&
+            if (inventory && linked.origin === target.origin && printable(linked)) {
+              const name = link.text || link.name.names[0];
+              // "/clientes/17" is one record: its name may belong to a person.
+              if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
+              if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
+            }
+            if (inventory?.followObservedNavigation && !inventory.noteLinksOnly && link.navigation && !link.download &&
               linked.origin === target.origin && inventoryPath(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
             const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
             if (risk && candidate.state === 'candidate') {
@@ -432,6 +464,16 @@ export class BlackBoxCrawler {
                 }
               }
             }
+            if (inventory?.noteLinksOnly && !enqueued.has(linked.href)) {
+              permitted = false;
+              if (candidate.state === 'candidate') candidate.reason = 'OBSERVED_LINK_NOT_VISITED';
+            }
+            const offered = candidate.state !== 'candidate' ? candidate.observed_public_pathname !== undefined || candidate.authorized_index !== undefined
+              : candidate.observed_public_pathname !== undefined && (candidate.link_place !== undefined || permitted);
+            if (inventory && link.menu && !samePage && !offered) {
+              const kind = linked.origin !== target.origin ? 'otro_sitio' : linked.search ? 'con_parametros' : 'no_publicable';
+              leaveOut(kind === 'no_publicable' ? undefined : link.text || link.name.names[0], kind);
+            }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });
             if (!result.relations.some(r => r.from === route.route && r.to === candidate.route && r.kind === 'link_candidate')) {
@@ -441,6 +483,7 @@ export class BlackBoxCrawler {
               candidates.set(linked.href, Math.max(candidates.get(linked.href) ?? 0, link.navigation));
             }
           }
+          if (inventory) view.unopened = unopened;
           for (const [value] of [...candidates].sort(([left, main], [right, other]) =>
             (inventory ? other - main : 0) || left.localeCompare(right))) {
             enqueued.add(value);

@@ -16,11 +16,13 @@ it('retries a failed rotation cleanup after reopening SQLite without deleting th
   const root = join(base, 'workspace'); mkdirSync(root);
   const host = join(base, 'host');
   const secrets = new Map<string, string>();
+  // The host key of the attempt digests lives in the same store, but it is not a password of a profile.
+  let attemptKey: string | undefined;
   const staged: string[] = [];
   let failDelete = false;
   const provider: ICredentialProvider = {
-    set: async (ref, value) => { secrets.set(ref.account, value.password!); },
-    get: async ref => ref.auth_profile_id === 'alice' ? { password: staged.shift()! } : secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
+    set: async (ref, value) => { if (ref.auth_profile_id === 'login-attempts') attemptKey = value.password; else secrets.set(ref.account, value.password!); },
+    get: async ref => ref.auth_profile_id === 'login-attempts' ? (attemptKey ? { password: attemptKey } : null) : ref.auth_profile_id === 'alice' ? { password: staged.shift()! } : secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
     delete: async ref => { if (failDelete) throw Error('unavailable'); return secrets.delete(ref.account); },
     close: () => {},
   };

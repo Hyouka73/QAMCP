@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { ROLE_INSTRUCTIONS } from '../roles/policy.js';
+
 const PLUGIN = resolve(fileURLToPath(new URL('../../../../plugins/qap', import.meta.url)));
 const { hooks } = JSON.parse(readFileSync(join(PLUGIN, 'hooks/hooks.json'), 'utf8')) as { hooks: { PreToolUse: Array<{ matcher: string }> } };
 const matcher = new RegExp(`^(?:${hooks.PreToolUse[0].matcher})$`);
@@ -40,5 +42,15 @@ describe('El plugin solo deja usar la conexión de cada rol', () => {
     expect(guard('mcp__plugin_qap_orquestador__qap_project', 'qap:explorador')).toContain('conversación principal');
     expect(guard('mcp__github__get_issue')).toBeUndefined();
     expect(guard('Bash')).toBeUndefined();
+  });
+
+  it('el orquestador elige las secciones y el explorador las abre con su motivo', () => {
+    const text = (path: string) => readFileSync(join(PLUGIN, path), 'utf8');
+    const skill = text('skills/qa/SKILL.md');
+    const explorer = text('agents/explorador.md');
+    for (const term of ['enlaces_anotados', 'choice_pending', 'motivo', 'aviso_cobertura', 'qap:explorador']) expect(skill).toContain(term);
+    for (const term of ['visit: [{ path, reason }]', 'inventario-provisional', 'choice_pending', 'seleccion', 'address_not_noted']) expect(explorer).toContain(term);
+    expect(ROLE_INSTRUCTIONS.orquestador).toContain('elige tú las secciones');
+    expect(ROLE_INSTRUCTIONS.explorador).toContain('visit: [{ path, reason }]');
   });
 });

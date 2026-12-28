@@ -29,7 +29,7 @@ describe('scoped password publication fence', () => {
       const otherSecret = join(dir, 'other-operation');
       writeFileSync(otherSecret, 'retained');
       const provider = {
-        get: async () => ({ password: 'test-password' }), set: async (ref: { account: string }, value: unknown) => { entered(); await barrier; writeFileSync(pathFor(ref), JSON.stringify(value)); },
+        get: async (ref: { auth_profile_id: string }) => ({ password: ref.auth_profile_id === 'login-attempts' ? 'a'.repeat(64) : 'test-password' }), set: async (ref: { account: string }, value: unknown) => { entered(); await barrier; writeFileSync(pathFor(ref), JSON.stringify(value)); },
         delete: async (ref: { account: string }) => { const path = pathFor(ref); if (existsSync(path)) unlinkSync(path); return true; },
       };
       const service = {

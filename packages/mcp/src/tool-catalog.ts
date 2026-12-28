@@ -525,6 +525,19 @@ export const TOOLS: Tool[] = [
           type: 'boolean',
           description: 'Habilita observación SPA de solo lectura en el mismo origen autorizado',
         },
+        visit: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Solo con name: inventario-provisional. Secciones elegidas entre onboarding_inventory.enlaces_anotados. QAP no abre ninguna que no esté anotada ni las que su filtro descarta. Vacío si ninguna hace falta.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Dirección tal como aparece en enlaces_anotados' },
+              reason: { type: 'string', description: 'Por qué hace falta para lo que pidió la persona' },
+            },
+            required: ['path', 'reason'],
+          },
+        },
         restart_inventory: {
           type: 'boolean',
           description: 'Inicia una nueva captura del inventario inicial en el mismo alcance cuando se solicita actualizarlo explícitamente.',

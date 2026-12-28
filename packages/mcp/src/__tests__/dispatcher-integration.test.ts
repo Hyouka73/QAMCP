@@ -146,6 +146,7 @@ describe('real MCP client/server via linked transports', () => {
     expect(discover.properties?.allow_spa).toMatchObject({ type: 'boolean' });
     expect(discover.properties?.tenant_id).toMatchObject({ type: 'string' });
     expect(discover.properties?.environment).toMatchObject({ type: 'string' });
+    expect(discover.properties?.visit).toMatchObject({ type: 'array', items: { required: ['path', 'reason'] } });
     const plan = tools.find(t => t.name === 'qap_plan')!.inputSchema;
     expect(plan.properties?.case_workflow).toMatchObject({
       type: 'object',
@@ -242,6 +243,7 @@ describe('real MCP client/server via linked transports', () => {
         const properties: Record<string, unknown> = { ...tool.inputSchema.properties, profile: prior.inputSchema.properties?.profile };
         delete properties.allow_spa;
         delete properties.tenant_id;
+        delete properties.visit;
         delete properties.environment;
         return { ...tool, description: prior.description, inputSchema: { ...tool.inputSchema, properties } };
       }

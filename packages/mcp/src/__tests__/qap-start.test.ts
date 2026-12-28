@@ -333,13 +333,14 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     await call('qap_discover', ready.siguiente_accion.parametros);
     const first = await call('qap_status');
     expect(first).toMatchObject({ siguiente_accion: { tool: 'qap_discover' },
-      onboarding_inventory: { state: 'PARTIAL_READY', can_scope: false } });
-    expect(first.onboarding_inventory.resumable_routes).toBeGreaterThan(0);
+      onboarding_inventory: { state: 'PARTIAL_READY', can_scope: false, choice_pending: true, inspected_routes: 1, resumable_routes: 0 } });
     const firstDossier = (await call('qap_project', { action: 'discovery_dossier',
       revision_id: first.onboarding_inventory.revision_id })).selected_revision.dossier;
-    const pending = firstDossier.routes.filter((route: { state: string; resumable?: boolean }) => route.state === 'candidate' && route.resumable);
-    expect(pending.length).toBeGreaterThan(1);
-    expect(pending[0]).not.toHaveProperty('view_id');
+    // The entry page was read and nothing else was opened: every section waits to be chosen.
+    const pending = firstDossier.routes.filter((route: { state: string; reason?: string }) => route.state === 'candidate' && route.reason === 'OBSERVED_LINK_NOT_VISITED');
+    const visit = first.onboarding_inventory.enlaces_anotados.map((link: { direccion: string }) => ({ path: link.direccion, reason: 'Inventario completo' }));
+    expect(visit.map((item: { path: string }) => item.path)).toEqual(expect.arrayContaining(['/billing', '/feature', ...departments]));
+    expect(requests.filter(item => /billing|feature|departments/.test(item))).toEqual([]);
     expect(await call('qap_session_plan', plan)).toMatchObject({ code: 'initial_inventory_required' });
     await connect();
     const resumed = await call('qap_status');
@@ -347,7 +348,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     const rejectAt = pending[1].authorized_pathname;
     redirectToLoginOn = rejectAt;
     const invalidStart = requests.length;
-    const invalid = await call('qap_discover', resumed.siguiente_accion.parametros);
+    const invalid = await call('qap_discover', { ...resumed.siguiente_accion.parametros, visit });
     expect(invalid).toMatchObject({ status: 'blocked', code: 'auth_session_invalid', acquisition_persistence: 'not_attempted',
       downgraded_to_anonymous: false });
     expect(invalid).not.toHaveProperty('discovery_revision_id');
@@ -363,7 +364,9 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     const restored = await call('qap_status');
     expect(restored.siguiente_accion).toEqual(resumed.siguiente_accion);
     const startsBeforeResume = requests.filter(item => item === 'GET /portal').length;
-    const last = await call('qap_discover', restored.siguiente_accion.parametros);
+    // Chosen sections that do not fit in one batch continue without choosing again.
+    let last = await call('qap_discover', { ...restored.siguiente_accion.parametros, visit });
+    for (let i = 0; i < 5 && last.onboarding_inventory.resumable_routes; i++) last = await call('qap_discover', last.siguiente_accion.parametros);
     expect(last).toMatchObject({ onboarding_inventory: { state: 'PARTIAL_READY', can_scope: true, resumable_routes: 0 } });
     expect(requests.filter(item => item === 'GET /portal')).toHaveLength(startsBeforeResume);
     const project = await call('qap_project', { action: 'discovery_dossier', revision_id: last.discovery_revision_id });
@@ -393,7 +396,9 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     const reader = await call('qap_auth_add', { profile: 'inventory-reader', username: 'reader',
       method: 'auto', role: 'reader', verification_route: '/portal', login_route: '/login' });
     expect(reader).toMatchObject({ status: 'success' });
-    const other = await call('qap_discover', { name: 'inventario-provisional', path: '/portal', profile: 'inventory-reader' });
+    await call('qap_discover', { name: 'inventario-provisional', path: '/portal', profile: 'inventory-reader' });
+    const other = await call('qap_discover', { name: 'inventario-provisional', path: '/portal', profile: 'inventory-reader',
+      visit: [{ path: '/billing', reason: 'Comprobar el permiso del perfil' }] });
     const alternate = (await call('qap_project', { action: 'discovery_dossier', revision_id: other.discovery_revision_id })).selected_revision.dossier;
     expect(alternate.scope).toMatchObject({ role: 'reader' });
     expect(alternate.scope.profile_id).not.toBe(final.scope.profile_id);

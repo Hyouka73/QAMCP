@@ -788,7 +788,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         prompts: {},
       },
       instructions: `DIRECTIVAS DE INTERACCIÓN OBLIGATORIAS (QAP v3.0):
-0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Si el usuario da en el chat la cuenta y la contraseña, envíalas una sola vez en esa misma llamada (username y password): QAP pide permiso a la persona, las guarda cifradas y las reutiliza en otras conversaciones. No repitas la contraseña en respuestas, archivos ni otras llamadas. Si el resultado trae un aviso, comunícalo una vez. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Para «Quiero probar este sistema», cubre todos los módulos autorizados salvo restricción expresa. Investiga acceso en el inventario y documentos. Continúa con los casos independientes, sin confirmar hechos ordinarios ni repetir consultas sin cambios.
+0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Si el usuario da en el chat la cuenta y la contraseña, envíalas una sola vez en esa misma llamada (username y password): QAP pide permiso a la persona, las guarda cifradas y las reutiliza en otras conversaciones. No repitas la contraseña en respuestas, archivos ni otras llamadas. Si el resultado trae un aviso, comunícalo una vez. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con. QAP lee la página de entrada y anota sus enlaces sin abrirlos: elige tú, con qap_discover y visit, las secciones que hacen falta para lo que pidió la persona, sin preguntarle pantalla por pantalla, y menciona al final lo que dejaste fuera. Solicita acceso si el inventario encuentra una barrera de login. Para «Quiero probar este sistema», elige todas las secciones anotadas que no parezcan una acción, salvo restricción expresa. Investiga acceso en el inventario y documentos. Continúa con los casos independientes, sin confirmar hechos ordinarios ni repetir consultas sin cambios.
 1. RUTA OBJETIVO OBLIGATORIA (targetPath): En TODAS las llamadas a herramientas MCP, envía SIEMPRE la ruta absoluta del workspace activo o seleccionado por el usuario en el parámetro 'targetPath'. Nunca lo omitas ni inspecciones rutas globales (~/.qap) para elegir un proyecto.
 2. PROHIBIDO mostrar tablas markdown de estado, resúmenes de archivos o listas de próximos pasos (1, 2, 3...).
 3. Cuando siguiente_accion trae pregunta, presentala con la herramienta ask_question: UNA sola pregunta por llamada, usando texto, formato y opciones tal cual (no inventes, reordenes ni agregues opciones). Deja siempre disponible la respuesta libre. Si formato es abierta, haz esa unica pregunta en texto y espera. Nunca agrupes varias preguntas en un mensaje ni preguntes algo que siguiente_accion no pidio. Si ask_question no existe en tu cliente, haz la misma pregunta en texto con las opciones numeradas, una a la vez.
@@ -1757,13 +1757,19 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const entryUrl = baseUrl ? new URL(baseUrl) : undefined;
       const entryPath = entryUrl ? sanitizeTargetPathname(entryUrl.href) : undefined;
       let auth: Record<string, unknown> | undefined;
+      let chatAccess: ChatAccessResult | undefined;
+      let retryUsed = false;
       const runScopedLogin = async (args: Record<string, unknown>, label: string) => {
         if (!scopedProject || !applicationService || !environment || !eventWorkspace) return false;
         const started = Date.now();
         const bound = eventBinding && { ...eventBinding, rootAuthorization: eventBinding.rootAuthorization && { ...eventBinding.rootAuthorization }, projectAccess: eventBinding.projectAccess && { ...eventBinding.projectAccess } };
         const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
         const outcome = await authenticateScopedPassword(applicationService, scopedProject.project_id, environment,
-          eventWorkspace, args, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
+          eventWorkspace, args, context.signal, authority, async request => {
+            // The answer given while saving this password covers one attempt, and only of this account.
+            if (chatAccess?.ok && chatAccess.retryApproved && chatAccess.profile === label && !retryUsed) { retryUsed = true; return true; }
+            return requestLoginRetry(server, request, context.signal);
+          });
         applicationService.withProjectOperation(() => { if (eventBinding && options.workspaceBootstrap?.validateBinding(eventBinding)) qapEventLog.record({ workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':auth',
           tool: 'qap_auth_add', args: { profile: label, action: args.action }, result: canonicalResult(outcome, outcome.status !== 'success'),
           durationMs: Date.now() - started }); });
@@ -1784,14 +1790,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             revision.dossier.scope.inventory_environment_revision === inventoryPolicy?.revision))
         : [];
       let revisions = readRevisions();
-      let chatAccess: ChatAccessResult | undefined;
       if (chatCredential && scopedProject && environment && eventBinding) {
         const accessBinding = eventBinding;
         chatAccess = await saveChatAccess({ service: applicationService, projectId: scopedProject.project_id, environment, root: eventWorkspace,
           credential: chatCredential, entryUrl: environment.base_url, signal: context.signal,
           authority: () => accessBinding.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(accessBinding),
           approved: chatConsentOrigin === new URL(environment.base_url).origin,
-          consent: question => requestChatConsent(server, question, context.signal) });
+          consent: question => requestChatConsent(server, question, context.signal),
+          confirmRetry: question => requestLoginRetry(server, question, context.signal) });
         snapshot = applicationService.resumeProject(scopedProject.project_id);
       } else if (chatCredential) chatAccess = { ok: false, code: 'workspace_not_bound' };
       if (chatAccess?.ok === false) auth = { status: 'blocked', code: chatAccess.code, message: chatAccessMessage(chatAccess.code) };

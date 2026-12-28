@@ -1221,12 +1221,13 @@ export class StatusHandler implements IMcpToolHandler {
       const checkpointProfile = scopedProfiles.find(profile => profile.profile_id === currentInventory?.profile_id);
       const revalidationProfile = recoveredProfiles?.find(profile => profile.needs_revalidation &&
         profile.status !== 'revoked' && scopedProfiles.some(scoped => scoped.profile_id === profile.profile_id))?.label;
-      if (checkpointProfile && coverage?.resumable_routes && !activeProfiles.some(item => item.label === checkpointProfile.label)) {
+      if (checkpointProfile && (coverage?.resumable_routes || coverage?.choice_pending) && !activeProfiles.some(item => item.label === checkpointProfile.label)) {
         guidance.siguiente_accion = requiredLoginGuidance(rootDir, checkpointProfile.status === 'revoked' ? undefined : checkpointProfile.label);
       } else {
         guidance.siguiente_accion = initialInventoryAction({ root: rootDir, baseUrl,
           coverage: { auth_required: pendingLoginAccess || coverage?.auth_required === true,
-            resumable_routes: coverage?.resumable_routes ?? 0, inspected_routes: coverage?.inspected_routes ?? 0 },
+            resumable_routes: coverage?.resumable_routes ?? 0, inspected_routes: coverage?.inspected_routes ?? 0,
+            choice_pending: coverage?.choice_pending === true },
           profile: checkpointProfile?.label, entryPath: currentInventory?.dossier.target_pathname,
           verifiedProfiles: activeProfiles, revalidationProfile });
       }

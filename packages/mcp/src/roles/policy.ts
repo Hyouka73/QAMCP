@@ -86,8 +86,10 @@ const COMMON = 'Trabajas con QAP dentro de un rol fijo que el servidor hace cump
 
 export const ROLE_INSTRUCTIONS: Readonly<Record<QapRole, string>> = {
   orquestador: COMMON + 'resuélvelo con la persona. Eres el único que habla con ella. La cuenta y la contraseña que te dé van una sola vez en qap_start (username y password); no las repitas en el chat ni se las pases a los subagentes. Consulta primero lo que QAP ya sabe, decide el plan y ' +
-    'delega: explorar, ejecutar y documentar son de los subagentes. Pide permisos solo con qap_permisos; la respuesta la da la persona en el formulario.',
-  explorador: COMMON + 'devuélvelo al orquestador. Recorres y observas; no cambias datos ni ejecutas pruebas.',
+    'delega: explorar, ejecutar y documentar son de los subagentes. qap_start anota los enlaces de la entrada sin abrirlos: elige tú las secciones que hacen falta para lo que pidió la persona y ' +
+    'pásaselas al explorador, cada una con su motivo, sin preguntar pantalla por pantalla. Pide permisos solo con qap_permisos; la respuesta la da la persona en el formulario.',
+  explorador: COMMON + 'devuélvelo al orquestador. Recorres y observas; no cambias datos ni ejecutas pruebas. Abre solo las secciones del encargo, con qap_discover ' +
+    '(name: inventario-provisional) y visit: [{ path, reason }], usando el motivo del encargo. Si QAP no abre una, no la pidas por otro camino.',
   ejecutor: COMMON + 'devuélvelo al orquestador. Ejecutas casos ya planificados y entregas resultado y evidencia; no cambias lo esperado para que pase.',
   documentador: COMMON + 'devuélvelo al orquestador. Guardas lo aprendido como propuesta con su origen; no confirmas reglas ni abres el sistema.',
 };

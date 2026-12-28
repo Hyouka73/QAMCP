@@ -1,11 +1,13 @@
 import type { Page } from 'playwright-core';
 import type { ObservedLinkName } from '@qap/shared';
 
-import type { ObservedControl, ObservedView } from './types.js';
+import type { ObservedControl, ObservedLinkPlace, ObservedView, UnopenedMenuItem } from './types.js';
 
 /**
  * No input values, text blobs, names, IDs, HTML, data attributes or user labels leave the DOM.
- * The one exception is `links[].name`: the crawler reads it in memory to decide whether to open the link and never stores it.
+ * The exception are links: `name` is read in memory to decide whether the link may be opened and is never stored, and `text`
+ * is stored for links that can be chosen, except when they lead to one record, whose name may be a person's.
+ * Menu elements that are not links are written down by name too: nobody could tell what was left out otherwise.
  */
 export async function extractDom(page: Page, limit: number) {
   return page.evaluate((limit: number) => {
@@ -18,7 +20,13 @@ export async function extractDom(page: Page, limit: number) {
     const forms = Array.from(document.forms).slice(0, limit);
     const nodes = document.querySelectorAll('a[href],button,input,select,textarea,form,[role],dialog');
     const controls: ObservedControl[] = [];
-    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; name: ObservedLinkName }> = [];
+    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; menu: boolean; hash: string; text: string; name: ObservedLinkName }> = [];
+    const MENU = 'nav,aside,[role="navigation"],[role="menu"],[role="menubar"],[role="tree"]';
+    // Many systems build the menu with plain blocks and only its class tells.
+    const named = Array.from(document.querySelectorAll('div,ul,ol,section,header')).filter(node =>
+      /(?:^|[-_\s])(?:menu|sidebar|sidenav|navbar|navigation|drawer)(?:$|[-_\s])/i.test((node.getAttribute('class') ?? '') + ' ' + node.id));
+    const menus = new Set<Element>([...Array.from(document.querySelectorAll(MENU)), ...named]);
+    const menuOf = (node: Element | null): boolean => { for (let at = node; at; at = at.parentElement) if (menus.has(at)) return true; return false; };
     for (const el of Array.from(nodes).slice(0, limit)) {
       const tag = el.tagName.toLowerCase();
       const role = el.getAttribute('role') ?? '';
@@ -56,8 +64,19 @@ export async function extractDom(page: Page, limit: number) {
         ...(types.has(inputType) ? { input_type: inputType } : {}),
         ...(formIndex >= 0 ? { form_index: formIndex } : {}), ...(labels.has(label) ? { label } : {}) };
       controls.push(control);
-      if (el instanceof HTMLAnchorElement) links.push({ href: el.href, control_index: control.index,
+      if (!(el instanceof HTMLAnchorElement)) continue;
+      const inMenu = el.closest('nav,aside,[role="navigation"],[role="menu"],[role="menubar"]') !== null;
+      const acts = control.disabled || role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ||
+        el.closest('form,[inert]') !== null;
+      // A folded submenu hides its sections, and they can still be chosen.
+      const place: ObservedLinkPlace | undefined = acts ? undefined : visibility !== 'visible' ? inMenu ? 'menu_plegado' : undefined
+        : inMenu ? 'menu' : el.closest('main,[role="main"]') ? 'contenido' : 'pagina';
+      const hash = el.getAttribute('href')?.includes('#') ? el.hash : '';
+      links.push({ href: el.href, control_index: control.index, menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,
+        // A link to a part of this same page leads nowhere new.
+        hash: hash.length > 1 && document.getElementById(hash.slice(1)) ? '' : el.getAttribute('href')?.trim() === '#' ? '#' : hash,
         download: el.hasAttribute('download'),
+        text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
         name: {
           names: [el, ...Array.from(el.querySelectorAll('[aria-label],[title],[alt]'))].flatMap(node =>
             [node.getAttribute('aria-label'), node.getAttribute('title'), node.getAttribute('alt')])
@@ -80,9 +99,50 @@ export async function extractDom(page: Page, limit: number) {
           role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ? 0
           : el.closest('nav,[role="navigation"],[role="menu"],[role="menubar"]') ? 2
           : el.closest('main,[role="main"]') ? 1 : 0,
+        ...(place ? { place } : {}),
         ...(control.label ? { label: control.label } : {}) });
     }
-    return { controls, links,
+    const ITEM = 'li,[role="menuitem"],[role="treeitem"]';
+    const CODE = /^(?:on(?:click|mousedown|pointerdown|keydown)$|\(click\)|@click|ng-click|x-on:click|v-on:click|jsaction|hx-|routerlink|ng-reflect-router-link|data-(?:href|url|route|target|toggle|bs-toggle)$)/i;
+    const pointer = (node: Element | null) => { try { return node !== null && getComputedStyle(node).cursor === 'pointer'; } catch { return false; } };
+    const recorded = new Set<Element>();
+    const items: Array<{ name: string; kind: UnopenedMenuItem['kind'] }> = [];
+    let unopened = 0;
+    let outside = 0;
+    const all = document.body ? document.body.querySelectorAll('*') : [];
+    for (const el of Array.from(all).slice(0, 20_000)) {
+      const role = el.getAttribute('role') ?? '';
+      const tag = el.tagName.toLowerCase();
+      if (['input', 'select', 'textarea', 'option', 'label', 'svg', 'path', 'script', 'style'].includes(tag)) continue;
+      const href = tag === 'a' ? el.getAttribute('href')?.trim() : undefined;
+      if (href !== undefined && !/^javascript:/i.test(href)) continue; // The rest of the links are decided by their address.
+      const inMenu = menuOf(el);
+      const block = !inMenu ? false : pointer(el) && (tag === 'li' || (!pointer(el.parentElement) && el.querySelector('li') === null));
+      if (tag !== 'a' && tag !== 'button' && tag !== 'summary' && !['button', 'link', 'menuitem', 'treeitem', 'tab'].includes(role) &&
+        !el.getAttributeNames().some(name => CODE.test(name)) && !block) continue;
+      if (menus.has(el) || el.matches(':disabled,[aria-disabled="true"]') || el.closest('[inert]')) continue;
+      // The wrapper of a normal link is not another element.
+      const own = el.matches(ITEM) ? Array.from(el.querySelectorAll('a[href]')).some(link => link.closest(ITEM) === el) : el.querySelector('a[href]') !== null;
+      if (own || el.closest('a[href]:not([href^="javascript:" i])')) continue;
+      let repeated = false;
+      for (let at = el.parentElement; at && !repeated; at = at.parentElement) repeated = recorded.has(at) && (at.closest(ITEM) ?? at) === (el.closest(ITEM) ?? at);
+      if (repeated) continue;
+      if (!inMenu) {
+        if (el.closest('form') === null && el.getClientRects().length > 0) { recorded.add(el); outside++; }
+        continue;
+      }
+      recorded.add(el);
+      unopened++;
+      if (items.length >= 200) continue;
+      // Without the text of the submenu that it contains.
+      const text = (node: Node): string => node instanceof Element && node !== el && node.matches('ul,ol,[role="menu"],[role="group"],script,style,svg') ? ''
+        : node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '') + ' ' : Array.from(node.childNodes).map(text).join('');
+      const label = text(el).replace(/\s+/g, ' ').trim() || (el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '').replace(/\s+/g, ' ').trim();
+      const folds = tag === 'summary' || [el, ...Array.from(el.children)].some(node => node.hasAttribute('aria-expanded') || node.hasAttribute('aria-haspopup')) ||
+        (el.matches(ITEM) && el.querySelector('ul,ol,[role="menu"],[role="group"]') !== null);
+      items.push({ name: label.slice(0, 120), kind: folds ? 'desplegable' : 'sin_direccion' });
+    }
+    return { controls, links, unopened: { items, total: unopened, menu_found: menus.size > 0, outside_menu: outside },
       menus: Math.min(limit, document.querySelectorAll('nav,[role="navigation"],[role="menu"],[role="menubar"]').length),
       headings: Math.min(limit, document.querySelectorAll('h1,h2,h3,h4,h5,h6').length),
       forms: forms.map((form, index): ObservedView['forms'][number] => ({ index,

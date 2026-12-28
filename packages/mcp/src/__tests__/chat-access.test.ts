@@ -47,10 +47,11 @@ describe('datos de acceso escritos en el chat', () => {
 
 type Answer = 'accept' | 'refuse' | 'decline' | 'cancel';
 interface Rig {
-  workspace: string; url: string; posts: string[]; forms: string[]; base: string;
+  workspace: string; url: string; posts: string[]; opened: string[]; forms: string[]; base: string;
   site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd' }; answer: Answer;
   connect(options?: { forms?: boolean }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
+  call(name: string, args?: Record<string, unknown>): Promise<Record<string, any>>;
   close(): Promise<void>;
 }
 let rig: Rig | undefined;
@@ -63,10 +64,12 @@ async function setup(): Promise<Rig> {
   mkdirSync(workspace);
   mkdirSync(join(host, 'synthetic-keychain'), { recursive: true });
   const posts: string[] = [];
+  const opened: string[] = [];
   const state: Rig['site'] = { user: USER, password: PASSWORD, cookie: '', answer: 'normal' };
   const site = createServer((request, response) => {
     const html = { 'content-type': 'text/html; charset=utf-8' };
     const form = (error = '') => `<h1>Acceso</h1>${error}<form method="post" action="/entrar/enviar"><input name="user"><input name="password" type="password"><button>Entrar</button></form>`;
+    if (request.method === 'GET') opened.push(request.url ?? '');
     if (request.url === '/entrar') response.writeHead(200, html).end(form());
     else if (request.method === 'POST' && request.url === '/entrar/enviar') {
       const chunks: Buffer[] = [];
@@ -94,7 +97,7 @@ async function setup(): Promise<Rig> {
   const url = 'http://127.0.0.1:' + (site.address() as { port: number }).port;
   let client: Client | undefined;
   const self: Rig = {
-    workspace, url, posts, forms: [], base, site: state, answer: 'accept',
+    workspace, url, posts, opened, forms: [], base, site: state, answer: 'accept',
     async connect({ forms = true } = {}) {
       await client?.close();
       client = new Client({ name: 'chat-access-test', version: '1' }, { capabilities: forms ? { elicitation: { form: {} } } : {} });
@@ -113,8 +116,9 @@ async function setup(): Promise<Rig> {
           ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) },
       }));
     },
-    async start(args = {}) {
-      const text = toolText(await client!.callTool({ name: 'qap_start', arguments: { targetPath: workspace, ...args } }, undefined, { timeout: 120_000 }));
+    start: args => self.call('qap_start', args),
+    async call(name, args = {}) {
+      const text = toolText(await client!.callTool({ name, arguments: { targetPath: workspace, ...args } }, undefined, { timeout: 120_000 }));
       expect(text).not.toContain('7291');
       return JSON.parse(text) as Record<string, any>;
     },
@@ -127,6 +131,10 @@ async function setup(): Promise<Rig> {
   await self.connect();
   return self;
 }
+
+/** Passwords still in the test double of the keychain. The key of the attempt digests is not one. */
+const savedPasswords = (base: string) => readdirSync(join(base, 'host/synthetic-keychain'))
+  .map(name => readFileSync(join(base, 'host/synthetic-keychain', name), 'utf8')).filter(value => !/^[a-f0-9]{64}$/.test(value));
 
 /** Every file that QAP wrote, except the test double of the system keychain. */
 function written(dir: string): string {
@@ -180,7 +188,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
       expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ status: 'blocked', code: 'chat_access_' + code });
       expect(rig.posts).toEqual([]);
       expect(readdirSync(rig.workspace)).toEqual([]);
-      expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+      expect(savedPasswords(rig.base)).toEqual([]);
     }, 60_000);
 
   it('sin formularios en el chat se detiene, sin abrir ventanas ni guardar nada', async () => {
@@ -188,7 +196,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
     await rig.connect({ forms: false });
     expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ code: 'chat_access_unavailable' });
     expect(rig.posts).toEqual([]);
-    expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+    expect(savedPasswords(rig.base)).toEqual([]);
   }, 60_000);
 
   it('pide la dirección si falta y rechaza la contraseña en otras herramientas', async () => {
@@ -205,7 +213,7 @@ describe('acceso por el chat en una carpeta nueva', () => {
       autenticacion: { status: 'blocked', message: expect.stringContaining('rechazó') } });
     for (let i = 0; i < 3; i++) { await rig.connect(); await rig.start(); }
     expect(rig.posts).toHaveLength(1);
-    expect(readdirSync(join(rig.base, 'host/synthetic-keychain'))).toEqual([]);
+    expect(savedPasswords(rig.base)).toEqual([]);
     expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject({ autenticacion: { status: 'renewed' } });
   }, 180_000);
 
@@ -267,4 +275,87 @@ describe('acceso por el chat en una carpeta nueva', () => {
     await rig.connect();
     expect(await rig.start()).toMatchObject({ autenticacion: { status: 'reused' } });
   }, 180_000);
+
+  it('con sesión iniciada también anota primero y abre solo lo elegido', async () => {
+    rig = await setup();
+    const first = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    expect(first.onboarding_inventory, JSON.stringify(first.onboarding_inventory)).toMatchObject({ choice_pending: true, inspected_routes: 1,
+      enlaces_anotados: [{ nombre: 'Pedidos', direccion: '/pedidos' }] });
+    expect(first.siguiente_accion).toMatchObject({ tool: 'qap_discover', parametros: { profile: first.autenticacion.profile } });
+    const { parametros } = first.siguiente_accion;
+    expect(await rig.call('qap_discover', { ...parametros, path: rig.url + '/pedidos' })).toMatchObject({ code: 'address_not_noted' });
+    // A reason that carries the saved password is refused before anything is opened or written.
+    expect(await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos con ' + PASSWORD }] }))
+      .toMatchObject({ code: 'sensitive_text_rejected', campo: 'visit[].reason' });
+    const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos' }] });
+    expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    expect(written(rig.base)).not.toContain('7291');
+  }, 180_000);
+
+  it('recuerda todas las contraseñas rechazadas o dudosas y pregunta antes de repetir cualquiera', async () => {
+    rig = await setup();
+    const send = (password: string, username = USER) => rig!.start({ base_url: rig!.url, username, password });
+    for (const password of ['primera-7291', 'segunda-7291']) expect(await send(password)).toMatchObject({ autenticacion: { status: 'blocked' } });
+    rig.site.answer = 'error';
+    for (const password of ['tercera-7291', 'cuarta-7291']) expect(await send(password)).toMatchObject({ autenticacion: { message: expect.stringContaining('no supo si') } });
+    expect(rig.posts).toHaveLength(4);
+    // The assistant alternates all of them, also after a restart, with other case in the account or without forms: nothing is sent.
+    rig.site.answer = 'normal';
+    rig.answer = 'refuse';
+    await rig.connect();
+    for (const password of ['primera-7291', 'tercera-7291', 'segunda-7291', 'cuarta-7291']) {
+      expect(await send(password), password).toMatchObject({ autenticacion: { status: 'blocked' } });
+    }
+    await rig.connect({ forms: false });
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(rig.posts).toHaveLength(4);
+    // The right one enters without another question. Repeating an old one afterwards does not replace it.
+    await rig.connect();
+    rig.answer = 'accept';
+    const asked = rig.forms.length;
+    expect(await send(PASSWORD)).toMatchObject({ autenticacion: { status: 'renewed' } });
+    expect(rig.forms).toHaveLength(asked);
+    rig.answer = 'refuse';
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { code: 'login_rejected_before' } });
+    expect(rig.forms.at(-1)).toContain('ya rechazó esta misma contraseña');
+    rig.site.cookie = 'session=expired';
+    expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
+    expect(rig.posts).toHaveLength(6);
+    // One yes covers one attempt.
+    rig.answer = 'accept';
+    const before = rig.forms.length;
+    expect(await send('primera-7291')).toMatchObject({ autenticacion: { status: 'blocked' } });
+    expect(rig.posts).toHaveLength(7);
+    expect(rig.forms).toHaveLength(before + 1);
+    expect(written(rig.base)).not.toContain('7291');
+  }, 240_000);
+
+  it('sin nombrar el perfil tampoco abre lo no elegido, en ninguna fase', async () => {
+    rig = await setup();
+    const { url } = rig;
+    const first = await rig.start({ base_url: url, username: USER, password: PASSWORD });
+    const { profile } = first.autenticacion;
+    // Noted but not chosen, never noted, and the same with other spellings and parameters.
+    const refuse = async (name: string, phase: string, paths = ['/pedidos', '/secreta', '/PEDIDOS/', '/panel/../secreta', '/panel?x=1']) => {
+      rig!.opened.length = 0;
+      for (const path of paths) for (const extra of [{}, { profile }]) {
+        const answer = await rig!.call('qap_discover', { name, path: url + path, ...extra });
+        expect(answer, [phase, name, path, JSON.stringify(extra), JSON.stringify(answer)].join(' ')).toMatchObject({ status: 'blocked' });
+      }
+      expect(rig!.opened, phase + ' ' + name).toEqual([]);
+    };
+    await refuse('inventario-provisional', 'ONBOARDING');
+    await refuse('pedidos', 'ONBOARDING');
+    await rig.call('qap_discover', { name: 'inventario-provisional', path: url + '/panel', visit: [] });
+    expect(await rig.call('qap_context_set', { objective: 'Probar la gestión de pedidos', roles: [{ name: 'operador' }], critical_flows: [{ name: 'Consultar pedidos' }],
+      source_of_truth: { type: 'none', declared: true }, source: 'user' })).toMatchObject({ fase: 'SCOPING' });
+    for (const name of ['inventario-provisional', 'pedidos', 'otro']) await refuse(name, 'SCOPING');
+    expect(await rig.call('qap_session_plan', { modules: [{ module: 'pedidos', path: '/pedidos', priority: 'high' }],
+      auth: { required: true, method: 'credentials', roles: [profile], profile } })).toMatchObject({ fase: 'WORKING' });
+    // The plan opens its own address, and nothing else.
+    for (const name of ['inventario-provisional', 'pedidos', 'otro']) await refuse(name, 'WORKING', ['/z', '/secreta']);
+    rig.opened.length = 0;
+    await rig.call('qap_discover', { name: 'pedidos', path: '/pedidos' });
+    expect(new Set(rig.opened)).toEqual(new Set(['/pedidos']));
+  }, 240_000);
 });

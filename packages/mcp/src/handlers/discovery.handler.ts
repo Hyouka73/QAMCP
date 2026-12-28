@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import { SessionStore, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
-import { isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
+import { addressKey, isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
 import { BlackBoxCrawler, BlackBoxCrawlerError, type BlackBoxCrawlerInput, type CrawlerDependencies } from '@qap/playwright-adapter';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -19,7 +19,8 @@ import {
   type DiscoveryDossierView,
 } from '../application/discovery-dossier.js';
 import { ACTION_ADDRESS_MESSAGE, notedActionPathnames, refusesAddress } from '../application/action-addresses.js';
-import { inventoryName, initialInventoryCoverage, initialInventoryTaskId, mergeInitialInventory, selectInitialInventory } from '../application/initial-inventory.js';
+import { inventoryName, initialInventoryCoverage, initialInventoryTaskId, isChoosable, mergeInitialInventory, selectInitialInventory } from '../application/initial-inventory.js';
+import { chooseSectionsAction } from '../guidance.js';
 import { resolveScopedBusinessRules } from '../application/scoped-rule-resolver.js';
 import {
   type IDiscoveryAuthorizer,
@@ -112,7 +113,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
 
   validateArguments(args: unknown): boolean {
     if (!isObject(args) || !validateBase(args, ['targetPath', 'name', 'path', 'description', 'tags', 'headed',
-      'credentials', 'profile', 'profileId', 'storageState', 'cookies', 'session', 'auth', 'allow_spa', 'tenant_id', 'environment', 'restart_inventory'])) return false;
+      'credentials', 'profile', 'profileId', 'storageState', 'cookies', 'session', 'auth', 'allow_spa', 'tenant_id', 'environment', 'restart_inventory', 'visit'])) return false;
     if (typeof args.name !== 'string' || !args.name.trim() || args.name.length > 128 || [...args.name].some(c => c.charCodeAt(0) < 32) ||
       typeof args.path !== 'string' || !args.path || args.path.length > 2048) return false;
     if (args.description !== undefined && (typeof args.description !== 'string' || args.description.length > 4000)) return false;
@@ -120,6 +121,10 @@ export class DiscoveryHandler implements IMcpToolHandler {
       args.tags.some((tag: unknown) => typeof tag !== 'string' || tag.length > 100))) return false;
     if (args.allow_spa !== undefined && typeof args.allow_spa !== 'boolean') return false;
     if (args.restart_inventory !== undefined && (args.name !== inventoryName || typeof args.restart_inventory !== 'boolean')) return false;
+    if (args.visit !== undefined && (args.name !== inventoryName || args.restart_inventory === true || !Array.isArray(args.visit) || args.visit.length > 40 ||
+      args.visit.some((item: unknown) => !isObject(item) || Object.keys(item).some(key => key !== 'path' && key !== 'reason') ||
+        typeof item.path !== 'string' || !item.path.startsWith('/') || item.path.length > 2048 ||
+        typeof item.reason !== 'string' || item.reason.trim().length < 3 || item.reason.length > 500))) return false;
     if (args.tenant_id !== undefined && (typeof args.tenant_id !== 'string' || !args.tenant_id.trim() || args.tenant_id.length > 128)) return false;
     if (args.environment !== undefined && (typeof args.environment !== 'string' || !args.environment.trim() || args.environment.length > 128)) return false;
     return args.headed === undefined || typeof args.headed === 'boolean';
@@ -401,12 +406,32 @@ export class DiscoveryHandler implements IMcpToolHandler {
       }
 
       if (!config) return blocked('discovery_authorization_required');
+      const lifecycle = await new FileSystemStorage({ rootDir: root }).getLifecycleState();
+      // Whatever name, profile or phase the call says, a page is opened because it is the entry, was chosen or is in the plan.
+      // Addresses that the operator listed one by one keep their own permission.
+      let known: Set<string> | undefined;
+      if (appService && appProject && this.dependencies.provisionalInventory && !bound.moduleBindings?.length && config.navigationOrigin === baseOrigin) {
+        const snapshot = appService.resumeProject(appProject.project_id);
+        const landings = await Promise.all(snapshot.profiles.filter(profile => profile.status !== 'revoked' && (!effectiveActiveEnvId || profile.env_id === effectiveActiveEnvId))
+          .map(async profile => (await readProfile(profile.label, root).catch(() => null))?.verified_route));
+        known = new Set([
+          new URL(env.entity.base_url).pathname, ...landings,
+          ...(lifecycle.session?.plan ?? []).map(item => item.path),
+          ...snapshot.modules.map(item => item.route_hint),
+          ...appService.listLatestDiscoveryRevisionsByScope(appProject.project_id)
+            .filter(revision => !effectiveActiveEnvId || revision.environment_id === effectiveActiveEnvId)
+            .flatMap(revision => revision.dossier.routes.filter(route => route.state === 'visited').map(route => route.authorized_pathname)),
+        ].flatMap(path => path ? [addressKey(new URL(path, baseOrigin).pathname)] : []));
+      }
+      // The sign-in page is where a system without a saved session starts.
+      const signsIn = Boolean(known && !initialProjectSnap?.profiles.length && !requestedProfileRaw && isAuthPath(new URL(target).pathname) && !new URL(target).search);
+      const isKnown = (url: string) => !known || (known.has(addressKey(new URL(url).pathname)) && (!new URL(url).search || url === env.entity.base_url));
       const navigationAuthorization = config.navigationOrigin === baseOrigin && targetOrigin === baseOrigin
         ? {
             ...config.authorization,
             // Admit the requested route. The crawler still enforces its exact per-call GET scope.
             navigation_urls: [target, ...config.authorization.navigation_urls.filter(url =>
-              url !== target && resolveTarget(url, baseOrigin) && new URL(url).origin === baseOrigin)].slice(0, 32),
+              url !== target && resolveTarget(url, baseOrigin) && new URL(url).origin === baseOrigin && isKnown(url))].slice(0, 32),
             allowed_ips: mergeLoopbackAllowedIps(target, config.authorization.allowed_ips),
           }
         : config.authorization;
@@ -426,17 +451,17 @@ export class DiscoveryHandler implements IMcpToolHandler {
         if (!observeGrantId) throw new Error('operation_grant_revoked');
       } });
 
-      const lifecycle = await new FileSystemStorage({ rootDir: root }).getLifecycleState();
       const entryInventory = args.name === inventoryName && this.dependencies.provisionalInventory &&
         !bound.moduleBindings?.length && targetOrigin === baseOrigin &&
         (args.profile ? Boolean(appProject && this.dependencies.silentBoundScope && !env.entity.is_production) :
           target === new URL(env.entity.base_url).href);
-      const initialInventory = Boolean(appService && appProject && effectiveActiveEnvId &&
+      const inventoryRequested = Boolean(appService && appProject && effectiveActiveEnvId &&
         args.name === inventoryName && this.dependencies.provisionalInventory &&
-        !bound.moduleBindings?.length && targetOrigin === baseOrigin && !env.entity.is_production &&
-        (target === new URL(env.entity.base_url).href || (requestedProfileRaw && !isAuthPath(new URL(target).pathname))));
+        !bound.moduleBindings?.length && targetOrigin === baseOrigin && !env.entity.is_production);
+      const inventoryFor = (profile?: string) => inventoryRequested &&
+        (target === new URL(env.entity.base_url).href || Boolean(profile && !isAuthPath(new URL(target).pathname)));
       const provisional = this.dependencies.provisionalInventory && !bound.moduleBindings?.length &&
-        (entryInventory || initialInventory || (lifecycle.phase === 'ONBOARDING' && args.name === 'inventario-provisional') ||
+        (entryInventory || inventoryFor(requestedProfileRaw) || (lifecycle.phase === 'ONBOARDING' && args.name === 'inventario-provisional') ||
           (lifecycle.phase === 'SCOPING' && (args.name === 'inventario-provisional' || Boolean(appProject))));
       if (lifecycle.phase !== 'WORKING' && !provisional) return blocked('phase_restricted', lifecycle.phase === 'ONBOARDING' ? 'qap_context_set' : 'qap_session_plan');
       const module = lifecycle.modules && Object.hasOwn(lifecycle.modules, args.name as string)
@@ -446,6 +471,11 @@ export class DiscoveryHandler implements IMcpToolHandler {
         : undefined;
       if (!provisional && (!module && !appServiceMod || ['closed', 'waived'].includes(String(module?.state ?? appServiceMod?.status)))) {
         return blocked('module_restricted', 'qap_session_plan');
+      }
+
+      if (!isKnown(target) && !signsIn) {
+        return blocked('address_not_noted', 'Esa dirección no es la entrada, no se eligió entre los enlaces anotados y no está en el plan. No se abrió. ' +
+          'Elige las secciones con qap_discover (name: inventario-provisional) y visit.', { desbloquear_con: { tool: 'qap_status' } });
       }
 
       let authenticated_session: BlackBoxCrawlerInput['authenticated_session'];
@@ -605,6 +635,8 @@ export class DiscoveryHandler implements IMcpToolHandler {
         }
       }
 
+      // The two steps depend on the session that is really used, also when the call did not name its profile.
+      const initialInventory = inventoryFor(resolvedProfileName);
       const useSpaMode = Boolean(
         args.allow_spa === true ||
         (this.dependencies.allowSpaReadOnly === true && args.allow_spa !== false && (sessionHasOrigins || Boolean(appProject))),
@@ -643,11 +675,40 @@ export class DiscoveryHandler implements IMcpToolHandler {
           effectiveActiveEnvId, env.revision, resolvedTenantId ?? null, inventoryProfileId)
         : undefined;
       const headBefore = inventoryHead();
+      if (initialInventory && resolvedProfileName && !headBefore && target !== new URL(env.entity.base_url).href) {
+        // The page where the login lands is an entry too. Any other address has to be noted and chosen first.
+        const landing = (await readProfile(resolvedProfileName, root).catch(() => null))?.verified_route;
+        if (landing && addressKey(landing) !== addressKey(new URL(target).pathname)) {
+          return blocked('address_not_noted', 'Empieza por la página de entrada y elige las secciones entre los enlaces anotados.',
+            { desbloquear_con: { tool: 'qap_start' } });
+        }
+      }
       const previous = args.restart_inventory === true ? undefined : headBefore?.dossier;
-      const pendingRoutes = previous?.routes.flatMap(route => route.resumable && route.state === 'candidate' && route.authorized_pathname
-        ? [{ pathname: route.authorized_pathname, depth: route.depth }] : []);
+      // Two steps: the entry page is read and its links noted. Only sections chosen from that list are opened.
+      const visit = initialInventory ? args.visit as Array<{ path: string; reason: string }> | undefined : undefined;
+      if (args.visit !== undefined && !previous?.inventory) {
+        return blocked('inventory_required', 'Lee primero la página de entrada: llama a qap_discover sin visit y elige entre los enlaces anotados.');
+      }
+      const redact = appService && appProject ? await projectRedaction(appService, appProject.project_id, root) : undefined;
+      const chosen = new Map<string, string>();
+      const selection = visit?.map(item => {
+        const key = addressKey(item.path);
+        const noted = previous!.routes.find(route => route.authorized_pathname && addressKey(route.authorized_pathname) === key);
+        const estado = !noted ? 'no_anotada' : noted.state === 'blocked' ? 'descartada' : noted.state !== 'candidate' ? 'ya_revisada'
+          : noted.resumable || (isChoosable(noted) && !actionPathnames.some(path => addressKey(path) === key)) ? 'elegida' : 'no_se_puede_abrir';
+        if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, sanitizeDossierText((redact ?? String)(item.reason), 200) ?? 'elegida');
+        return { path: estado === 'no_anotada' ? sanitizeTargetPathname(item.path) : noted!.authorized_pathname, estado,
+          ...(estado === 'descartada' && noted!.reason ? { motivo: noted!.reason } : {}) };
+      });
+      if (visit?.length && !chosen.size) {
+        return blocked('sections_not_available', 'Elige solo direcciones de onboarding_inventory.enlaces_anotados. No se abrió ninguna página.',
+          { seleccion: selection, onboarding_inventory: initialInventoryCoverage(previous) });
+      }
+      const pendingRoutes = previous?.routes.flatMap(route => route.state === 'candidate' && route.authorized_pathname && (route.resumable || chosen.has(route.authorized_pathname))
+        ? [{ pathname: route.authorized_pathname, depth: Math.min(route.depth, 1) }] : []);
       const verifyEntry = Boolean(previous && !pendingRoutes?.length && authenticated_session);
-      if (previous && !pendingRoutes?.length && !verifyEntry) {
+      const rereadEntry = verifyEntry || (previous && visit?.length === 0);
+      if (previous && !pendingRoutes?.length && !rereadEntry) {
         const current = headBefore!;
         return result({ status: previous.acquisition_status, discovery_revision_id: current.revision_id, discovery_reused: true,
           onboarding_inventory: initialInventoryCoverage(previous), ...(initialInventoryCoverage(previous).auth_required ? {
@@ -656,7 +717,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
       }
       const baseLimits = bootstrap && config.limits?.max_bytes
         ? { ...config.limits, max_bytes: Math.min(config.limits.max_bytes, 1_048_576) } : config.limits;
-      const limits = verifyEntry ? { ...baseLimits, max_pages: 1 } : entryInventory && !initialInventory ? {
+      const limits = rereadEntry && !pendingRoutes?.length ? { ...baseLimits, max_pages: 1 } : entryInventory && !initialInventory ? {
         ...baseLimits,
         max_pages: Math.min(baseLimits?.max_pages ?? 4, 4),
         max_depth: Math.min(baseLimits?.max_depth ?? 1, 1),
@@ -664,17 +725,17 @@ export class DiscoveryHandler implements IMcpToolHandler {
         total_timeout_ms: Math.min(baseLimits?.total_timeout_ms ?? 16000, 16000),
       } : baseLimits;
       // A page may print the password, or the account name when both are the same.
-      const redact = appService && appProject ? await projectRedaction(appService, appProject.project_id, root) : undefined;
       const originInventory = initialInventory && config.navigationOrigin === baseOrigin;
       const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap, ...(redact ? { redact } : {}),
         followEntryRedirects: Boolean((entryInventory || initialInventory) && config.navigationOrigin === baseOrigin &&
           env.entity.is_production !== true),
         ...(initialInventory ? { inventory: {
           followObservedNavigation: originInventory,
+          noteLinksOnly: true,
           actionPathnames,
-          frontier: verifyEntry ? undefined : pendingRoutes,
+          frontier: pendingRoutes?.length ? pendingRoutes : undefined,
           inspectedPathnames: previous?.routes.flatMap(route => route.state !== 'candidate' && route.authorized_pathname &&
-            (!verifyEntry || route.authorized_pathname !== inventoryEntryPath)
+            (!rereadEntry || Boolean(pendingRoutes?.length) || route.authorized_pathname !== inventoryEntryPath)
             ? [route.authorized_pathname] : []) ?? [],
         } } : {}),
       }).run({
@@ -798,6 +859,9 @@ export class DiscoveryHandler implements IMcpToolHandler {
             ...(r.view_id ? { view_id: r.view_id } : {}),
             ...(initialInventory && r.resumable ? { resumable: true } : {}),
             ...(sanitizedPath ? { authorized_pathname: sanitizedPath } : {}),
+            ...(initialInventory && sanitizeDossierText(r.link_name, 120) ? { link_name: sanitizeDossierText(r.link_name, 120) } : {}),
+            ...(initialInventory && r.link_place ? { link_place: r.link_place } : {}),
+            ...(sanitizedPath && chosen.has(sanitizedPath) ? { chosen_because: chosen.get(sanitizedPath) } : {}),
           };
         });
 
@@ -864,6 +928,10 @@ export class DiscoveryHandler implements IMcpToolHandler {
             forms_count: v.forms.length,
             links_count: v.links.length,
             truncated: v.truncated,
+            ...(initialInventory && v.unopened ? { unopened: { ...v.unopened, items: v.unopened.items.map(item => {
+              const name = sanitizeDossierText(item.name, 120);
+              return { kind: item.kind, ...(name ? { name } : {}), ...(item.action ? { action: true } : {}) };
+            }) } } : {}),
           });
         }
 
@@ -1020,7 +1088,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           rule_resolution: ruleResolution,
         };
 
-        const canonicalDossier = initialInventory ? mergeInitialInventory(batch, previous) : batch;
+        const canonicalDossier = initialInventory ? mergeInitialInventory(batch, previous, visit !== undefined) : batch;
         if (initialInventory) onboardingInventory = initialInventoryCoverage(canonicalDossier);
         const { savedRevision, mdFiles } = (() => {
           try {
@@ -1128,7 +1196,11 @@ export class DiscoveryHandler implements IMcpToolHandler {
               parametros: { targetPath: root, name: inventoryName, path: target,
                 ...(resolvedProfileName ? { profile: resolvedProfileName } : {}),
                 ...(resolvedTenantId ? { tenant_id: resolvedTenantId } : {}) } }
-            : { tipo: 'trabajo', tool: 'qap_status', descripcion: 'Revisa la evidencia y el bloqueo del inventario.' });
+            : onboardingInventory.choice_pending
+              ? chooseSectionsAction({ targetPath: root, name: inventoryName, path: target,
+                ...(resolvedProfileName ? { profile: resolvedProfileName } : {}),
+                ...(resolvedTenantId ? { tenant_id: resolvedTenantId } : {}) })
+              : { tipo: 'trabajo', tool: 'qap_status', descripcion: 'Revisa la evidencia y el bloqueo del inventario.' });
       return result({ status, application_id: bound.applicationId, environment_id: bound.environmentId,
         status_scope: 'acquisition',
         requested_module: args.name, execution_id: output.execution_id, mode: output.mode,
@@ -1143,6 +1215,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
         ...(persistedInventoryId ? { partial_inventory_id: persistedInventoryId, reviewable_candidates: persistedCandidates } : {}),
         ...(discoveryRevisionId ? { discovery_revision_id: discoveryRevisionId, discovery_reused: discoveryReused, discovery_dossier: discoveryDossierSummary } : {}),
         ...(appServiceMod ? { service_module: { module_id: appServiceMod.module_id, key: appServiceMod.key, status: appServiceMod.status } } : {}),
+        ...(selection ? { seleccion: selection } : {}),
         ...(onboardingInventory ? { onboarding_inventory: onboardingInventory, siguiente_accion: inventoryAction } : {}),
         association_next_safe_action: inventoryAction?.descripcion ?? (isPlannedModule
           ? 'El módulo ya está en el alcance. Consulta qap_status para continuar en el orden del plan.'

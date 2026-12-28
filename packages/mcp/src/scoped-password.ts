@@ -1,12 +1,11 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { AuthManager, TieredCredentialVault, isValidUsernameIdentifier, readProfiles, type StorageState } from '@qap/auth';
 import { isAuthPath, type AuthProfile, type EnvironmentRecord } from '@qap/shared';
 
 import type { QapApplicationService } from './application/application-service.js';
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
+import { loginAttempts, type AttemptResult } from './login-attempts.js';
 import { captureVerifiedPassword } from './verified-handoff.js';
 
 export function scopedRoute(route: unknown, origin: string): string | undefined {
@@ -16,21 +15,11 @@ export function scopedRoute(route: unknown, origin: string): string | undefined 
   return url.origin === origin ? url.pathname : undefined;
 }
 
-/** Tells two passwords apart without storing either. The key stays in the private folder of the host. */
-function passwordMac(hostDir: string, account: string, password: string): string {
-  const file = join(hostDir, 'login-attempts.key');
-  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  const key = readFileSync(file, 'utf8');
-  if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('login_attempt_key_invalid');
-  return createHmac('sha256', key).update(JSON.stringify([account, password])).digest('hex');
-}
-
 export async function authenticateScopedPassword(
   service: QapApplicationService, projectId: string, environment: EnvironmentRecord, root: string,
   args: Record<string, unknown>, signal: AbortSignal, authority: () => boolean,
-  /** Asks the person, never the assistant, if a password whose result is unknown may be sent again. */
-  confirmRetry?: (request: { origin: string; account: string }) => Promise<boolean>,
+  /** Asks the person, never the assistant, if a password that was refused or left in doubt may be sent again. */
+  confirmRetry?: (request: { origin: string; account: string; result: AttemptResult }) => Promise<boolean>,
 ): Promise<Record<string, unknown>> {
   const blocked = (code: string, extra?: Record<string, unknown>) => ({ status: 'blocked', code, ...extra });
   if (!service.withProjectOperation(authority)) return blocked('capability_access_revoked');
@@ -96,11 +85,14 @@ export async function authenticateScopedPassword(
     }
   } catch { return blocked('keychain_unavailable'); }
   if (!password || (previous.username_in_vault && loginName === username)) return blocked('credentials_not_saved');
-  let mac: string;
-  try { mac = passwordMac(service.artifacts.rootDir, account, password); } catch { return blocked('login_attempt_not_recorded'); }
-  const sameUnconfirmed = previous.login_unconfirmed_at !== undefined && (previous.login_unconfirmed_mac ?? mac) === mac;
-  if (sameUnconfirmed && !(await confirmRetry?.({ origin, account: username }))) {
-    return blocked('login_unconfirmed', { perfil: id, secretSaved: true, downgraded_to_anonymous: false });
+  let attempts: Awaited<ReturnType<typeof loginAttempts>>;
+  let before: AttemptResult | undefined;
+  try {
+    attempts = await loginAttempts(service, origin, loginName, password);
+    before = attempts.previous();
+  } catch { return blocked('login_attempt_not_recorded'); }
+  if (before && !(await confirmRetry?.({ origin, account: username, result: before }))) {
+    return blocked(before === 'rejected' ? 'login_rejected_before' : 'login_unconfirmed', { perfil: id, secretSaved: true, downgraded_to_anonymous: false });
   }
 
   const profile: AuthProfile = {
@@ -111,12 +103,12 @@ export async function authenticateScopedPassword(
     post_login_condition: condition?.type === 'selector_present' ? condition : undefined,
     role: typeof args.role === 'string' ? args.role : previous?.role,
     credential_source: 'keychain', session_cache: { enabled: true }, verified: false,
-    verified_at: undefined, verified_route: undefined, login_unconfirmed_at: undefined, login_unconfirmed_mac: undefined,
+    verified_at: undefined, verified_route: undefined,
   };
-  const persist = (stored: AuthProfile = profile) => {
+  const persist = () => {
     const currentProfiles = readProfiles(root);
     atomicWritePrivateFile(profilesPath, JSON.stringify({
-      _version: '1', profiles: [...currentProfiles.filter(item => item.id !== id || item.env !== environment.name), stored],
+      _version: '1', profiles: [...currentProfiles.filter(item => item.id !== id || item.env !== environment.name), profile],
     }, null, 2));
   };
   const admitted = service.withProjectOperation(() => {
@@ -174,7 +166,7 @@ export async function authenticateScopedPassword(
   const onSubmit = () => {
     if (!service.withProjectOperation(() => {
       if (!authorized()) return false;
-      persist({ ...previous, login_unconfirmed_at: new Date().toISOString(), login_unconfirmed_mac: mac });
+      attempts.record('unconfirmed');
       return true;
     })) throw new Error('capability_access_revoked');
     submitted = true;
@@ -187,6 +179,7 @@ export async function authenticateScopedPassword(
   catch { return blocked(await cleanup() ? 'authentication_required' : 'credential_cleanup_failed', submitted ? { login_unconfirmed: true } : {}); }
   // A rejected password is forgotten, together with the older verified one: trying again could lock the account.
   if (captured.failureReason === 'credentials_rejected') {
+    attempts.record('rejected');
     const vault = new TieredCredentialVault({ keychain: service.credentialProvider });
     await new AuthManager(root, { vault }).deleteProfileSecret(previous).catch(() => false);
     service.withProjectOperation(() => { if (authorized()) persist(); });
@@ -206,6 +199,7 @@ export async function authenticateScopedPassword(
     profile.verified = true;
   profile.verified_at = new Date().toISOString();
   profile.verified_route = captured.verificationPath;
+  attempts.accepted();
   service.saveProfileSession(projectId, row.profile_id, captured.state, { verifiedAt: profile.verified_at });
   persist();
     if (row.credential_ref_key && row.credential_ref_key !== temporaryAccount &&

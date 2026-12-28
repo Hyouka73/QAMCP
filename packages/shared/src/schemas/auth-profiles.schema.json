@@ -119,14 +119,6 @@
             "type": "boolean",
             "description": "El nombre de la cuenta se guarda cifrado junto a la contraseña; username es solo una etiqueta"
           },
-          "login_unconfirmed_at": {
-            "type": "string",
-            "description": "Momento en que se envió la contraseña sin saber si el sistema la aceptó"
-          },
-          "login_unconfirmed_mac": {
-            "type": "string",
-            "description": "Identifica cuál contraseña quedó sin confirmar. La clave del cálculo solo está en el equipo, fuera del proyecto"
-          },
           "previous_accounts": {
             "type": "array",
             "maxItems": 32,
