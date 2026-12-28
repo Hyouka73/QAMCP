@@ -236,6 +236,26 @@ export function captureVerifiedPassword(
   }).then(result => result.state ? { ...result, verificationPath } : result);
 }
 
+/** Follows the entry page to the visible password field. Reads only, and stays in the same origin. */
+export async function findLoginRoute(entryUrl: string, origin: string, signal: AbortSignal): Promise<string | undefined> {
+  let found: string | undefined;
+  await withHeadlessBrowser({ timeoutMs: 45_000 }, signal, async browser => {
+    for (const url of new Set([entryUrl, new URL('/login', origin).href])) {
+      const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+      try {
+        const page = await context.newPage();
+        await restrictChromiumPage(page, origin, true);
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        await page.locator(DEFAULT_PASSWORD_SELECTORS).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 5_000 });
+        if (sameOrigin(page.url(), origin)) { found = normalizePath(page.url()); break; }
+      } catch { /* No form here: try the usual address. */ }
+      finally { await context.close().catch(() => undefined); }
+    }
+    return { code: 'login_route_probe' };
+  });
+  return found;
+}
+
 export function verifyStoredSession(request: HandoffRequest, state: StorageState, signal: AbortSignal): Promise<CaptureResult> {
   return withHeadlessBrowser(request, signal, async browser => {
     try {

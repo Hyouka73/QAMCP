@@ -63,18 +63,18 @@ export function requiredLoginGuidance(root: string, profile?: string): Siguiente
   const pregunta = guardPregunta({
     id: 'scoping.perfil_para_acceso',
     texto: profile
-      ? `El perfil '${profile}' requiere revalidación. ¿Qué perfil de QA autorizado usaremos para recuperar el acceso? No escribas contraseñas en el chat.`
-      : 'La aplicación requiere iniciar sesión. ¿Qué perfil de QA autorizado usaremos para descubrir las funciones internas? No escribas contraseñas en el chat.',
+      ? `No pude volver a entrar con '${profile}'. ¿Con qué cuenta y contraseña entro? Solo hace falta una vez: la contraseña queda cifrada en este equipo.`
+      : 'El sistema pide iniciar sesión. ¿Con qué cuenta y contraseña entro? Solo hace falta una vez: la contraseña queda cifrada en este equipo.',
     formato: 'abierta',
     opciones: [],
     permite_otra: true,
-    registrar_con: { tool: 'qap_auth_add', campo: 'profile' },
+    registrar_con: { tool: 'qap_start', campo: 'username' },
   }) as Pregunta;
   pregunta.render_texto = generarRenderTexto(pregunta);
   return {
     tipo: 'decision',
-    tool: 'qap_auth_add',
-    descripcion: 'Consulta los perfiles existentes con qap_auth_list y verifica el perfil autorizado mediante qap_auth_add y su mecanismo seguro. Trata el login como una dependencia de acceso. Solo se prueba si el usuario lo solicita explícitamente.',
+    tool: 'qap_start',
+    descripcion: 'Si el usuario ya dio la cuenta y la contraseña, envíalas ahora en username y password de qap_start sin volver a preguntar. Si no quiere escribirlas en el chat, puede guardarlas con «qap auth set-secret». Trata el login como una dependencia de acceso. Solo se prueba si el usuario lo solicita explícitamente.',
     parametros: { targetPath: root },
     pregunta,
   };

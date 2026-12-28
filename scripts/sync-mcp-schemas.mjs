@@ -35,6 +35,7 @@ for (const tool of toolsResult.tools) {
 const instructionsContent = `# Instrucciones de QAP (qap-mcp) para el Asistente
 
 ## Directivas Críticas de Interacción y Experiencia de Usuario:
+- Si el usuario da en el chat la cuenta y la contraseña, envíalas una sola vez en \`qap_start\` (\`username\` y \`password\`) y no las repitas.
 - Para autenticar usa el identificador de un perfil aprovisionado en el host con \`method: "auto"\`. El operador introduce la contraseña en el diálogo local. Para comprobar una sesión existente usa \`reuse\`. Si el operador prefiere iniciar sesión en el navegador, usa \`handoff\`.
 - Conserva contraseñas, tokens, cookies y estados de navegador dentro del host. Usa el alcance local vinculado para Login, Discovery y Test, y sigue la indicación del servidor si una operación queda bloqueada.
 

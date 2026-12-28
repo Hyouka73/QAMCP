@@ -150,6 +150,12 @@ export async function authenticateScopedPassword(
     selector: profile.post_login_condition?.value,
   }, profile, { username, password }, signal); }
   catch { return blocked(await cleanup() ? 'authentication_required' : 'credential_cleanup_failed'); }
+  // A rejected password is forgotten, together with the older verified one: trying again could lock the account.
+  if (captured.failureReason === 'credentials_rejected') {
+    const vault = new TieredCredentialVault({ keychain: service.credentialProvider });
+    await new AuthManager(root, { vault }).deleteProfileSecret(previous).catch(() => false);
+    service.withProjectOperation(() => { if (authorized()) persist(); });
+  }
   const outcome = service.withProjectOperation(() => {
     if (!authorized()) return blocked('capability_access_revoked');
     const current = service.resolveProfileAlias(projectId, id, environment.env_id);

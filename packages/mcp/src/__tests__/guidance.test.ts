@@ -7,14 +7,14 @@ describe('Módulo de Guía Conversacional por Fase (E6 - P4.2)', () => {
   it('pide una sola decisión y usa los mecanismos oficiales para el acceso', () => {
     const action = requiredLoginGuidance('/workspace', 'qa-reader');
     expect(action).toMatchObject({
-      tipo: 'decision', tool: 'qap_auth_add', parametros: { targetPath: '/workspace' },
+      tipo: 'decision', tool: 'qap_start', parametros: { targetPath: '/workspace' },
       pregunta: { id: 'scoping.perfil_para_acceso', formato: 'abierta',
-        registrar_con: { tool: 'qap_auth_add', campo: 'profile' } },
+        registrar_con: { tool: 'qap_start', campo: 'username' } },
     });
-    expect(action.pregunta?.texto).toContain('No escribas contraseñas en el chat');
+    expect(action.pregunta?.texto).toContain('cifrada');
     expect(action.pregunta?.texto).toContain('qa-reader');
     expect(action.pregunta?.texto.match(/\?/g)).toHaveLength(1);
-    expect(action.descripcion).toContain('qap_auth_list');
+    expect(action.descripcion).toContain('sin volver a preguntar');
     expect(action).not.toHaveProperty('preguntas');
   });
 

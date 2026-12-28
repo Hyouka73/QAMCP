@@ -600,7 +600,7 @@ export class StatusHandler implements IMcpToolHandler {
     // An unreadable store is reported in payload.knowledge; it is not evidence of a missing location.
     if (this.dependencies.prepareWorkspace && knowledge.state !== 'unavailable' &&
         payload.fase === 'ONBOARDING' && payload.pending_login_access !== true &&
-        (payload.siguiente_accion as SiguienteAccion | undefined)?.tool !== 'qap_auth_add') {
+        (payload.siguiente_accion as SiguienteAccion | undefined)?.pregunta?.id !== 'scoping.perfil_para_acceso') {
       const rawScanDocs = (payload.scan as { documentos?: Array<{ path: string; es_ingerible?: boolean; tamano_bytes?: number; categoria?: string }> } | undefined)?.documentos ?? [];
       const docs = rawScanDocs.filter((d) => d && d.es_ingerible !== false && (typeof d.tamano_bytes !== 'number' || d.tamano_bytes > 0) && d.categoria !== 'placeholder' && d.categoria !== 'archivo_vacio');
       const service = payload.detectedService as { url?: string } | undefined;

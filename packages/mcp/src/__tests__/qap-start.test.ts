@@ -165,7 +165,7 @@ it('starts from a client without roots or elicitation and persists separate MCP 
       conversation_id: expect.any(String),
       onboarding_inventory: { state: 'BLOCKED', can_scope: false, auth_required: true, inspected_routes: 0 },
       pending_login_access: true,
-      siguiente_accion: { tool: 'qap_auth_add', pregunta: { id: 'scoping.perfil_para_acceso' } }, discovery_inicial: {
+      siguiente_accion: { tool: 'qap_start', pregunta: { id: 'scoping.perfil_para_acceso' } }, discovery_inicial: {
         status: 'blocked', code: 'auth_required', notes_path: '.qa/discovery/INICIO.md',
         counts: { views: 0 }, routes: expect.arrayContaining([
           { path: '/', state: 'redirected' },
@@ -318,7 +318,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     const expired = await call('qap_status');
     expect(expired).toMatchObject({ pending_login_access: true, auth_revalidation_needed: true,
       recovered_profiles: [expect.objectContaining({ label: 'inventory-operator', status: 'verified', needs_revalidation: true })],
-      siguiente_accion: { tipo: 'decision', tool: 'qap_auth_add', pregunta: { id: 'scoping.perfil_para_acceso' } },
+      siguiente_accion: { tipo: 'decision', tool: 'qap_start', pregunta: { id: 'scoping.perfil_para_acceso' } },
     });
     const renew = () => call('qap_auth_add', { profile: 'inventory-operator', action: 'login', method: 'auto' });
     expect(await renew()).toMatchObject({ status: 'success' });
@@ -352,7 +352,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
     expect(requests.slice(invalidStart)).toEqual([`GET ${pending[0].authorized_pathname}`, `GET ${rejectAt}`]);
     const blocked = await call('qap_status');
     expect(blocked).toMatchObject({ auth_revalidation_needed: true, onboarding_inventory: first.onboarding_inventory,
-      siguiente_accion: { tool: 'qap_auth_add', pregunta: { id: 'scoping.perfil_para_acceso' } } });
+      siguiente_accion: { tool: 'qap_start', pregunta: { id: 'scoping.perfil_para_acceso' } } });
     expect(blocked.knowledge.counts.observation).toEqual(resumed.knowledge.counts.observation);
     redirectToLoginOn = undefined;
     expect(await renew()).toMatchObject({ status: 'success', siguiente_accion: {

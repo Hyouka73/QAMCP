@@ -19,11 +19,12 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - `prune --max-bytes` solo elimina videos y trazas. `0` ya no equivale a no indicar cuota.
 - Los archivos del proyecto y su procesamiento tienen topes de tamaño, tiempo y memoria.
 - La herramienta MCP `qap_clean` ya no está en el catálogo. La sustituye `qap_project_reset`.
-- La herramienta MCP `qap_auth_add` ya no acepta `secret`: responde `invalid_auth_arguments` y no guarda nada. La contraseña se escribe en un diálogo de Windows, con `qap_auth_provision` o `qap auth set-secret`.
+- La herramienta MCP `qap_auth_add` ya no acepta `secret`: responde `invalid_auth_arguments` y no guarda nada. La contraseña se da en el chat con `qap_start` o se escribe en un diálogo de Windows, con `qap_auth_provision` o `qap auth set-secret`.
 - Las herramientas MCP `qap_validate`, con su argumento `path`, y `qap_server` están deshabilitadas. Las sustituyen los comandos `qap validate [ruta]` y `qap serve`.
 
 ### Novedades
 
+- `qap_start` acepta `username` y `password` junto con `base_url`. QAP pregunta en el chat, una sola vez, si puede entrar en ese sistema con esa cuenta desde esa carpeta; guarda la contraseña cifrada en el equipo y la reutiliza en otras conversaciones y al caducar la sesión. No abre ventanas. Si el cliente MCP no puede mostrar la pregunta, no guarda nada. La contraseña también queda en el historial del chat.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.
 - `flow list`, `flow validate` y `flow debug`. La ejecución de flujos está deshabilitada.
@@ -37,6 +38,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Correcciones
 
+- Una contraseña que el sistema rechaza se borra del equipo y no se vuelve a probar. El rechazo se reconoce también cuando el sistema muestra otra vez el formulario en otra dirección.
+- Las preguntas de permiso en el chat esperan 30 minutos. Antes caducaban al minuto.
 - El resultado de `qap_test` y `run` ya se guarda en `.qa/executions/` y aparece en `report` y en el visor. Se marca como comprobación de estructura, sin veredicto funcional y sin imágenes, video ni texto de la página. En JUnit, una comprobación que pasa figura como omitida (`STRUCTURAL_ONLY`).
 - `report <módulo>` genera el reporte HTML de su última ejecución. Antes decía que lo había generado sin crear ningún archivo.
 - El servidor MCP ya no se cae al arrancar si otro proceso de QAP termina de golpe en ese instante, ni cuando dos se abren a la vez por primera vez.

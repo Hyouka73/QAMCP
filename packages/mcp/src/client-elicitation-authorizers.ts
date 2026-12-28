@@ -38,6 +38,9 @@ function canElicit(server: Server | undefined): server is Server {
   return server?.getClientCapabilities()?.elicitation?.form !== undefined;
 }
 
+/** The person may be away from the chat when the question appears. The SDK default is one minute. */
+export const CONSENT_TIMEOUT_MS = 30 * 60_000;
+
 async function askForConsent(server: Server, message: string, signal?: AbortSignal): Promise<ConsentResponse> {
   try {
     const answer = await server.elicitInput({
@@ -48,7 +51,7 @@ async function askForConsent(server: Server, message: string, signal?: AbortSign
         properties: { authorize: { type: 'boolean', title: 'Autorizar' } },
         required: ['authorize'],
       },
-    }, signal ? { signal } : undefined);
+    }, { timeout: CONSENT_TIMEOUT_MS, ...(signal ? { signal } : {}) });
     if (answer.action === 'decline') return { outcome: 'rejected', reason: 'explicit_decline', clientAction: 'decline' };
     if (answer.action === 'cancel') return { outcome: 'cancelled', reason: 'user_cancelled', clientAction: 'cancel' };
     if (answer.action !== 'accept') return { outcome: 'unavailable', reason: 'invalid_response' };
@@ -248,7 +251,7 @@ export class ClientElicitationHumanReviewGateway implements VerifiableRuleReview
               required: ['decision'],
             },
           },
-        }, ElicitResultSchema, { signal, relatedRequestId: requestId });
+        }, ElicitResultSchema, { signal, relatedRequestId: requestId, timeout: CONSENT_TIMEOUT_MS });
         clientAction = answer.action;
         if (signal?.aborted || answer.action === 'cancel') return cancelled();
         if (answer.action === 'decline') return decided('reject');

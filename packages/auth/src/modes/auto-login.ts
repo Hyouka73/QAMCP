@@ -263,6 +263,11 @@ export async function executeAutoLogin(
       throw new InteractiveLoginRequired('post_login_verification_failed', 'No se alcanzó la condición post-login tras enviar el formulario.');
     }
     if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+    // Many forms answer a wrong password from another address that shows the form again. That is not a landing.
+    if (options?.onLanding && !profile.post_login_condition) {
+      try { await password.waitFor({ state: 'hidden', timeout: Math.min(timeout, 3_000) }); }
+      catch { throw new InteractiveLoginRequired('credentials_rejected', 'El sistema volvió a mostrar el formulario de acceso.'); }
+    }
     options?.onLanding?.(page.url());
     return await browserContext.storageState();
   } finally {
