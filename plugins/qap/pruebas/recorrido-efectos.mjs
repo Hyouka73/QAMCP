@@ -107,7 +107,6 @@ try {
   assert.equal(visto.result, 'passed');
   for (const texto of ['Folio P-1001 · revertida', 'Sin folio · hecha', '500.00 MXN']) assert.ok(visto.html.includes(texto), texto);
   assert.equal(visto.html.split('src="data:image/png').length - 1, 2);
-  if (process.env.QAP_GUARDAR_INFORME) cpSync(visto.reports.html, process.env.QAP_GUARDAR_INFORME);
   ok('El informe de la prueba enseña cada operación con su folio, su estado y su imagen');
   assert.equal((await ejecutor('qap_flujo', primero)).informes, undefined);
   assert.equal(banco.changes.length, 2);
@@ -126,6 +125,10 @@ try {
   assert.deepEqual(estados(dudosa), ['incierta'], JSON.stringify(dudosa));
   ok('Muerto a mitad de un pago: al volver, la operación está en duda');
   assert.ok((await informe(dudosa.informes[0])).html.includes('Sin folio · dudosa'));
+  const cortado = await informe(dudosa.informes[0]);
+  assert.deepEqual(cortado.operations, { done: 0, reversed: 0, doubtful: 1, not_done: 0, unverified_cases: [caso] });
+  for (const texto of ['Ejecutado sin comprobar: <strong>1', 'No ejecutados: <strong>0', 'Dudosas: <strong>1']) assert.ok(cortado.html.includes(texto), texto);
+  if (process.env.QAP_GUARDAR_INFORME) cpSync(cortado.reports.html, process.env.QAP_GUARDAR_INFORME);
   ok('El informe del pago cortado también lo enseña como dudoso');
   const vuelta = await ejecutor('qap_flujo', segundo);
   assert.equal(banco.payments.length, 2);

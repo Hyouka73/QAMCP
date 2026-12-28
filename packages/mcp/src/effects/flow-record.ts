@@ -48,6 +48,15 @@ export function operationStatus(item: Operation, all: readonly Operation[]): str
   }
 }
 
+const moved = (item: Operation) => !['rechazada', 'fallida'].includes(item.state);
+
+/** Cuántas se hicieron, cuántas de ellas se revirtieron y cuántas quedaron en duda. */
+export function countOperations(items: readonly Operation[], all: readonly Operation[]): Omit<NonNullable<ExecutionResult['operations']>, 'unverified_cases'> {
+  const done = items.filter(item => item.state === 'confirmada');
+  return { done: done.length, reversed: done.filter(item => operationStatus(item, all) === 'revertida').length,
+    doubtful: items.filter(item => moved(item) && item.state !== 'confirmada').length, not_done: items.filter(item => !moved(item)).length };
+}
+
 const last = (item: Operation, key: string) => item.events.map(event => event.detail[key]).filter(value => typeof value === 'string').at(-1);
 
 /** De una dispersión, cuántos cobraron y quiénes no. */
@@ -95,10 +104,14 @@ export function casesFromLog(operations: readonly Operation[], motive: string): 
 export function executionOf(module: string, env: string, cases: readonly RecordedCase[], operations: readonly Operation[], titles: ReadonlyMap<string, string>): ExecutionResult {
   const attempt = `att_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
   const timelinePath = `.qa/runtime/runs/${attempt}/artifacts/timeline.json`;
+  const counted: Operation[] = [];
+  const unverified: string[] = [];
   const executed = cases.map(({ report, steps }): ExecutedCase => {
     const mine = operations.filter(item => steps.some(step => step.operationId === item.operationId));
     const result = report.resultado === 'pasa' ? 'passed' : report.resultado === 'falla' ? 'failed' : 'not_run';
-    const moved = mine.filter(item => !['rechazada', 'fallida'].includes(item.state)).length;
+    const acted = mine.some(moved);
+    counted.push(...mine);
+    if (acted && result === 'not_run') unverified.push(report.caso);
     const done = steps.map(step => {
       const operation = mine.find(item => item.operationId === step.operationId);
       return operation ? operationStep(operation, operations) : traceStep(step);
@@ -108,7 +121,7 @@ export function executionOf(module: string, env: string, cases: readonly Recorde
       duration_ms: done.reduce((total, step) => total + (step.duration_ms ?? 0), 0),
       screenshots: [...new Set(mine.flatMap(item => [last(item, 'antes'), last(item, 'despues')]).filter(path => path !== undefined))] as string[],
       ...(result === 'failed' ? { failure_type: 'assertion_failed' } : {}),
-      ...(result === 'not_run' ? { not_run_reason: `Sin comprobar. ${explain(report.motivo ?? 'technical_error')}${moved ? ' Aun así hay operaciones que se hicieron o pudieron hacerse: mira sus pasos.' : ''}` } : {}),
+      ...(result === 'not_run' ? { not_run_reason: `${acted ? 'Ejecutado sin comprobar' : 'Sin comprobar'}. ${explain(report.motivo ?? 'technical_error')}${acted ? ' Aun así hay operaciones que se hicieron o pudieron hacerse: mira sus pasos.' : ''}` } : {}),
     };
   });
   const count = (result: ExecutedCase['result']) => executed.filter(item => item.result === result).length;
@@ -123,5 +136,6 @@ export function executionOf(module: string, env: string, cases: readonly Recorde
     result: passed === executed.length ? 'passed' : passed ? 'partial' : failed ? 'failed' : 'error',
     summary: { total: executed.length, passed, failed, skipped: 0, not_run: count('not_run') },
     artifacts: { timeline_path: timelinePath, screenshots: executed.flatMap(item => item.screenshots ?? []) }, timeline, cases: executed,
+    operations: { ...countOperations(counted, operations), unverified_cases: unverified },
   };
 }

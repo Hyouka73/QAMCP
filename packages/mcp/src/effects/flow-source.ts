@@ -42,7 +42,7 @@ async function record(service: QapApplicationService, projectId: string, folder:
         throw error;
       }
       service.finalizeExecutionAttempt({ attemptId, executionResult: result, rawExecutionPath: `.qa/executions/${executionId}.json` });
-      await storage.appendHistory(module, { execution_id: executionId, timestamp: result.finished_at, result: result.result, summary }).catch(() => undefined);
+      await storage.appendHistory(module, { execution_id: executionId, timestamp: result.finished_at, result: result.result, summary, operations: result.operations }).catch(() => undefined);
     });
     saved.push(executionId);
   }

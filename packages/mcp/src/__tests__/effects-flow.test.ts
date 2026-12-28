@@ -118,7 +118,8 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(second.revierte).toBe(first.operacion);
     expect((third.historial as Answer[]).at(-1)!.destinatarios).toHaveLength(3);
     expect(told()).toEqual([['Folio P-1001 · revertida', 'Sin folio · hecha', 'Sin folio · hecha']]);
-    expect(recorded[0]).toMatchObject({ result: 'passed', summary: { total: 3, passed: 3 } });
+    expect(recorded[0]).toMatchObject({ result: 'passed', summary: { total: 3, passed: 3 }, operations: { done: 3, reversed: 1, doubtful: 0, not_done: 0, unverified_cases: [] } });
+    expect(result.recuento).toEqual({ hechas: 3, revertidas_despues: 1, dudosas: 0, no_hechas: 0 });
     for (const item of recorded[0].cases) for (const step of item.steps!.filter(({ message }) => message)) expect(readdirSync(join(folder, '.qa', 'reports', 'screenshots'))).toContain(step.screenshot!.split('/').at(-1));
     expect(forms).toHaveLength(1);
     expect(forms[0]).toContain('1. PAGAR · botón «Registrar pago» · 500.00 MXN · a «CR-20451»');
@@ -143,6 +144,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(reasons(result)).toEqual([reason]);
     expect(result.casos).toMatchObject([{ resultado: 'sin_comprobar', motivo: reason, sin_ejecutar: 1 }]);
     expect(told()).toEqual([['Sin folio · no autorizada']]);
+    expect(recorded[0].operations).toEqual({ done: 0, reversed: 0, doubtful: 0, not_done: 1, unverified_cases: [] });
     expect(recorded[0].cases[0]).toMatchObject({ result: 'not_run', steps: [{}, { screenshot: expect.stringContaining('no-hecha') as string }] });
     expect(bank.changes).toEqual([]);
   });
@@ -195,7 +197,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
       expect((operation.historial as Answer[]).at(-1)).toMatchObject({ motivo: 'found_by_reference' });
       expect(result.casos).toMatchObject([{ resultado: 'sin_comprobar', motivo: 'operation_incierta' }]);
       expect(told()).toEqual([['Sin folio · hecha']]);
-      expect(recorded[0]).toMatchObject({ result: 'error', cases: [{ result: 'not_run', not_run_reason: expect.stringContaining('hay operaciones que se hicieron') as string }] });
+      expect(recorded[0]).toMatchObject({ result: 'error', operations: { done: 1, doubtful: 0, unverified_cases: ['pago'] }, cases: [{ result: 'not_run', not_run_reason: expect.stringContaining('hay operaciones que se hicieron') as string }] });
       // Ni otra vez, ni dos a la vez, ni con QAP recién abierto.
       const again = () => flow('ejecutor', run, { from: new PermissionStore(join(base, 'host'), vault, () => now) });
       for (const repeated of [await again(), ...await Promise.all([again(), again()])]) {
@@ -215,6 +217,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(result.aviso).toContain('No las repitas');
     expect(states(await flow('ejecutor', { accion: 'comprobar' }))).toEqual(['incierta']);
     expect(told()).toEqual([['Sin folio · dudosa']]);
+    expect(recorded[0].operations).toMatchObject({ done: 0, doubtful: 1, unverified_cases: ['pago'] });
     await prepare();
     expect(forms[1]).toContain('CUIDADO');
     expect(bank.payments).toHaveLength(1);

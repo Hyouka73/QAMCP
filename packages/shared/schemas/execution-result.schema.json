@@ -145,6 +145,19 @@
         }
       }
     },
+    "operations": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Solo en pruebas que cambian datos del sistema: qué se movió. No altera los conteos de summary",
+      "required": ["done", "reversed", "doubtful", "not_done", "unverified_cases"],
+      "properties": {
+        "done": { "type": "integer", "minimum": 0, "description": "Operaciones hechas, incluidas las revertidas después" },
+        "reversed": { "type": "integer", "minimum": 0, "description": "De las hechas, las que se revirtieron" },
+        "doubtful": { "type": "integer", "minimum": 0, "description": "No se sabe si se hicieron, o se hicieron solo en parte" },
+        "not_done": { "type": "integer", "minimum": 0, "description": "No autorizadas o rechazadas por el sistema" },
+        "unverified_cases": { "type": "array", "items": { "type": "string" }, "description": "Casos con resultado not_run que sí hicieron, o pudieron hacer, alguna operación" }
+      }
+    },
     "cases": {
       "type": "array",
       "description": "Lista de casos ejecutados en el módulo",

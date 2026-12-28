@@ -3,6 +3,7 @@ import type { ExecutionResult, ExecutedCase, ExecutedStep } from '@qap/shared';
 import type { IStorage } from '@qap/engine';
 
 import { openViewerFile } from '../server/viewer-files.js';
+import { isUnverified, operationsSummary, UNVERIFIED_LABEL } from './operations.js';
 
 /**
  * Generador de reportes HTML autocontenido (S5-003).
@@ -54,6 +55,7 @@ const STATUS_LABELS: Record<string, string> = {
   failed: 'Falló',
   skipped: 'Omitido',
   not_run: 'No ejecutado',
+  unverified: UNVERIFIED_LABEL,
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -61,6 +63,7 @@ const STATUS_COLORS: Record<string, string> = {
   failed: '#dc2626',
   skipped: '#ca8a04',
   not_run: '#6b7280',
+  unverified: '#b45309',
 };
 
 function statusBadge(status: string): string {
@@ -127,7 +130,8 @@ function renderStep(
 // Render de un caso completo (con sus pasos)
 // -----------------------------------------------------------------------------
 
-function renderCase(caseItem: ExecutedCase, storage: IStorage): string {
+function renderCase(caseItem: ExecutedCase, storage: IStorage, unverified: boolean): string {
+  const status = unverified ? 'unverified' : caseItem.result;
   const steps = caseItem.steps ?? [];
   const stepsHtml = steps.map((step, i) => renderStep(step, i, caseItem.id, storage)).join('\n');
 
@@ -142,13 +146,13 @@ function renderCase(caseItem: ExecutedCase, storage: IStorage): string {
   const duration = typeof caseItem.duration_ms === 'number' ? `${caseItem.duration_ms} ms` : '—';
 
   return `
-    <section class="case" data-case-status="${escapeHtml(caseItem.result)}">
+    <section class="case" data-case-status="${escapeHtml(status)}">
       <header class="case-header">
         <h3>${escapeHtml(caseItem.title)}</h3>
         <div class="case-meta">
           <span class="case-id">${escapeHtml(caseItem.id)}</span>
           <span class="case-duration">${duration}</span>
-          ${statusBadge(caseItem.result)}
+          ${statusBadge(status)}
         </div>
       </header>
       ${failureInfo}
@@ -247,11 +251,15 @@ export async function generateHtmlReport(
   const { storage } = options;
 
   const casesHtml = (
-    await Promise.all(result.cases.map((c) => renderCase(c, storage)))
+    await Promise.all(result.cases.map((c) => renderCase(c, storage, isUnverified(result, c))))
   ).join('\n');
 
   const { summary } = result;
   const artifacts = result.artifacts;
+  const { unverified, counts, warning } = operationsSummary(result);
+  const operationsHtml = (warning ? `<p class="case-not-run-reason" role="alert"><strong>Atención:</strong> ${escapeHtml(warning)}</p>` : '') +
+    (counts.length ? `<div class="summary operations"><div class="stat"><strong>Operaciones</strong></div>${counts.map(([label, count]) =>
+      `<div class="stat">${escapeHtml(label)}: <strong>${count}</strong></div>`).join('')}</div>` : '');
   const attemptMetaHtml =
     result.attempt_id || artifacts?.video_path || artifacts?.trace_zip_path || artifacts?.timeline_path
       ? `<div class="summary attempt-artifacts">
@@ -276,15 +284,17 @@ export async function generateHtmlReport(
 </head>
 <body>
   <h1>Reporte de ejecución: ${escapeHtml(result.module)}</h1>
-  <p>Entorno: <strong>${escapeHtml(result.env)}</strong> · Resultado global: ${statusBadge(result.result)}</p>
+  <p>Entorno: <strong>${escapeHtml(result.env)}</strong> · Resultado global: ${statusBadge(unverified && result.result === 'error' ? 'unverified' : result.result)}</p>
   ${attemptMetaHtml}
 
+  ${operationsHtml}
   <div class="summary">
     <div class="stat">Total: <strong>${summary.total}</strong></div>
     <div class="stat">Pasaron: <strong>${summary.passed}</strong></div>
     <div class="stat">Fallaron: <strong>${summary.failed}</strong></div>
     <div class="stat">Omitidos: <strong>${summary.skipped}</strong></div>
-    <div class="stat">No ejecutados: <strong>${summary.not_run}</strong></div>
+    ${unverified ? `<div class="stat">${UNVERIFIED_LABEL}: <strong>${unverified}</strong></div>` : ''}
+    <div class="stat">No ejecutados: <strong>${summary.not_run - unverified}</strong></div>
   </div>
 
   <div class="filters">
@@ -292,6 +302,7 @@ export async function generateHtmlReport(
     <button data-filter="passed">Pasaron</button>
     <button data-filter="failed">Fallaron</button>
     <button data-filter="skipped">Omitidos</button>
+    ${unverified ? `<button data-filter="unverified">${UNVERIFIED_LABEL}</button>` : ''}
     <button data-filter="not_run">No ejecutados</button>
   </div>
 

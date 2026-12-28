@@ -13,7 +13,7 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import { EFFECTS, FLOW_TOOL, type QapRole } from '../roles/policy.js';
 
 import { describeActions, FlowPlanError, planFlow, type EffectStep, type FlowPlan } from './flow-plan.js';
-import { casesFromLog, type RecordedCase } from './flow-record.js';
+import { casesFromLog, countOperations, type RecordedCase } from './flow-record.js';
 import { checkUncertain, runFlow, stepDigest } from './flow-runner.js';
 import { OperationLog, type Operation } from './operation-log.js';
 
@@ -78,6 +78,12 @@ function planOf(source: FlowSource, scope: PermissionScope, ids: readonly string
 
 /** Las inciertas que siguen sin aclarar; volver a hacerlas podría repetir un pago. */
 const uncertain = (operations: readonly Operation[]) => operations.filter(item => item.state === 'incierta' || item.state === 'parcial');
+
+/** Va antes de la lista, para que nadie lea «sin comprobar» como «no pasó nada». */
+function recount(items: readonly Operation[]) {
+  const { done, reversed, doubtful, not_done } = countOperations(items, items);
+  return { hechas: done, revertidas_despues: reversed, dudosas: doubtful, no_hechas: not_done };
+}
 
 /** Un informe que no se pudo guardar no borra lo que ya se hizo: se avisa y el registro de operaciones sigue. */
 async function report({ source, scope, folder }: Context, cases: readonly RecordedCase[], operations: readonly Operation[]): Promise<Record<string, unknown>> {
@@ -151,7 +157,7 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
     const cleared = operaciones.filter(item => item.state === 'confirmada' && uncertain(before).some(old => old.operationId === item.operationId));
     const done = outcome.casos.filter(item => item.motivo !== 'action_already_used').map(item => ({ report: item, steps: pasos.get(item.caso) ?? [] }));
     const saved = await report(context, [...done, ...casesFromLog(cleared, 'found_by_reference').filter(({ report: { caso } }) => !done.some(item => item.report.caso === caso))], operaciones);
-    return reply({ status: 'ok', flujo: flowId, ...outcome, operaciones: operaciones.map(publicOperation), ...recovered, ...saved,
+    return reply({ status: 'ok', flujo: flowId, ...outcome, recuento: recount(operaciones), operaciones: operaciones.map(publicOperation), ...recovered, ...saved,
       ...(uncertain(operaciones).length ? { aviso: 'Hay operaciones que no se sabe si se hicieron del todo. No las repitas: díselo a la persona y que decida.' } : {}) });
   } catch (error) {
     if (error instanceof FlowPlanError) return blocked(error.code, error.detail);

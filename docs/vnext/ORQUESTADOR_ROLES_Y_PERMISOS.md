@@ -120,7 +120,9 @@ Cada operación es un paso del caso:
 | `message` | Estado, referencia, motivo y, en una dispersión, a quién no llegó |
 | `screenshot` | Pantalla después de la acción, o la que había si no se pulsó |
 
-Los estados son hecha, revertida, dudosa, no autorizada y rechazada por el sistema. Un caso sin resultado claro sale como no ejecutado, y el motivo avisa si aun así se movió algo. Una ejecución guardada no se cambia: si el programa se corta, la siguiente llamada guarda una con lo que quedó en duda, y si después se aclara, guarda otra.
+Los estados son hecha, revertida, dudosa, no autorizada y rechazada por el sistema. Un caso sin veredicto que movió algo, o pudo moverlo, sale aparte como «Ejecutado sin comprobar». Arriba del informe se cuentan las operaciones hechas, las revertidas después, las dudosas y las no hechas, con un aviso si algo quedó en duda o sin comprobar.
+
+En el archivo, ese caso conserva `not_run` y cuenta en `summary.not_run`: los estados y los conteos del formato no cambian. El dato nuevo es el campo opcional `operations`, con el recuento y `unverified_cases`. Quien lea solo `summary`, el resumen por módulo de `qap_status` o el visor sigue viendo `not_run`. Una ejecución guardada no se cambia: si el programa se corta, la siguiente llamada guarda una con lo que quedó en duda, y si después se aclara, guarda otra.
 
 ### Diferencias con el diseño
 
