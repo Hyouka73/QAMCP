@@ -21,6 +21,8 @@ export const isBankName = (name: string) => BANK.test(plainName(name));
 export const isContactName = (name: string) => CONTACT.test(plainName(name));
 export const isCurrencyName = (name: string) => CURRENCY.test(plainName(name));
 export const isFolioName = (name: string) => words(name).length > 0 && words(name).every(word => FOLIO.has(word));
+/** En un envío, «id» o «numero» podrían ser los de una persona. «folio», «referencia» o «folio_pago», no. */
+export const isPaperName = (name: string) => isFolioName(name) && words(name).some(word => /^(?:folio|referencia|reference|ref)$/.test(word));
 
 export type NamedValue = readonly [name: string, value?: string];
 /** ¿Es un importe por su nombre o por su forma («500.00»)? */

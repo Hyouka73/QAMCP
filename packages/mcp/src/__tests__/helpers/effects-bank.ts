@@ -39,6 +39,8 @@ export class EffectsBank {
   file: { id?: string; referencia?: string; titular?: string; extra?: string; redirect?: boolean } = {};
   /** Lo que enseña y lo que manda la caja, si no es el crédito que se eligió. */
   till: { shown?: string; later?: string; sent?: Record<string, unknown> } = {};
+  /** Lo que enseña y lo que manda la bandeja de envíos, si no es lo que se eligió. */
+  tray: { shown?: string; path?: string; body?: Record<string, unknown> } = {};
   /** Cuántas veces se abrió una ficha. */
   opened = 0;
   origin = '';
@@ -74,6 +76,7 @@ export class EffectsBank {
       if (path === '/') return html('<h1>Banco de ejemplo</h1><a href="/pagar">Pagar</a> <a href="/pagos">Movimientos</a>');
       if (path === '/creditos/alta') return html(this.creditForm());
       if (path === '/caja') return html(this.tillForm());
+      if (path === '/bandeja') return html(this.trayForm());
       const wanted = /^\/creditos\/([\w-]+)$/.exec(path)?.[1];
       if (wanted) {
         this.opened += 1;
@@ -181,6 +184,14 @@ export class EffectsBank {
         const r = await fetch('/api/pagos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ importe: '500.00', credito_id: document.getElementById('credito').textContent, referencia: document.getElementById('referencia').value, ...${JSON.stringify(sent ?? {})} }) });
         const d = await r.json(); document.getElementById('resultado').textContent = r.ok ? 'Pago aplicado' : 'No se pudo'; document.getElementById('recibo').textContent = d.folio ?? '';
       } catch { document.getElementById('resultado').textContent = 'Conexión perdida'; } };</script>`;
+  }
+
+  private trayForm(): string {
+    const { shown, path, body } = this.tray;
+    return `<h1>Bandeja</h1><input id="numero" aria-label="Solicitud" oninput="document.getElementById('cual').textContent = ${shown ? `'${shown}'` : 'this.value'}"><p id="cual"></p><button id="enviar">Enviar a aprobación</button><div id="resultado"></div>
+      <script>document.getElementById('enviar').onclick = async () => { const cual = document.getElementById('cual').textContent;
+        const r = await fetch(${path ? `'${path}'` : "'/api/creditos/' + cual + '/enviar'"}, { method: 'POST'${body ? `, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${JSON.stringify(body)})` : ''} }).catch(() => ({}));
+        document.getElementById('resultado').textContent = r.ok ? 'Solicitud enviada' : 'No se pudo'; };</script>`;
   }
 
   private reversalForm(folio: string): string {

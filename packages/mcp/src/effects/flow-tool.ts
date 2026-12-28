@@ -182,8 +182,10 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
   if (scope.account !== null && !source.session(scope.projectId, scope.account)) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Da acceso antes de pedir el permiso.');
   const mark = await store.withdrawalMark();
   const all = log.list(scope.projectId);
+  // Una acción sobre lo creado se escribe igual cada vez, pero siempre es sobre algo nuevo: solo avisa el alta.
+  const again = (old: Operation, step: EffectStep) => old.stepDigest === stepDigest(step) && !step.destination?.created && !step.object?.created;
   const repeated = all.filter(old => old.origin === scope.origin && mayHaveHappened(old) &&
-    plan.actions.some(({ step }) => old.stepDigest === stepDigest(step) || sameAction(old, step))).reverse();
+    plan.actions.some(({ step }) => again(old, step) || sameAction(old, step))).reverse();
   const list = describeActions(plan);
   const warning = elicitationHookWarning(folder);
   const message = `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n\n` +

@@ -174,15 +174,106 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
   it.each<[string, string, boolean]>([
     ['la comisión', '$500.00', false], ['el importe principal', '$10,000.00', true], ['el saldo por pagar', 'Por pagar: $10,000.00', true],
     ['lo pagado', 'Pagado: $10,000.00', false], ['lo abonado', '$10,000.00 abonado', false], ['lo liquidado', 'Liquidado $10,000.00', false], ['el último pago', 'Último pago: $10,000.00', false],
+    ['lo saldado', 'Saldado: $10,000.00', false], ['lo amortizado', 'Amortizado $10,000.00', false], ['lo finiquitado', 'Finiquitado: $10,000.00', false], ['lo cancelado', 'Cancelado $10,000.00', false],
   ])('como saldo, %s', async (_name, value, good) => {
     cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, comision: '500.00', monto: '10000.00' } }] }), ...CAJA, pay()] };
     expect(await ask()).toMatchObject(good ? { status: 'ok' } : { code: 'created_payments_unknown' });
   });
 
-  it.each(['acreditarPago', 'acreditarSaldo', 'acreditaSaldo', 'acreditarpago', 'hacerPago', 'nuevoAbono'])('«%s» es un pago, aunque el botón diga crear', async name => {
+  it.each(['diez mil', '10000.005', '10,000', ''])('el saldo no vale si no se entiende uno de los importes («%s»)', async monto => {
+    cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value: '$500.00' } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, comision: '500.00', monto } }] }), ...CAJA, pay()] };
+    expect(await ask()).toMatchObject({ code: 'created_payments_unknown' });
+  });
+
+  it.each(['registrarpago', 'nuevopago', 'newpayment', 'crearpagos', 'creditarCuenta', 'creditarcuenta', 'acreditSaldo', 'acreditsaldo', 'acreditarPago', 'acreditarSaldo', 'acreditaSaldo', 'acreditarpago', 'hacerPago', 'nuevoAbono'])('«%s» es un pago, aunque el botón diga crear', async name => {
     cases = { alta: [ALTA, create({}, { requests: [{ ...ASK, path: `/api/creditos/7/${name}`, fields: { ...ASK.fields, monto: '500.00' } }] })] };
     expect(await ask()).toMatchObject({ code: 'effect_kind_mismatch' });
-    expect(classifyEffect('Crear acreditado', '/api/acreditados')).toBe('crear');
+    for (const noun of ['acreditado', 'acreditada', 'crédito', 'solicitud']) expect(classifyEffect(`Crear ${noun}`, `/api/${noun}s`, '/api/creditType', '/api/credits'), noun).toBe('crear');
+  });
+
+  const SEND = { method: 'POST', path: '/api/creditos/{{credito}}/enviar' };
+  const send = (extra: Step = {}): Step => ({ type: 'effect', effect: 'enviar', selector: '#enviar', label: 'Enviar a aprobación', object: { selector: '#cual', created: 'credito' }, requests: [SEND], result: { selector: '#resultado', success: 'Solicitud enviada' }, ...extra });
+  const BANDEJA: Step[] = [{ type: 'navigate', url: '/bandeja' }, { type: 'fill', selector: '#numero', value: '{{credito}}' }];
+  const SENT: Step = { type: 'assert', selector: '#resultado', assertion_type: 'contains', expected: 'Solicitud enviada' };
+  const bare = { record: { ...RECORD, payments: undefined } };
+
+  it('crea una solicitud y la envía a aprobación, con una sola pregunta', async () => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send(), SENT] };
+    bank.file = { extra: '<p>Saldo: 500.00</p>' };
+    const result = await run();
+    expect(result.casos, JSON.stringify(result)).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(bank.changes).toEqual(['POST /api/creditos', 'POST /api/creditos/CR-30012/enviar']);
+    expect(bank.opened).toBe(1);
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).toContain('2. ENVIAR · botón «Enviar a aprobación» · sobre lo creado en la acción 1 (crédito), a nombre de «Ana Prueba»');
+    expect(forms[0]).toContain('Envía POST /api/creditos/[lo creado en la acción 1]/enviar');
+    expect(forms[0]).toContain('OJO: quién lo recibe lo decide el sistema');
+    expect(operations(result)[1]).toMatchObject({ datos: { objeto: 'CR-30012', envia_lo_creado_en: operations(result)[0].operacion } });
+    expect(recorded[0].cases[0].steps!.find(step => step.action === 'enviar')!.expected).toContain('sobre CR-30012, creado en la acción 1');
+    // La siguiente solicitud es otra: del envío anterior no avisa, del alta sí.
+    bank.creditId = 'CR-30013';
+    await prepare();
+    expect(forms[1]).toContain('CUIDADO');
+    expect(forms[1].split('CUIDADO')[1]).not.toContain('enviar');
+  });
+
+  it('crea, envía y paga lo mismo en una prueba', async () => {
+    cases = { alta: [ALTA, create(), ...BANDEJA, send(), ...CAJA, pay(), PAID] };
+    expect((await run()).casos).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(bank.changes).toEqual(['POST /api/creditos', 'POST /api/creditos/CR-30012/enviar', 'POST /api/pagos']);
+    expect(bank.opened).toBe(2);
+  });
+
+  it.each<[string, () => void, string]>([
+    ['la ficha es de otro titular', () => { bank.file = { titular: 'Luis Prueba' }; }, 'created_record_mismatch'], ['la ficha no trae la referencia', () => { bank.file = { referencia: '' }; }, 'created_record_mismatch'],
+    ['la pantalla enseña otra', () => { bank.tray = { shown: 'CR-99999' }; }, 'object_changed'], ['la petición nombra otra', () => { bank.tray = { path: '/api/creditos/CR-99999/enviar' }; }, 'request_not_allowed'],
+    ['la petición añade a quién', () => { bank.tray = { body: { correo: 'otra' } }; }, 'request_not_allowed'], ['el alta no devolvió la referencia', () => { bank.creditAnswer = item => ({ body: JSON.stringify({ id: item.id }) }); }, 'created_reference_mismatch'],
+  ])('no la envía si %s', async (_name, prepareBank, motive) => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send(), SENT] };
+    prepareBank();
+    const result = await run();
+    expect(result.casos, JSON.stringify(result)).toMatchObject([{ resultado: 'sin_comprobar', motivo: motive }]);
+    expect(bank.changes).toEqual(['POST /api/creditos']);
+  });
+
+  it.each<[string, Step[], string]>([
+    ['dos veces', [send(), send()], 'created_sent_twice'],
+    ['sin nombrarla en la petición', [send({ requests: [{ method: 'POST', path: '/api/enviar' }] })], 'flow_step_invalid'],
+    ['con el identificador en un campo «id»', [send({ requests: [{ ...SEND, fields: { id: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['con el identificador en «numero»', [send({ requests: [{ ...SEND, fields: { numero: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['con el identificador en «correo»', [send({ requests: [{ ...SEND, fields: { correo: '{{credito}}' } }] })], 'payment_not_fixed'],
+    ['con el identificador pegado a otra cosa', [send({ requests: [{ method: 'POST', path: '/api/creditos/x{{credito}}/enviar' }] })], 'payment_not_fixed'],
+    ['sin decir que es lo creado', [send({ object: { selector: '#cual', value: 'CR-30012' } })], 'payment_not_fixed'],
+    ['con un importe', [send({ requests: [{ ...SEND, fields: { monto: '500.00' } }] })], 'payment_not_fixed'],
+    ['y luego la paga sin decir dónde se ven los pagos', [send(), ...CAJA, pay()], 'created_payments_unknown'],
+  ])('ni pregunta si se envía %s', async (_name, steps, code) => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, ...steps] };
+    expect(await ask()).toMatchObject({ code });
+    expect(forms).toEqual([]);
+  });
+
+  it.each(['/api/clientes/{{credito}}/enviar', '/api/asesores/{{credito}}/enviar', '/api/leads/{{credito}}/enviar', '/api/clientes//{{credito}}/enviar', '/api/clientes/id/{{credito}}/enviar',
+    '/api/%63lientes/{{credito}}/enviar', '/api/clientes/creditos/{{credito}}/enviar', '/api/creditos//{{credito}}/enviar', '/api/creditos/{{credito}}//enviar', '/api/%63reditos/{{credito}}/enviar',
+    '/api/creditos/{{credito}}/../../asesores/enviar', '/api/creditos/{{credito}}/avisar/{{credito}}', '/api/creditos/{{credito}}/%2e%2e/enviar', '/{{credito}}/enviar', '/api/{{credito}}/enviar',
+  ])('no envía a «%s», que no es donde se creó ni su ficha', async path => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send({ requests: [{ method: 'POST', path }] })] };
+    expect(await ask()).toMatchObject({ code: 'created_other_place' });
+    expect(forms).toEqual([]);
+  });
+
+  it.each<[string, string, string, boolean]>([
+    ['la de su ficha', '/api/creditos/alta', '/api/v2/creditos/{{credito}}/enviar', true], ['la del alta', '/api/clientes/7/creditos', '/api/clientes/7/creditos/{{credito}}/enviar', true],
+    ['la de otro cliente', '/api/clientes/7/creditos', '/api/clientes/8/creditos/{{credito}}/enviar', false], ['un verbo del alta en otro sitio', '/api/creditos/alta', '/api/clientes/alta/{{credito}}/enviar', false],
+  ])('al enviar, la dirección es %s', async (_name, from, path, good) => {
+    cases = { alta: [ALTA, create(bare, { requests: [{ ...ASK, path: from }] }), ...BANDEJA, send({ requests: [{ method: 'POST', path }] })] };
+    expect(await ask()).toMatchObject(good ? { status: 'ok' } : { code: 'created_other_place' });
+  });
+
+  it('en un campo que nombra el folio sí puede ir', async () => {
+    cases = { alta: [ALTA, create(bare), ...BANDEJA, send({ requests: [{ method: 'POST', path: '/api/envios', fields: { folio: '{{credito}}' } }] }), SENT] };
+    bank.tray = { path: '/api/envios', body: { folio: 'CR-30012' } };
+    expect((await run()).casos).toEqual([{ caso: 'alta', resultado: 'pasa' }]);
+    expect(forms[0]).toContain('folio = lo creado en la acción 1');
   });
 
   it('un cero o una negación prueban que no hay pagos, y nada más', () => {

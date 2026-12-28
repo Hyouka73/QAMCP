@@ -33,6 +33,7 @@ const CREATE: Step = {
   creates: { name: 'credito', what: 'crédito', idField: 'id', referenceField: 'referencia', format: 'CR-#####',
     record: { url: '/creditos/{id}', id: '#folio', reference: '#ref', holder: '#titular', payments: { selector: '#movimientos', value: 'Sin pagos' } } },
 };
+const SEND_CREATED: Step = { type: 'effect', effect: 'enviar', selector: '#enviar', label: 'Enviar a aprobación', object: { selector: '#cual', created: 'credito' }, requests: [{ method: 'POST', path: '/api/creditos/{{credito}}/enviar' }], result: { selector: '#resultado', success: 'Solicitud enviada' } };
 const PAY_CREATED: Step = {
   type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago', amount: { selector: '#importe', value: '500.00', currency: 'MXN' },
   destination: { selector: '#credito', created: 'credito' }, reference: '#referencia',
@@ -84,13 +85,14 @@ describe('nadie aprueba un caso que no ve entero', () => {
     expect(status).toBe('proposed');
   });
 
-  it.each<[string, string, Step[]]>([
+  it.each<[string, string, Step[], string?]>([
     ['un caso corriente', 'Alta de cliente', [open, see('Pago aplicado')]],
     ['uno que nombra la contraseña sin decirla', 'Rechaza la contraseña incorrecta', [open, { type: 'fill', selector: '#password', value: '{{PASSWORD}}' }, see('Pago aplicado')]],
     ['un alta y el pago de lo creado', 'Alta y pago', [open, CREATE, PAY_CREATED, see('Pago aplicado')]],
+    ['un alta y su envío a aprobación', 'Alta y envío', [open, CREATE, SEND_CREATED, see('Solicitud enviada')], 'Solicitud enviada'],
     ['un pago con código técnico', 'Pago', [open, pay({ tokenFields: ['csrf_token'] }), see('Pago aplicado')]],
-  ])('enseña entero y aprueba %s', async (_name, title, steps) => {
-    const { result, status } = await approve(title, steps);
+  ])('enseña entero y aprueba %s', async (_name, title, steps, outcome) => {
+    const { result, status } = await approve(title, steps, outcome);
     expect(result).toMatchObject({ status: 'approved' });
     expect(forms).toHaveLength(1);
     expect(forms[0]).toContain(`(versión 1): ${title}`);

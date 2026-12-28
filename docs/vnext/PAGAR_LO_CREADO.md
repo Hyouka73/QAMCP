@@ -132,6 +132,22 @@ El resultado se cuenta en el banco, no en QAP.
 - Retirar el permiso, cancelar o matar el proceso entre crear y pagar: ningún pago, tampoco al volver.
 - Repetir la orden no crea ni paga otra vez.
 
+## Enviar lo creado a aprobación
+
+Un botón «Enviar solicitud» suele llamar a `/api/solicitudes/{número}/enviar`. El número no existe al aceptar la lista, así que se usa el identificador comprobado:
+
+```json
+{ "type": "effect", "effect": "enviar", "label": "Enviar a aprobación",
+  "object": { "selector": "#folio", "created": "solicitud" },
+  "requests": [{ "method": "POST", "path": "/api/solicitudes/{{solicitud}}/enviar" }] }
+```
+
+- Antes de enviar pasa por lo mismo que un pago: ficha, segunda mirada a la pantalla y una sola vez. No mira los pagos, así que el alta no necesita `payments` si no se paga.
+- El identificador ocupa un tramo entero, y lo que va delante tiene que ser la dirección del alta o la de su ficha, completa. Solo se ignora un prefijo técnico (`/api`, `/app`, `/rest`, `/v1`). El mismo número puede ser un crédito y una persona, así que `/clientes/`, `/asesores/` o cualquier otra se rechaza. Tampoco valen tramos vacíos, codificados o con `..`.
+- También puede ir en un campo como `folio` o `referencia`. En `id`, `numero`, `correo` y parecidos, no.
+- La lista avisa: «OJO: quién lo recibe lo decide el sistema, no esta lista».
+- Quien recibe el envío, si la petición lo nombra, sigue siendo fijo y visible.
+
 ## Fuera de la primera versión
 
 - Dispersar a varios creados. Cada destinatario tendría que cumplir los siete puntos.

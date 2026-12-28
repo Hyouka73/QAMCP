@@ -16,12 +16,12 @@ const MOTIVES: Readonly<Record<string, string>> = {
   browser_not_started: 'El navegador reducido no arrancó a tiempo.',
   button_disabled: 'El botón estaba desactivado.',
   cancelled: 'La prueba se canceló.',
-  created_already_used: 'A lo creado en esta prueba ya se le hizo su único pago.',
+  created_already_used: 'Con lo creado en esta prueba ya se hizo esta acción: no se repite.',
   created_has_payments: 'La ficha de lo creado no dice que esté sin pagos: no se le pagó.',
-  created_id_invalid: 'Se creó, pero la respuesta del sistema no trae un identificador claro con la forma acordada: no se le puede pagar.',
-  created_id_known: 'El sistema devolvió un identificador que ya constaba de antes: no se le paga.',
-  created_record_mismatch: 'La ficha de lo creado no se pudo abrir o no coincide: no se le pagó.',
-  created_reference_mismatch: 'Se creó, pero el sistema no devolvió la referencia de QAP: no se sabe si es lo mismo y no se le paga.',
+  created_id_invalid: 'Se creó, pero la respuesta del sistema no trae un identificador claro con la forma acordada: no se puede seguir con ello.',
+  created_id_known: 'El sistema devolvió un identificador que ya constaba de antes: no se sigue con ello.',
+  created_record_mismatch: 'La ficha de lo creado no se pudo abrir o no coincide: no se siguió.',
+  created_reference_mismatch: 'Se creó, pero el sistema no devolvió la referencia de QAP: no se sabe si es lo mismo y no se sigue.',
   currency_unknown: 'La pantalla no dice qué moneda es, y la petición tampoco.',
   destination_changed: 'El destino de la pantalla no era el autorizado.',
   effect_kind_mismatch: 'El botón no hace la clase de acción autorizada.',
@@ -91,12 +91,13 @@ function operationStep(item: Operation, all: readonly Operation[]): ExecutedStep
   const status = operationStatus(item, all);
   const folio = last(item, 'folio');
   const created = last(item, 'creado');
-  const source = all.find(other => other.operationId === item.data.paga_lo_creado_en);
+  const source = all.find(other => other.operationId === (item.data.paga_lo_creado_en ?? item.data.envia_lo_creado_en));
+  const born = source ? `, creado en la acción ${source.actionIndex + 1}` : '';
   const motive = item.events.at(-1)?.detail.motivo;
   const found = last(item, 'encontrado');
   const image = last(item, 'despues') ?? last(item, 'antes');
   const { destino, objeto, destinatarios } = item.data;
-  const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}${source ? `, creado en la acción ${source.actionIndex + 1}` : ''}` : '', objeto ? `sobre ${objeto}` : '',
+  const what = [item.label, item.amount ? `${item.amount} ${item.currency}` : '', destino ? `a ${destino}${born}` : '', objeto ? `sobre ${objeto}${born}` : '',
     destinatarios ? `${destinatarios} destinatarios` : ''].filter(Boolean).join(' · ');
   const [from, to] = [item.events[0].at, item.events[item.events.length - 1].at];
   return {
