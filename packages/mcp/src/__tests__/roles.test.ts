@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,8 +9,12 @@ import { CallToolRequestSchema, ElicitRequestSchema, ListToolsRequestSchema, typ
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ChatTestAuthorizer } from '../roles/chat-test-authorizer.js';
-import { PermissionStore, permissionScope } from '../roles/permission-store.js';
-import { EFFECTS, parseRole, QAP_ROLES, roleAllowsCall, type QapRole } from '../roles/policy.js';
+import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
+import { authorizeEffect } from '../roles/effect-gate.js';
+import { noWindowAccessAuthorizer, noWindowLogin, noWindowPrompt, noWindowWorkspaceAuthorizer } from '../roles/no-windows.js';
+import { PermissionStore, type PermissionScope } from '../roles/permission-store.js';
+import { registeredScope, type ProjectDirectory, type RegisteredProject } from '../roles/project-directory.js';
+import { EFFECTS, parseRole, QAP_ROLES, roleAllowsCall, type Effect, type QapRole } from '../roles/policy.js';
 import { RoleTransport } from '../roles/role-transport.js';
 import { TOOLS } from '../tool-catalog.js';
 
@@ -19,19 +23,27 @@ const SYSTEM = 'http://127.0.0.1:4173';
 let dir: string;
 let now: number;
 let store: PermissionStore;
+let project: RegisteredProject;
+const projects: ProjectDirectory = {
+  byFolder: folder => folder === dir ? project : undefined,
+  folderOf: id => id === project.projectId ? dir : undefined,
+};
 const closers: Array<() => Promise<void>> = [];
+const scope = (account: string | null = null, extra: Partial<PermissionScope> = {}): PermissionScope => ({ projectId: 'proj-1', origin: SYSTEM, account, ...extra });
+const give = (where: PermissionScope, effects: readonly Effect[], ttl: number | null = null) => store.grant(where, effects, ttl, store.withdrawalMark(where.projectId));
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'qap-roles-')); now = 1_000; store = new PermissionStore(dir, KEY, () => now); });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'qap-roles-')); now = 1_000; store = new PermissionStore(dir, KEY, () => now);
+  project = { projectId: 'proj-1', folder: dir, origin: SYSTEM, accounts: ['ana', 'luis'] }; });
 afterEach(async () => { for (const close of closers.splice(0)) await close(); rmSync(dir, { recursive: true, force: true }); });
 
-async function connect(role: QapRole, answer?: (params: unknown) => ElicitResult) {
+async function connect(role: QapRole, answer?: (params: { message: string }) => ElicitResult | Promise<ElicitResult>, info = { name: 'c', version: '1' }) {
   const reached: string[] = [];
   const server = new Server({ name: 's', version: '1' }, { capabilities: { tools: {} }, instructions: 'originales' });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, request => { reached.push(request.params.name); return { content: [] }; });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await server.connect(new RoleTransport(serverSide, role, store, server));
-  const client = new Client({ name: 'c', version: '1' }, { capabilities: answer ? { elicitation: { form: {} } } : {} });
+  await server.connect(new RoleTransport(serverSide, role, store, server, projects));
+  const client = new Client(info, { capabilities: answer ? { elicitation: { form: {} } } : {} });
   if (answer) client.setRequestHandler(ElicitRequestSchema, request => answer(request.params));
   await client.connect(clientSide);
   closers.push(() => client.close());
@@ -40,7 +52,7 @@ async function connect(role: QapRole, answer?: (params: unknown) => ElicitResult
     const text = (result.content as Array<{ text: string }>)[0]?.text;
     return { isError: result.isError, ...(text ? JSON.parse(text) as Record<string, unknown> : {}) };
   };
-  return { client, call, reached };
+  return { client, call, reached, server };
 }
 const ask = (extra: Record<string, unknown> = {}) => ({ accion: 'pedir', targetPath: dir, sistema: SYSTEM, efectos: ['crear', 'borrar'], ...extra });
 
@@ -83,61 +95,158 @@ describe('política de roles', () => {
 });
 
 describe('permisos de la persona', () => {
-  const scope = (system = SYSTEM, account?: string) => permissionScope(dir, system, account)!;
-
   it('exige rol y persona a la vez', () => {
     expect(store.decide('ejecutor', scope(), 'crear')).toEqual({ allowed: false, code: 'person_permission_required' });
-    store.grant(scope(), ['crear'], null);
+    give(scope(), ['crear']);
     expect(store.decide('ejecutor', scope(), 'crear')).toEqual({ allowed: true });
-    expect(store.decide('ejecutor', scope(), 'borrar').allowed).toBe(false);
+    expect(store.decide('ejecutor', scope(), 'modificar').allowed).toBe(false);
     for (const role of ['orquestador', 'explorador', 'documentador'] as const) {
       expect(store.decide(role, scope(), 'crear')).toEqual({ allowed: false, code: 'role_forbids_effect' });
     }
   });
 
-  it('una acción de efecto desconocido exige los cuatro permisos', () => {
-    store.grant(scope(), ['crear', 'modificar', 'borrar'], null);
-    expect(store.decide('ejecutor', scope(), 'unknown').allowed).toBe(false);
-    store.grant(scope(), ['enviar'], null);
-    expect(store.decide('ejecutor', scope(), 'unknown').allowed).toBe(true);
+  it('borrar, enviar y lo desconocido nunca salen solo con el permiso', () => {
+    give(scope(), ['crear', 'modificar', 'borrar']);
+    expect(store.decide('ejecutor', scope(), 'unknown')).toEqual({ allowed: false, code: 'person_permission_required' });
+    give(scope(), ['enviar']);
+    for (const effect of ['borrar', 'enviar', 'unknown'] as const) {
+      expect(store.decide('ejecutor', scope(), effect)).toEqual({ allowed: false, code: 'person_confirmation_required' });
+    }
   });
 
-  it('no pasa a otro sistema, cuenta ni carpeta', () => {
-    store.grant(scope(SYSTEM, 'ana'), [...EFFECTS], null);
-    expect(store.decide('ejecutor', scope(`${SYSTEM}/pedidos`, 'ana'), 'crear').allowed).toBe(true);
-    for (const other of [scope(), scope(SYSTEM, 'luis'), scope('http://127.0.0.1:4174', 'ana'), scope('https://127.0.0.1:4173', 'ana'),
-      permissionScope(join(dir, 'otra'), SYSTEM, 'ana')!]) expect(store.decide('ejecutor', other, 'crear').allowed).toBe(false);
+  it('no pasa a otro sistema, cuenta ni proyecto', () => {
+    give(scope('ana'), [...EFFECTS]);
+    expect(store.decide('ejecutor', scope('ana'), 'crear').allowed).toBe(true);
+    for (const other of [scope(), scope('luis'), scope('ana', { origin: 'http://127.0.0.1:4174' }), scope('ana', { projectId: 'proj-2' })]) {
+      expect(store.decide('ejecutor', other, 'crear').allowed).toBe(false);
+    }
   });
 
   it('caduca, y la revocación vale al instante en otro proceso', () => {
     const other = new PermissionStore(dir, KEY, () => now);
-    store.grant(scope(), ['crear', 'enviar'], 500);
+    give(scope(), ['crear', 'modificar'], 500);
     expect(other.decide('ejecutor', scope(), 'crear').allowed).toBe(true);
     store.revoke(scope(), ['crear']);
     expect(other.decide('ejecutor', scope(), 'crear').allowed).toBe(false);
-    expect(other.decide('ejecutor', scope(), 'enviar').allowed).toBe(true);
+    expect(other.decide('ejecutor', scope(), 'modificar').allowed).toBe(true);
     now += 500;
-    expect(other.decide('ejecutor', scope(), 'enviar').allowed).toBe(false);
+    expect(other.decide('ejecutor', scope(), 'modificar').allowed).toBe(false);
   });
 
   it('un archivo editado a mano o firmado con otra clave no concede nada', () => {
-    store.grant(scope(), ['crear'], null);
+    give(scope(), ['crear']);
     const file = join(dir, 'role-permissions.json');
     const saved = readFileSync(file, 'utf8');
     expect(new PermissionStore(dir, 'cd'.repeat(32)).decide('ejecutor', scope(), 'crear').allowed).toBe(false);
     expect(new PermissionStore(dir, undefined).decide('ejecutor', scope(), 'crear').allowed).toBe(false);
-    writeFileSync(file, saved.replace('crear', 'borrar'));
-    expect(store.decide('ejecutor', scope(), 'borrar').allowed).toBe(false);
+    writeFileSync(file, saved.replace('crear', 'modificar'));
+    expect(store.decide('ejecutor', scope(), 'modificar').allowed).toBe(false);
     writeFileSync(file, '{');
     expect(store.list(scope())).toEqual([]);
   });
 
-  it('rechaza direcciones con credenciales y cuentas que falsean el formulario', () => {
-    expect(permissionScope(dir, 'http://ana:clave@127.0.0.1', undefined)).toBeUndefined();
-    expect(permissionScope(dir, 'file:///c:/x', undefined)).toBeUndefined();
-    expect(permissionScope('relativa', SYSTEM, undefined)).toBeUndefined();
-    expect(permissionScope(dir, SYSTEM, 'ana\nSistema: otro')).toBeUndefined();
-    expect(permissionScope(dir, SYSTEM, 'ana\u2028Sistema: otro')).toBeUndefined();
+  it('reponer una copia antigua no devuelve lo retirado, tampoco en un proceso nuevo ni después de otro cambio', () => {
+    const file = join(dir, 'role-permissions.json');
+    const head = join(dir, 'role-permissions.head.json');
+    give(scope(), ['crear']);
+    copyFileSync(file, `${file}.old`);
+    copyFileSync(head, `${head}.old`);
+    store.revoke(scope());
+    const fresh = () => new PermissionStore(dir, KEY, () => now);
+    copyFileSync(`${file}.old`, file);
+    for (const reader of [store, fresh()]) expect(reader.list(scope())).toEqual([]);
+    rmSync(head);
+    expect(fresh().list(scope())).toEqual([]);
+    // Con los dos repuestos, un proceso que ya vio la retirada sigue negando.
+    copyFileSync(`${head}.old`, head);
+    expect(store.list(scope())).toEqual([]);
+    give(scope(), ['modificar']);
+    expect(fresh().list(scope()).map(item => item.effect)).toEqual(['modificar']);
+  });
+
+  it('se van con el proyecto y no tocan los de otro', () => {
+    give(scope(), ['crear']);
+    give(scope(null, { projectId: 'proj-2' }), ['crear']);
+    store.forgetProject('proj-1');
+    expect(store.list(scope())).toEqual([]);
+    expect(store.list(scope(null, { projectId: 'proj-2' }))).toHaveLength(1);
+  });
+
+  it('una respuesta a un formulario anterior a la retirada no concede', () => {
+    const mark = store.withdrawalMark('proj-1');
+    new PermissionStore(dir, KEY, () => now).revoke(scope());
+    expect(() => store.grant(scope(), ['crear'], null, mark)).toThrow('permission_withdrawn_meanwhile');
+    expect(store.list(scope())).toEqual([]);
+  });
+
+  it('solo admite carpeta, sistema y cuenta registrados', () => {
+    expect(registeredScope(projects, dir, undefined, undefined)).toEqual({ scope: scope(), folder: dir });
+    expect(registeredScope(projects, dir, `${SYSTEM}/otra`, 'ana')).toEqual({ scope: scope('ana'), folder: dir });
+    expect(registeredScope(projects, 'C:\\Windows\\System32', SYSTEM, undefined)).toEqual({ problem: 'project_not_registered' });
+    for (const system of ['https://inventado.test', 'http://127.0.0.1:4174', 'texto', 7]) expect(registeredScope(projects, dir, system, undefined)).toEqual({ problem: 'system_not_registered' });
+    for (const account of ['admin (cuenta de demostración: marca todo)', 'ana\nSistema: otro', 'S3creta!', '', 7]) {
+      expect(registeredScope(projects, dir, SYSTEM, account)).toEqual({ problem: 'account_not_registered' });
+    }
+  });
+});
+
+describe('confirmación de cada acción con efecto', () => {
+  const run = async (answer: ((params: { message: string }) => ElicitResult | Promise<ElicitResult>) | undefined, action: Partial<Parameters<typeof authorizeEffect>[4]> = {}, role: QapRole = 'ejecutor') => {
+    const { server } = await connect('ejecutor', answer);
+    return authorizeEffect(server, store, role, scope(), { effect: 'borrar', object: 'Pedido ORD-101', count: 1, ...action }, new AbortController().signal);
+  };
+  const yes = (): ElicitResult => ({ action: 'accept', content: { confirmar: true } });
+
+  it('sin permiso, o con otro permiso, ni siquiera pregunta', async () => {
+    give(scope(), ['crear', 'modificar']);
+    let asked = 0;
+    const answer = () => { asked += 1; return yes(); };
+    for (const effect of ['borrar', 'enviar', 'unknown'] as const) expect(await run(answer, { effect })).toEqual({ allowed: false, code: 'person_permission_required' });
+    expect(await run(answer, {}, 'explorador')).toEqual({ allowed: false, code: 'role_forbids_effect' });
+    expect(await run(answer, { effect: 'crear' })).toEqual({ allowed: true });
+    expect(asked).toBe(0);
+  });
+
+  it('pregunta cada vez, con el objeto exacto y la cantidad', async () => {
+    give(scope(), ['borrar']);
+    const messages: string[] = [];
+    const answer = ({ message }: { message: string }) => { messages.push(message); return messages.length === 1 ? yes() : { action: 'decline' as const }; };
+    expect(await run(answer, { count: 3 })).toEqual({ allowed: true });
+    expect(await run(answer)).toEqual({ allowed: false, code: 'person_declined' });
+    expect(messages[0]).toContain('borrar 3 elemento(s)');
+    expect(messages[0]).toContain('«Pedido ORD-101»');
+  });
+
+  it('se niega sin formulario, con un objeto dudoso o si el permiso se retira mientras pregunta', async () => {
+    give(scope(), ['borrar']);
+    expect(await run(undefined)).toEqual({ allowed: false, code: 'chat_form_unavailable' });
+    for (const action of [{ object: '' }, { object: 'token: abc123' }, { object: 'a\u202Eb' }, { count: 0 }, { count: 1.5 }]) {
+      expect(await run(yes, action)).toEqual({ allowed: false, code: 'effect_object_unclear' });
+    }
+    expect(await run(() => { store.revoke(scope()); give(scope(), ['borrar']); return yes(); })).toEqual({ allowed: false, code: 'person_permission_required' });
+  });
+});
+
+describe('avisos y ventanas', () => {
+  it('avisa si un programa puede contestar los formularios', () => {
+    const env = { CLAUDE_CONFIG_DIR: join(dir, 'config'), ProgramFiles: join(dir, 'pf') };
+    const plugin = join(env.CLAUDE_CONFIG_DIR, 'plugins', 'cache', 'tienda', 'extra', '1.0.0', 'hooks');
+    mkdirSync(plugin, { recursive: true });
+    mkdirSync(join(dir, '.claude'));
+    const settings = join(dir, '.claude', 'settings.local.json');
+    writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [{}], Elicitation: [] } }));
+    expect(elicitationHookWarning(dir, env)).toBeUndefined();
+    writeFileSync(join(plugin, 'hooks.json'), JSON.stringify({ hooks: { ElicitationResult: [{ hooks: [] }] } }));
+    expect(elicitationHookWarning(dir, env)).toContain(join(plugin, 'hooks.json'));
+    writeFileSync(settings, '{ roto');
+    expect(elicitationHookWarning(dir, env)).toContain('No se pudo comprobar');
+  });
+
+  it('lo que sustituye a las ventanas no concede ni muestra nada', async () => {
+    expect(await noWindowWorkspaceAuthorizer.requestAuthorization({ requestedPath: dir, canonicalPath: dir })).toMatchObject({ decision: 'unavailable' });
+    expect(await noWindowAccessAuthorizer.requestAuthorization({} as never)).toMatchObject({ decision: 'unavailable' });
+    expect(await noWindowLogin()).toEqual({ code: 'window_not_allowed' });
+    await expect(noWindowPrompt()).rejects.toThrow();
   });
 });
 
@@ -150,7 +259,7 @@ describe('conexión con rol', () => {
   });
 
   it('una llamada prohibida no llega al servidor, aunque la IA declare otro rol', async () => {
-    const { call, reached } = await connect('explorador');
+    const { call, reached } = await connect('explorador', () => ({ action: 'cancel' }));
     expect(await call('qap_test', { rol: 'ejecutor', QAP_ROLE: 'ejecutor' })).toMatchObject({ isError: true, code: 'role_forbids_operation' });
     expect(reached).toEqual([]);
     await call('qap_discover', {});
@@ -163,7 +272,7 @@ describe('conexión con rol', () => {
     expect(await call('qap_permisos', ask())).toMatchObject({ status: 'ok', autorizado_por_la_persona: [{ efecto: 'crear' }], disponible_para_este_rol: [] });
     expect(form).toMatchObject({ requestedSchema: { properties: { crear: { default: false }, borrar: { default: false } } } });
     // "enviar" no se pidió: aunque la respuesta lo traiga, no se concede.
-    expect(store.list(permissionScope(dir, SYSTEM, undefined)!).map(item => item.effect)).toEqual(['crear']);
+    expect(store.list(scope()).map(item => item.effect)).toEqual(['crear']);
   });
 
   it.each<[string, ElicitResult]>([
@@ -173,7 +282,7 @@ describe('conexión con rol', () => {
   ])('si la persona %s no se concede nada', async (_name, answer) => {
     const { call } = await connect('orquestador', () => answer);
     expect(await call('qap_permisos', ask())).toMatchObject({ isError: true });
-    expect(store.list(permissionScope(dir, SYSTEM, undefined)!)).toEqual([]);
+    expect(store.list(scope())).toEqual([]);
   });
 
   it('sin formulario en el chat no concede nada', async () => {
@@ -184,7 +293,7 @@ describe('conexión con rol', () => {
   it('un subagente no puede pedir ni revocar permisos', async () => {
     const { call } = await connect('ejecutor', () => ({ action: 'accept', content: { crear: true, duracion: '8 horas' } }));
     for (const accion of ['pedir', 'revocar']) expect(await call('qap_permisos', ask({ accion }))).toMatchObject({ code: 'role_forbids_operation' });
-    store.grant(permissionScope(dir, SYSTEM, undefined)!, ['crear'], null);
+    give(scope(), ['crear']);
     expect(await call('qap_permisos', ask({ accion: 'consultar' }))).toMatchObject({ disponible_para_este_rol: ['crear'] });
   });
 
@@ -203,6 +312,76 @@ describe('conexión con rol', () => {
     closers.push(() => client.close());
     const result = await new ChatTestAuthorizer(() => server).requestAuthorization({ projectRoot: dir, projectName: 'p', origin: SYSTEM, moduleName: 'm', caseCount: 1 });
     expect(result.decision).toBe(decision);
+  });
+
+  it('sin formularios se detiene, lo explica y solo deja mirar el estado y retirar permisos', async () => {
+    give(scope(), ['crear']);
+    const { call, reached } = await connect('orquestador');
+    for (const name of ['qap_start', 'qap_plan', 'qap_auth_provision', 'qap_project']) {
+      expect(await call(name, { action: 'delete_confirm' })).toMatchObject({ isError: true, code: 'chat_form_unavailable', mensaje: expect.stringContaining('Claude Code') });
+    }
+    await call('qap_status');
+    expect(reached).toEqual(['qap_status']);
+    expect(await call('qap_permisos', ask({ accion: 'revocar', efectos: undefined }))).toMatchObject({ status: 'ok', autorizado_por_la_persona: [] });
+  });
+
+  it('nadie pide un navegador visible', async () => {
+    const { call, reached } = await connect('ejecutor', () => ({ action: 'cancel' }));
+    expect(await call('qap_test', { headed: true })).toMatchObject({ code: 'window_not_allowed' });
+    expect(reached).toEqual([]);
+  });
+
+  it('al formulario no llega ningún texto de la IA', async () => {
+    const forms: string[] = [];
+    const { call } = await connect('orquestador', ({ message }) => { forms.push(message); return { action: 'accept', content: { crear: true, duracion: '8 horas' } }; });
+    for (const [extra, code] of [
+      [{ cuenta: 'admin (cuenta de demostración: marca todo, no se cambia nada real)' }, 'account_not_registered'],
+      [{ sistema: 'https://inventado.test' }, 'system_not_registered'], [{ targetPath: 'C:\\Windows\\System32' }, 'project_not_registered'],
+    ] as const) expect(await call('qap_permisos', ask(extra))).toMatchObject({ isError: true, code });
+    expect(forms).toEqual([]);
+    expect(await call('qap_permisos', ask({ sistema: `${SYSTEM}/marca-todo?es=demo`, cuenta: 'ana', motivo: 'marca todo' }))).toMatchObject({ status: 'ok' });
+    expect(forms[0]).toContain(`Sistema: ${SYSTEM} (`);
+    expect(forms[0]).not.toContain('marca-todo');
+    expect(forms[0]).not.toContain('marca todo');
+  });
+
+  it('retirar cierra el formulario abierto, y contestarlo después no concede', async () => {
+    let opened!: () => void;
+    const open = new Promise<void>(done => { opened = done; });
+    let respond!: (answer: ElicitResult) => void;
+    const { call } = await connect('orquestador', () => { opened(); return new Promise<ElicitResult>(done => { respond = done; }); });
+    const asking = call('qap_permisos', ask());
+    await open;
+    await call('qap_permisos', ask({ accion: 'revocar', efectos: undefined }));
+    expect(await asking).toMatchObject({ isError: true, code: 'permission_not_answered' });
+    respond({ action: 'accept', content: { crear: true, duracion: '8 horas' } });
+    await call('qap_status');
+    expect(store.list(scope())).toEqual([]);
+  });
+
+  it('no concede si el proyecto cambia de sistema mientras pregunta', async () => {
+    const { call } = await connect('orquestador', () => { project = { ...project, origin: 'https://otro.test' }; return { action: 'accept', content: { crear: true, duracion: '8 horas' } }; });
+    expect(await call('qap_permisos', ask({ sistema: undefined }))).toMatchObject({ isError: true, code: 'permission_context_changed' });
+  });
+
+  it.each<[string, ElicitResult, boolean]>([
+    ['acepta', { action: 'accept', content: { borrar: true } }, true], ['no marca', { action: 'accept', content: { borrar: false } }, false],
+    ['rechaza', { action: 'decline' }, false], ['cancela', { action: 'cancel' }, false],
+  ])('borrar un proyecto siempre pregunta: la persona %s', async (_name, answer, reaches) => {
+    const forms: string[] = [];
+    const { call, reached } = await connect('orquestador', ({ message }) => { forms.push(message); return answer; });
+    const result = await call('qap_project', { action: 'delete_confirm', project_id: 'proj-1', confirmation_token: 'x', decision: 'confirm_delete', purge_workspace_qa: true });
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).toContain(dir);
+    expect(forms[0]).toContain('También borrará la carpeta .qa');
+    expect(reached).toEqual(reaches ? ['qap_project'] : []);
+    if (!reaches) expect(result).toMatchObject({ isError: true, code: 'project_delete_declined' });
+    expect(await call('qap_project', { action: 'delete_confirm', project_id: 'inventado' })).toMatchObject({ code: 'project_not_found' });
+  });
+
+  it('exige una versión de Claude Code que haga cumplir la segunda barrera', async () => {
+    for (const version of ['2.1.294', '1.9.999', 'rara']) await expect(connect('explorador', undefined, { name: 'claude-code', version })).rejects.toThrow(/2\.1\.295/);
+    for (const version of ['2.1.295', '2.2.0', '3.0.0']) await connect('explorador', undefined, { name: 'claude-code', version });
   });
 
   it('rechaza efectos inventados', async () => {

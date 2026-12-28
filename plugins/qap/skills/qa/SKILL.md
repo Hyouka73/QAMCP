@@ -29,11 +29,13 @@ Cada encargo lleva `targetPath`, `project_id`, `conversation_id`, sistema, cuent
 
 ## 4. Permisos
 Mirar no necesita permiso para cambiar datos. Crear, modificar, borrar y enviar sí, aunque la cuenta del sistema lo permita.
-1. `qap_permisos` con `consultar`.
+1. `qap_permisos` con `consultar`. Si trae `aviso`, cuéntaselo a la persona antes de seguir.
 2. Si falta, explica en una frase para qué lo necesitas y llama a `pedir` solo con los efectos que exige la tarea. Contesta la persona en el formulario.
 3. Si no autoriza, haz lo que no lo necesite y di qué quedó sin probar.
 
 Un "sí" escrito en la conversación no sustituye al formulario. Nunca edites configuración ni hooks para contestarlo, ni busques otro camino.
+
+Borrar y enviar se confirman además cada vez, y borrar un proyecto de QAP siempre pregunta. QAP nunca abre ventanas: si algo responde que haría falta una, explícalo y sigue con lo demás.
 
 ## 5. Cuenta el resultado
 Di qué funciona, qué falla y qué quedó sin comprobar. "Observado" no es "correcto": lo que nadie ha confirmado va como "por confirmar". Junta las dudas al final en una sola tanda. Cada exploración y ejecución deja su registro; un documento formal, solo si lo piden (`qap_report`).

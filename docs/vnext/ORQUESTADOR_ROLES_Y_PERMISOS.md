@@ -1,6 +1,6 @@
 # Orquestador, roles y permisos
 
-Fecha: 2026-12-27. Rama: `sprint-j-orquestador/wip`. Estado: esqueleto probado en local, sin auditar.
+Fecha: 2026-12-27. Rama: `sprint-j-orquestador/wip`. Estado: esqueleto probado en local. La auditoría de `19f86c38` fue NO-GO; aquí está la ronda 1, pendiente de repetirla.
 
 ## Qué se busca
 
@@ -14,7 +14,7 @@ La persona habla con un orquestador. Él decide qué subagentes lanzar y con qu�
 | Instrucciones del servidor (14 directivas) y prompt `qap_start` | Con rol, se sustituyen por unas cortas. El reparto del trabajo pasa a la skill. Sin rol siguen igual, para otros programas. |
 | Skill `qap-memory` y paquete `@qap/memory` | No se conectan todavía: el servidor actual no usa ese paquete. Es el candidato para guardar reglas, configuraciones y datos. |
 | Preguntas en el chat (elicitation) | Ya existían para carpeta, exploración y reglas, pero en Windows se preferían las ventanas. El plugin activa las del chat. |
-| Ventanas de Windows | Con rol, la de ejecutar pruebas ya sale en el chat. Queda la de la contraseña. |
+| Ventanas de Windows | Con rol no se abre ninguna, tampoco un navegador visible. Lo que las necesitaba (guardar una contraseña, entrar a mano) se detiene y lo explica. |
 | Diseño «orquestador + chalán» (2026-12-09) | Se mantiene su regla principal: los permisos los impone el servidor, no la skill. |
 
 ## Piezas
@@ -46,21 +46,27 @@ Coste: cuatro procesos en vez de uno. Cada conexión debe elegir proyecto (`qap_
 
 `qap_permisos` tiene `consultar`, `pedir` y `revocar`. Solo el orquestador pide. El servidor muestra un formulario en el chat con sistema, cuenta, carpeta y una casilla por efecto pedido (crear, modificar, borrar, enviar), todas sin marcar, y la duración (8 horas, 30 días o hasta que lo quite). El formulario no incluye texto de la IA.
 
-El permiso vale para una carpeta, un sistema y una cuenta. Se guarda firmado con la clave del host y se lee en cada consulta, así que quitarlo vale al instante. Rechazar, cancelar, no marcar nada o un programa sin formularios equivale a no conceder. Un archivo alterado, también.
+Carpeta, sistema y cuenta salen del registro de QAP. Lo que escriba la IA solo sirve para elegir entre lo registrado; si no coincide, no hay formulario. El formulario dice también qué está ya autorizado y desde cuándo, y que vale en otras conversaciones hasta que caduque o se retire.
+
+El permiso va ligado al proyecto y se elimina con él. Cubre todo lo que haya en la dirección del sistema, no una parte. Se guarda firmado con la clave del host y se lee en cada consulta, así que quitarlo vale al instante; además cierra los formularios abiertos y anula sus respuestas. Rechazar, cancelar, no marcar nada, un archivo alterado o una copia antigua equivalen a no conceder.
+
+Borrar un proyecto de QAP pide siempre un formulario, sea cual sea el rol. Un programa que no pueda preguntar en el chat solo puede mirar el estado y retirar permisos.
 
 ### Contrato para quien actúe sobre el sistema
 
 ```ts
-const scope = permissionScope(folder, url, account);      // undefined => bloquear
-const decision = PermissionStore.fromEnv(process.env).decide(role, scope, effect); // 'crear' | 'modificar' | 'borrar' | 'enviar' | 'unknown'
+const known = registeredScope(projectDirectory(service), folder, url, account); // { problem } => bloquear
+const decision = await authorizeEffect(server, store, role, known.scope, { effect, object, count }, signal);
 ```
 
-- Llamar justo antes de cada acción con efecto, no solo al empezar.
+- Llamar justo antes de **cada** acción con efecto. `effect` es `'crear' | 'modificar' | 'borrar' | 'enviar' | 'unknown'`.
 - Un efecto que no se reconoce es `'unknown'` y exige los cuatro permisos.
+- Borrar, enviar y `'unknown'` preguntan cada vez, con el objeto exacto y la cantidad. Una respuesta vale para una sola acción. `PermissionStore.decide` por sí solo nunca las permite.
+- `object` y `count` los lee QAP de la pantalla justo antes. Nunca vienen de la IA.
+- `account` es la cuenta con la que se inició sesión de verdad.
 - Sin `QAP_ROLE` no hay rol: no ejecutar acciones con efecto.
-- `account` debe ser la cuenta con la que se inició sesión de verdad, no la que diga la IA.
 
-**Hoy nadie llama a `decide`**, porque QAP todavía no pulsa ni guarda nada: solo comprueba lo visible. Conectarlo es condición para activar cualquier acción con efecto.
+**Condición firme:** hoy nadie llama a `authorizeEffect`, porque QAP todavía no pulsa ni guarda nada. Ninguna acción con efecto se activa hasta que el ejecutor la llame antes de cada una, con pruebas que demuestren que lo no marcado no se hace.
 
 ## Contraseñas
 
@@ -72,23 +78,31 @@ La especificación de MCP prohíbe pedir contraseñas con un formulario (`form`)
 
 ## Límites conocidos
 
-1. **Hooks que contestan solos.** Claude Code permite un hook `Elicitation` que acepta formularios sin la persona, y recarga los hooks en caliente. Una IA con permiso para editar la configuración del equipo podría crear uno. El servidor no puede distinguirlo. Los subagentes no tienen herramientas de archivos; la conversación principal sí, y ahí protege el permiso de Claude Code para editar su configuración.
+1. **Hooks que contestan solos.** Claude Code permite que un hook `Elicitation` acepte formularios sin la persona. El servidor no puede distinguir esa respuesta de la suya. Lo que hay:
+   - `qap_permisos` y el propio formulario avisan si encuentran uno en la configuración o en otro plugin.
+   - El plugin bloquea la recarga de la configuración si el cambio añade uno, o si apaga todos los hooks (`ConfigChange`). Claude Code no muestra ese bloqueo.
+   - Los permisos vigentes se ven siempre con su fecha.
+
+   **Lo que queda:** un hook que ya estuviera antes de abrir la sesión, uno definido dentro de una skill o un subagente, o uno que se cargue al reiniciar, puede contestar también las confirmaciones de borrar y enviar. Quien tenga acceso a los archivos del usuario puede hacerlo. El riesgo es medio hoy, y será alto cuando QAP cambie datos: para eso, usar una cuenta del sistema que no pueda más de lo necesario.
 2. **Otro servidor sin rol.** El registro antiguo `qap` no aplica estos límites. Hay que quitarlo al instalar el plugin.
-3. **Mismo usuario del equipo.** Un programa con los permisos del usuario puede leer la clave del host. Esto protege de errores y desvíos de la IA, no de un programa malicioso.
+3. **Mismo usuario del equipo.** Un programa con los permisos del usuario puede leer la clave del host. También podría reponer a la vez los dos archivos de permisos con QAP parado. Esto protege de errores y desvíos de la IA, no de un programa malicioso.
 4. **Sin formularios en `claude -p`:** se cancelan, así que no se concede nada.
 5. Los formularios antiguos (carpeta, exploración, reglas) no fijan límite y caducan al minuto por defecto del SDK. Los nuevos esperan 30 minutos.
+6. **Versión.** El servidor rechaza Claude Code anterior a 2.1.295, porque ahí un fallo del hook dejaría pasar la llamada.
+7. **Contraseñas nuevas.** Hasta que exista la vía del chat, el plugin no puede guardar una contraseña ni entrar a mano: solo usar una ya guardada.
 
 ## Qué se probó
 
-`node plugins/qap/pruebas/recorrido-roles.mjs` arranca las cuatro conexiones del plugin contra una aplicación local y simula las respuestas de la persona. Impide abrir ventanas y cuenta los intentos: ninguno. Pasan el reparto por roles, la ejecución de una comprobación, y conceder, rechazar y retirar permisos.
+`node plugins/qap/pruebas/recorrido-roles.mjs` arranca las cuatro conexiones del plugin contra una aplicación local y simula las respuestas de la persona. Impide abrir ventanas y cuenta los intentos: ninguno. Pasan el reparto por roles, la ejecución de una comprobación, conceder, rechazar y retirar permisos, los intentos de colar texto en el formulario, el borrado del proyecto y un programa sin formularios. `packages/mcp/src/__tests__/roles.test.ts` cubre el resto.
 
 Sin probar: la conversación real dentro de Claude Code (que la skill se active, que los subagentes se lancen y cómo se ve el formulario). Un proceso lanzado desde la aplicación no puede usar su inicio de sesión.
 
-Lo que el recorrido mostró del motor actual, y no resuelve esta fase:
+El recorrido explora primero y después documenta y prueba:
 
-- Tras `qap_discover` de un módulo, la ficha nueva sale sin controles y ya no se puede proponer ni aprobar la comprobación. Rompe «explora y luego prueba».
-- Guardar reglas de un módulo recién explorado se bloquea (`legacy_interview_unavailable`, `unbound`). El documentador solo puede guardar texto con `qap_context_ingest`.
-- El resultado de una prueba es estructural; el veredicto funcional sale `indeterminate`.
+- Lo que el documentador aprende se guarda como «observado, por confirmar». No es una regla ni sirve como resultado esperado. Se lee con `qap_rules_set` y `rule_resolution.action = list`, en `observed_knowledge`.
+- Con lo explorado en un módulo, QAP propone comprobar que un control visto sigue visible. Si el módulo ya tiene reglas confirmadas, los casos salen de ellas.
+- El resultado de esa prueba es estructural; el veredicto funcional sale `indeterminate`.
+- Si se confirma un selector equivocado para un caso, ese caso ya no puede aprobarse: hay que proponer otro.
 
 ## Instalación
 

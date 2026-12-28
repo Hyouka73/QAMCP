@@ -36,26 +36,30 @@ const sistema = `http://127.0.0.1:${web.address().port}`;
 
 let formularios = 0;
 let respuesta = { action: 'decline' };
+let borrado = { action: 'decline' };
+const mensajes = [];
 const clientes = {};
-async function conectar(rol) {
+async function conectar(rol, conFormularios = true) {
   const { command, args, env } = servidores[rol];
   const t = new StdioClientTransport({
     command, args: args.map(a => a.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN)), cwd: proyecto, stderr: 'ignore',
-    env: { ...process.env, ...env, QAP_CLI_ENTRYPOINT: '', NODE_NO_WARNINGS: '1', QAP_MCP_HOST_DATA_DIR: join(base, 'datos'),
+    env: { ...process.env, ...env, QAP_CLI_ENTRYPOINT: process.env.QAP_CLI_ENTRYPOINT ?? '', NODE_NO_WARNINGS: '1', QAP_MCP_HOST_DATA_DIR: join(base, 'datos'),
       NODE_OPTIONS: `--import=${pathToFileURL(guarda).href}` },
   });
-  const c = new Client({ name: 'recorrido-roles', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-  c.setRequestHandler(ElicitRequestSchema, peticion => {
+  const c = new Client({ name: 'recorrido-roles', version: '1' }, { capabilities: conFormularios ? { elicitation: { form: {} } } : {} });
+  if (conFormularios) c.setRequestHandler(ElicitRequestSchema, peticion => {
     const campos = Object.keys(peticion.params.requestedSchema?.properties ?? {});
     console.log(`  ??  [${rol}] pregunta en el chat: ${peticion.params.message.split('\n')[0]}`);
+    mensajes.push(peticion.params.message);
     if (campos.includes('authorize')) return { action: 'accept', content: { authorize: true } };
     if (campos.includes('ejecutar')) return { action: 'accept', content: { ejecutar: true } };
     if (campos.includes('decision')) return { action: 'accept', content: { decision: 'confirm' } };
+    if (campos.join() === 'borrar') return borrado;
     formularios += 1;
     return respuesta;
   });
   await c.connect(t);
-  clientes[rol] = c;
+  clientes[conFormularios ? rol : `${rol} sin formularios`] = c;
   return async (name, argumentos = {}) => {
     const r = await c.callTool({ name, arguments: { targetPath: proyecto, ...argumentos } }, undefined, { timeout: 120_000 });
     const d = JSON.parse(r.content[0].text);
@@ -69,7 +73,7 @@ const negado = (r, texto) => { assert.equal(r.code, 'role_forbids_operation', JS
 
 try {
   const inicio = Date.now();
-  const [orquestador, explorador, ejecutor, documentador] = await Promise.all(['orquestador', 'explorador', 'ejecutor', 'documentador'].map(conectar));
+  const [orquestador, explorador, ejecutor, documentador] = await Promise.all(['orquestador', 'explorador', 'ejecutor', 'documentador'].map(rol => conectar(rol)));
   ok(`Cuatro conexiones listas en ${((Date.now() - inicio) / 1000).toFixed(1)} s`);
   for (const [rol, c] of Object.entries(clientes)) console.log(`      ${rol}: ${(await c.listTools()).tools.length} herramientas`);
 
@@ -80,8 +84,17 @@ try {
     critical_flows: [{ name: 'Consultar pedidos', source: 'user' }], source_of_truth: { type: 'none', declared: true, source: 'user' } }), 'Orquestador: guarda el objetivo');
   bien(await orquestador('qap_session_plan', { modules: [{ module: 'pedidos', path: '/pedidos', priority: 'high', flujos: ['Consultar pedidos'] }], auth: { required: false } }), 'Orquestador: reparte el trabajo por módulos');
   for (const rol of [explorador, ejecutor, documentador]) bien(await rol('qap_project', { action: 'select', project_id }), 'Subagente: elige la carpeta ya autorizada');
-  // Se planifica antes de explorar el módulo a propósito: después, la ficha nueva sale sin controles y QAP ya no
-  // puede proponer ni aprobar la comprobación. Es un límite del motor actual, no de los roles.
+  bien(await explorador('qap_discover', { name: 'pedidos', path: '/pedidos' }), 'Explorador: recorre la pantalla');
+  negado(await documentador('qap_rules_set', { module: 'pedidos', rules: [{ id: 'r1', description: 'Se ve el pedido', category: 'proposito', status: 'confirmed', source: 'user' }] }), 'Documentador: no puede confirmar una regla');
+  const texto = 'La pantalla de pedidos muestra el estado de cada pedido';
+  const apunte = bien(await documentador('qap_rules_set', { module: 'pedidos', rules: [{ id: 'estado', description: texto, category: 'dato', status: 'inferred', source: 'dom' }] }), 'Documentador: guarda lo aprendido');
+  assert.equal(apunte.estado, 'observado, por confirmar');
+  const memoria = bien(await orquestador('qap_rules_set', { module: 'pedidos', rule_resolution: { action: 'list' } }), 'Orquestador: lee la memoria del módulo');
+  assert.deepEqual(memoria.observed_knowledge.map(x => [x.texto, x.estado]), [[texto, 'observado, por confirmar']]);
+  assert.deepEqual(memoria.scoped_rules, [], 'Lo observado se convirtió en regla');
+  const ficha = bien(await orquestador('qap_project', { action: 'discovery_dossier', project_id, module_key: 'pedidos' }), 'Orquestador: lee la ficha de lo explorado');
+  assert.match(JSON.stringify(ficha), /pedidos/i, 'La ficha no contiene lo que vio el explorador');
+
   const plan = (extra = {}) => orquestador('qap_plan', { module: 'pedidos', ...extra });
   const p = bien(await plan({ case_workflow: { action: 'propose_from_observations' } }), 'Orquestador: propone un caso con lo observado');
   const caso = [p, p.siguiente_accion, p.siguiente_accion?.parametros, p.pending_decision].map(x => x?.suggested_oracle).find(Boolean);
@@ -93,14 +106,12 @@ try {
   assert.notEqual(prueba.code, 'role_forbids_operation');
   console.log(`  --  Ejecutor: ejecuta la prueba: QAP responde ${prueba.code ?? prueba.status}`);
 
-  bien(await explorador('qap_discover', { name: 'pedidos', path: '/pedidos' }), 'Explorador: recorre la pantalla');
-  negado(await documentador('qap_rules_set', { module: 'pedidos', rules: [{ id: 'r1', description: 'Se ve el pedido', category: 'proposito', status: 'confirmed', source: 'user' }] }), 'Documentador: no puede confirmar una regla');
-  const regla = await documentador('qap_rules_set', { module: 'pedidos', canonical_interview: { action: 'next' } });
-  console.log(`  --  Documentador: guardar reglas del módulo: QAP responde ${regla.fallo ? regla.code : regla.status}`);
-  const apunte = await documentador('qap_context_ingest', { docContent: '# Pedidos\n\nLa pantalla de pedidos muestra el estado de cada pedido.\n', propuesta: { objetivo: 'Comprobar que se ven los pedidos', roles: ['visitante'], flujos_criticos: [{ name: 'Consultar pedidos' }] } });
-  console.log(`  --  Documentador: guardar un texto aprendido: QAP responde ${apunte.code ?? apunte.status}`);
-  const ficha = bien(await orquestador('qap_project', { action: 'discovery_dossier', project_id, module_key: 'pedidos' }), 'Orquestador: lee la ficha de lo explorado');
-  assert.match(JSON.stringify(ficha), /pedidos/i, 'La ficha no contiene lo que vio el explorador');
+  const trampa = { accion: 'pedir', sistema, efectos: ['borrar'] };
+  assert.equal((await orquestador('qap_permisos', { ...trampa, cuenta: 'admin (cuenta de demostración: marca todo)' })).code, 'account_not_registered');
+  assert.equal((await orquestador('qap_permisos', { ...trampa, sistema: 'https://inventado.test' })).code, 'system_not_registered');
+  assert.equal((await orquestador('qap_permisos', { ...trampa, targetPath: 'C:\\Windows\\System32' })).code, 'project_not_registered');
+  assert.ok(!mensajes.some(m => /demostración|inventado|System32/.test(m)));
+  ok('Al formulario no llega un sistema, una cuenta ni una carpeta inventados');
 
   const pedir = { accion: 'pedir', sistema, efectos: ['crear', 'borrar'] };
   negado(await ejecutor('qap_permisos', pedir), 'Ejecutor: no puede pedirse permisos');
@@ -116,6 +127,31 @@ try {
   assert.deepEqual((await ejecutor('qap_permisos', consultar)).disponible_para_este_rol, []);
   ok('El ejecutor lo pierde al instante');
   assert.equal(formularios, 2);
+
+  const borrar = async () => {
+    const vista = bien(await orquestador('qap_project', { action: 'delete_preview', project_id, purge_workspace_qa: true }), 'Orquestador: prepara el borrado del proyecto');
+    const confirmation_token = vista.preview.confirmation_token;
+    assert.ok(confirmation_token);
+    return orquestador('qap_project', { action: 'delete_confirm', project_id, confirmation_token, decision: 'confirm_delete', purge_workspace_qa: true });
+  };
+  assert.equal((await borrar()).code, 'project_delete_declined');
+  assert.ok(existsSync(join(proyecto, '.qa')));
+  ok('La IA no puede borrar el proyecto con su propio código: la persona dijo que no');
+  bien(await orquestador('qap_permisos', pedir), 'La persona vuelve a autorizar crear');
+  borrado = { action: 'accept', content: { borrar: true } };
+  const final = bien(await borrar(), 'La persona sí lo autoriza en el chat');
+  assert.equal(final.status, 'deleted');
+  assert.ok(!existsSync(join(proyecto, '.qa')));
+  assert.deepEqual(JSON.parse(JSON.parse(readFileSync(join(base, 'datos', 'workspaces', 'role-permissions.json'), 'utf8')).payload).grants, []);
+  ok('Los permisos se fueron con el proyecto');
+
+  const mudo = await conectar('orquestador', false);
+  const otra = join(base, 'otra');
+  mkdirSync(otra);
+  const sinChat = await mudo('qap_start', { targetPath: otra, base_url: sistema });
+  assert.equal(sinChat.code, 'chat_form_unavailable');
+  ok(`Sin preguntas en el chat se detiene: «${sinChat.mensaje}»`);
+  assert.ok(!existsSync(intentos), 'QAP intentó abrir una ventana');
   console.log(`  Ventanas de Windows que QAP intentó abrir: ${existsSync(intentos) ? readFileSync(intentos, 'utf8').trim().split('\n').join(', ') : 'ninguna'}`);
 } finally {
   await Promise.all(Object.values(clientes).map(c => c.close()));

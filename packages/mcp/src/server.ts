@@ -149,6 +149,8 @@ import { isObservedRuleBatch, saveObservedKnowledge } from './handlers/observed-
 import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
 import { PermissionStore } from './roles/permission-store.js';
 import { parseRole } from './roles/policy.js';
+import { noWindowAccessAuthorizer, noWindowLogin, noWindowPrompt, noWindowWorkspaceAuthorizer } from './roles/no-windows.js';
+import { projectDirectory } from './roles/project-directory.js';
 import { RoleTransport } from './roles/role-transport.js';
 import { acknowledgeProjectInitialization, ProjectOperationError, ProjectReset, readProjectResetState, type ResetAuthorizer } from './project-reset.js';
 import { windowsProjectResetAuthorizer } from './project-reset-dialog.js';
@@ -331,6 +333,8 @@ export interface McpServerOptions extends StateDependencies {
   readonly handlers?: readonly IMcpToolHandler[];
   readonly workspaceAuthorizer?: IWorkspaceAuthorizer;
   readonly preferHostWorkspaceAuthorizer?: boolean;
+  /** El servidor no puede abrir ninguna ventana: ni navegador visible para entrar ni diálogo de contraseña. */
+  readonly noWindows?: boolean;
   readonly configuredWorkspaceRoot?: string;
   readonly configuredWorkspaceRootUnavailable?: { readonly rawPath: string; readonly reason: string };
   readonly multiProjectRuntime?: boolean;
@@ -395,6 +399,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   const provisionAuthorizer = options.interactiveAccessAuthorizer || options.discoveryAuthorizer || options.interactiveAccessEnabled
     ? new ClientElicitationDiscoveryAuthorizer(serverProvider, options.interactiveAccessAuthorizer ?? options.discoveryAuthorizer, authorizationDiagnosticSink)
     : undefined;
+  const visibleLogin = options.noWindows ? noWindowLogin : undefined;
+  const secretWindow = options.noWindows ? noWindowPrompt : undefined;
   const preparationCommand = `"${process.execPath}" "${resolveHelperScriptPath('qap-authorize-workspace.mjs')}" <workspace-absoluto>`;
   const configuredRoots = [...(options.projectRoots ?? (options.clientWorkspaceRoots ? [] : [process.cwd()]))];
   const pendingDeleteCleanup = new Map<string, { root: string; token: string; receipt: unknown; cleaned: boolean }>();
@@ -605,8 +611,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     ? new InteractiveAccess(
         dependencies,
         provisionAuthorizer ?? discoveryAuthorizer,
-        undefined,
-        undefined,
+        visibleLogin,
+        secretWindow,
         interactivePolicy
       )
     : undefined;
@@ -620,8 +626,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     ? new InteractiveAccess(
         dependencies,
         provisionAuthorizer,
-        undefined,
-        undefined,
+        visibleLogin,
+        secretWindow,
         interactivePolicy
       )
     : undefined;
@@ -5579,11 +5585,14 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
     ? { options, close: () => undefined }
     : await loadHostComposition();
   try {
-    let current: Server | undefined;
+    const connected: { server?: Server } = {};
     const server = createMcpServer(role
-      ? { ...composition.options, testAuthorizer: new ChatTestAuthorizer(() => current) }
+      ? {
+        ...composition.options, noWindows: true, preferHostWorkspaceAuthorizer: false, workspaceAuthorizer: noWindowWorkspaceAuthorizer,
+        interactiveAccessAuthorizer: noWindowAccessAuthorizer, testAuthorizer: new ChatTestAuthorizer(() => connected.server),
+      }
       : composition.options);
-    current = server;
+    connected.server = server;
     let shuttingDown = false;
     const orderlyShutdown = async (origin: string) => {
       if (shuttingDown) return;
@@ -5625,7 +5634,10 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
     });
 
     const stdio = new StdioServerTransport();
-    await server.connect(role ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env), server) : stdio);
+    const service = composition.options.applicationService;
+    if (role && !service) throw new Error('QAP_ROLE necesita el registro de proyectos de QAP.');
+    await server.connect(role && service
+      ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env), server, projectDirectory(service)) : stdio);
     console.error('[QAP MCP Server] Stdio ready', {
       pid: process.pid,
       build: process.env.QAP_BUILD_REVISION ?? 'development',

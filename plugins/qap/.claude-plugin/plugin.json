@@ -4,6 +4,7 @@
   "description": "QA conversando: un orquestador que reparte el trabajo entre subagentes para explorar, ejecutar y documentar, con permisos que hace cumplir el servidor de QAP.",
   "author": { "name": "QAP" },
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.295" },
   "userConfig": {
     "qap_cli": {
       "type": "string",
