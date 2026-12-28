@@ -214,6 +214,8 @@ export class BlackBoxCrawler {
         const audits = await context.newCDPSession(page);
         audits.on('Audits.issueAdded', ({ issue }) => {
           const detail = issue.details.contentSecurityPolicyIssueDetails;
+          // The policy stays as it is. Without this the page looks empty and nothing says why.
+          if (detail?.contentSecurityPolicyViolationType === 'kEvalViolation' && !detail.isReportOnly && !result.warnings.includes('INVENTORY_PAGE_CODE_NOT_RUN')) result.warnings.push('INVENTORY_PAGE_CODE_NOT_RUN');
           if (!detail?.blockedURL || detail.isReportOnly || !/^(?:connect|script|style|frame|worker)-src/.test(detail.violatedDirective)) return;
           let address: URL;
           try { address = new URL(detail.blockedURL); } catch { return; }
@@ -442,6 +444,7 @@ export class BlackBoxCrawler {
             if (inventory) continue;
           }
           const dom = await extractDom(page, limits.max_elements);
+          if (inventory && dom.denied) { route.state = 'blocked'; route.reason = 'ACCESS_DENIED'; continue; }
           Object.assign(dom, redacted({ controls: dom.controls, menus: dom.menus, headings: dom.headings, forms: dom.forms }, redact));
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
           if (onErrorPage()) throw new Error('NAVIGATION_FAILED');

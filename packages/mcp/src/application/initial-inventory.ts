@@ -127,7 +127,7 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
   const incomplete = Boolean(dossier?.inventory?.truncated || unopened?.total || dossier?.inventory?.restricted_routes ||
     routes.some(route => route.state !== 'visited' && route.state !== 'redirected') ||
     dossier?.views.some(view => view.truncated || view.state === 'loading_or_script_dependent') ||
-    dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' ||
+    dossier?.limitations.some(limitation => limitation === 'INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST' || limitation === 'INVENTORY_PAGE_CODE_NOT_RUN' ||
       limitation === 'INVENTORY_API_OUTSIDE_ALLOWLIST'));
   return {
     state: authRequired || !visited ? 'BLOCKED' as const : incomplete ? 'PARTIAL_READY' as const : 'READY' as const,

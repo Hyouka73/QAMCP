@@ -363,6 +363,7 @@ export function unopenedMenu(dossier: DiscoveryDossierCanonical) {
     !menuFound ? 'QAP no reconoció ningún menú en las páginas que leyó.' : '',
     outside ? `Fuera del menú, una misma página llega a tener ${outside} ${outside === 1 ? 'botón o elemento parecido' : 'botones o elementos parecidos'} que QAP no pulsó.` : '',
     dataBlocked ? `Las páginas pidieron datos que no llegaron${dossier.inventory?.blocked_requests ? ` (${dossier.inventory.blocked_requests.total} peticiones)` : ''}, así que puede faltar parte de su menú o de su contenido.` : '',
+    dossier.limitations.includes('INVENTORY_PAGE_CODE_NOT_RUN') ? 'Parte de las páginas no llegó a mostrarse: su código genera más código al abrirse y QAP no lo permite. Lo que falte ahí no se vio.' : '',
   ].filter(Boolean).join(' ');
   return { items: [...items.values()], total, unnamed: unnamed + uncounted, outside, menuFound, dataBlocked, notice };
 }
