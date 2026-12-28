@@ -13,7 +13,7 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - Las contraseñas guardadas con la 2.1.2 no se encuentran: hay que volver a guardarlas.
 - `auth add` exige `--username` en los perfiles nuevos. Antes ponía `user`.
 - `discover --phase navigate` está deshabilitado. `--phase repo-map` y `--amend` exigen un módulo descubierto con la herramienta MCP `qap_discover`.
-- `run` ejecuta el plan vigente mediante el servidor MCP, imprime una línea JSON por módulo y termina con los códigos 0 y 10 a 18.
+- `run` ejecuta el plan vigente mediante el servidor MCP, imprime una línea JSON por módulo y termina con los códigos 0 y 10 a 18. Una comprobación de estructura termina con 16 si pasa y con 10 si falla; el 0 queda reservado a un veredicto funcional.
 - `serve` y `report --serve` exigen `QAP_VIEWER_ACCESS_TOKEN`, escuchan en `127.0.0.1` y son de solo lectura.
 - `prune --older-than-days` también elimina ejecuciones de `.qa/executions/`. `0` ya no equivale a 30 días y un valor no válido es un error.
 - `prune --max-bytes` solo elimina videos y trazas. `0` ya no equivale a no indicar cuota.
