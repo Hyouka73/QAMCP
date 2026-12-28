@@ -51,6 +51,9 @@ export interface SiteGrant extends PermissionScope {
   /** En céntimos. */
   readonly perOperation: string;
   readonly perTest: string;
+  /** Entre todas las pruebas, mientras dure este permiso. */
+  readonly total: string;
+  readonly spent: string;
   /** La dirección real que dijo la persona, o `null` si no existe. */
   readonly production: string | null;
   readonly sign: TestSign;
@@ -74,11 +77,13 @@ interface State {
 const EMPTY: State = { grants: [], flows: [], sites: [] };
 const LOCK_WAIT_MS = 2000;
 const REREAD_WAIT_MS = 25;
+const BUSY_TRIES = 5;
 /** Cada cuánto se guarda la hora vista al consultar. */
 const CLOCK_STEP_MS = 60_000;
 const digestOf = (text: string) => createHash('sha256').update(text).digest('hex');
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
 const isEffect = (value: unknown): value is Effect => EFFECTS.some(effect => effect === value);
+const spentOn = (sites: readonly SiteGrant[], origin: string) => sites.filter(item => item.origin === origin).reduce((sum, item) => sum + BigInt(item.spent), 0n);
 const isCents = (value: unknown): value is string => typeof value === 'string' && /^\d{1,17}$/.test(value);
 const isScope = (value: Record<string, unknown>) =>
   typeof value.projectId === 'string' && typeof value.origin === 'string' && (value.account === null || typeof value.account === 'string');
@@ -94,7 +99,7 @@ const isFlow = (value: unknown): value is FlowGrant => record(value) && isScope(
 const isSign = (value: unknown): value is TestSign => record(value) && typeof value.text === 'string' &&
   (value.kind === 'nombre' || (value.kind === 'aviso' && typeof value.page === 'string' && typeof value.selector === 'string'));
 const isSite = (value: unknown): value is SiteGrant => record(value) && isScope(value) && typeof value.siteId === 'string' && Number.isFinite(value.grantedAt) &&
-  Number.isFinite(value.expiresAt) && typeof value.currency === 'string' && isCents(value.perOperation) && isCents(value.perTest) &&
+  Number.isFinite(value.expiresAt) && typeof value.currency === 'string' && isCents(value.perOperation) && isCents(value.perTest) && isCents(value.total) && isCents(value.spent) &&
   (value.production === null || typeof value.production === 'string') && isSign(value.sign);
 
 const sameScope = (one: PermissionScope, other: PermissionScope) =>
@@ -128,10 +133,25 @@ export class PermissionStore {
     try { await this.vault.read(); return true; } catch { return false; }
   }
 
-  private parse(anchor: Anchor | undefined): State | undefined {
+  /** En Windows, un antivirus o un indexador puede tener el archivo abierto un instante. Eso no es que falte ni que lo cambiaran. */
+  private async patiently<T>(work: () => T): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try { return work(); }
+      catch (error) {
+        if (attempt === BUSY_TRIES || !['EPERM', 'EACCES', 'EBUSY'].includes(String((error as NodeJS.ErrnoException).code))) throw error;
+        await new Promise(done => setTimeout(done, REREAD_WAIT_MS * 2 ** attempt));
+      }
+    }
+  }
+  private async text(): Promise<string | undefined> {
+    try { return await this.patiently(() => readFileSync(this.file, 'utf8')); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
+  }
+
+  private parse(anchor: Anchor | undefined, text: string | undefined): State | undefined {
     if (!anchor) return EMPTY;
+    if (text === undefined) return undefined;
     try {
-      const text = readFileSync(this.file, 'utf8');
       if (digestOf(text) !== anchor.digest) return undefined;
       const { grants, flows, sites = [] } = JSON.parse(text) as Record<string, unknown>;
       return Array.isArray(grants) && grants.every(isGrant) && Array.isArray(flows) && flows.every(isFlow) &&
@@ -144,7 +164,7 @@ export class PermissionStore {
     for (let attempt = 0; ; attempt += 1) {
       let anchor: Anchor | undefined;
       try { anchor = await this.vault.read(); } catch { return { ...EMPTY, withdrawn: randomUUID() }; }
-      const state = this.parse(anchor);
+      const state = this.parse(anchor, await this.text().catch(() => undefined));
       // Otro proceso puede estar entre sus dos escrituras: se mira de nuevo antes de negar.
       if (state || attempt === 3) {
         const alive = this.alive(state ?? EMPTY, this.now(anchor));
@@ -175,10 +195,11 @@ export class PermissionStore {
         const anchor = await this.vault.read();
         const now = this.now(anchor);
         const current = anchor?.withdrawn ?? '';
-        const next = change(this.alive(this.parse(anchor) ?? EMPTY, now), current, now);
+        // Si no se puede leer, falla: seguir como si no hubiera permisos los borraría todos.
+        const next = change(this.alive(this.parse(anchor, anchor && await this.text()) ?? EMPTY, now), current, now);
         const text = JSON.stringify(next.state);
         await this.vault.write({ digest: digestOf(text), withdrawn: next.withdrawn ?? current, clock: now });
-        atomicWritePrivateFile(this.file, text);
+        await this.patiently(() => { atomicWritePrivateFile(this.file, text); });
       } finally { release(); }
     };
     const result = (queues.get(this.file) ?? Promise.resolve()).then(work, work);
@@ -237,20 +258,23 @@ export class PermissionStore {
       const spent = found.actions.reduce((sum, item, at) => (item.used && at !== index ? sum + BigInt(item.amount ?? 0) : sum), 0n);
       const amount = BigInt(action.amount ?? 0);
       if (amount > BigInt(site.perOperation) || spent + amount > BigInt(site.perTest)) fail('over_limit');
+      if (spentOn(state.sites, site.origin) + (action.used ? 0n : amount) > BigInt(site.total)) fail('over_limit');
     }
     return { found, action };
   }
 
   /** Sustituye al que hubiera; las pruebas preparadas con el anterior dejan de valer. */
-  grantSite(scope: PermissionScope, site: Omit<SiteGrant, keyof PermissionScope | 'grantedAt' | 'expiresAt'>, ttlMs: number, mark: string): Promise<void> {
+  grantSite(scope: PermissionScope, site: Omit<SiteGrant, keyof PermissionScope | 'grantedAt' | 'expiresAt' | 'spent'>, ttlMs: number, mark: string): Promise<void> {
     return this.update((state, withdrawn, now) => {
       if (withdrawn !== mark) throw new Error('permission_withdrawn_meanwhile');
       return { state: { ...this.withoutSite(state, scope), sites: [...state.sites.filter(item => !sameScope(item, scope)),
-        { projectId: scope.projectId, origin: scope.origin, account: scope.account, ...site, grantedAt: now, expiresAt: now + ttlMs }] } };
+        { projectId: scope.projectId, origin: scope.origin, account: scope.account, ...site, spent: '0', grantedAt: now, expiresAt: now + ttlMs }] } };
     });
   }
 
   async site(scope: PermissionScope): Promise<SiteGrant | undefined> { return (await this.read()).sites.find(item => sameScope(item, scope)); }
+  /** Lo gastado en un sistema con los permisos que siguen vigentes, desde cualquier carpeta o cuenta. */
+  async spentOn(origin: string): Promise<bigint> { return spentOn((await this.read()).sites, origin); }
 
   /** Se van el sitio, sus pruebas y los tipos de acción que se dieron para ellas. Los formularios abiertos ya no conceden. */
   revokeSite(scope: PermissionScope): Promise<void> {
@@ -268,7 +292,10 @@ export class PermissionStore {
     return this.update(state => {
       const { found, action } = this.permitted(state, role, scope, flow, index);
       if (action.used) throw new Error('action_already_used' satisfies ReserveCode);
-      return { state: { ...state, flows: state.flows.map(item => item !== found ? item
+      return { state: { ...state,
+        // En la misma escritura que la gasta, y salga como salga.
+        sites: state.sites.map(item => item.siteId !== found.siteId ? item : { ...item, spent: String(BigInt(item.spent) + BigInt(action.amount ?? 0)) }),
+        flows: state.flows.map(item => item !== found ? item
         : { ...item, actions: item.actions.map((entry, at) => at === index ? { ...entry, used: true } : entry) }) } };
     });
   }

@@ -64,7 +64,7 @@ Se piden en dos formularios separados. Unirlos llevaría a aceptar los topes sin
 
 El permiso de la prueba guarda el identificador del permiso del sitio con el que se preparó. Si ese se retira, caduca o se sustituye por otro, la prueba deja de valer y hay que prepararla de nuevo.
 
-Se comprueban al preparar la lista, al gastar cada acción (en la misma escritura que la descuenta) y justo antes de pulsar. Al aprobar el caso se mira solo la dirección y el interruptor, porque ahí aún no hay permiso del sitio.
+Se comprueban al preparar la lista, al gastar cada acción (en la misma escritura que la descuenta) y justo antes de pulsar. Al aprobar el caso se miran solo los interruptores, la dirección y que no sea producción, porque ahí aún no hay permiso del sitio.
 
 ## 3. Topes de importe
 
@@ -77,7 +77,7 @@ Se comprueban al preparar la lista, al gastar cada acción (en la misma escritur
 
 Superar un tope se dice **antes** de preguntar, al preparar. Volver a comprobarlo al gastar es la segunda barrera.
 
-No hay tope por día: cada prueba exige su propia lista aceptada. Si se quiere, se añade con el mismo registro.
+Hay un tercer tope, **entre todas las pruebas mientras dure el permiso**, porque varias listas aceptadas podrían sumar más que el tope por prueba. Se compara con lo gastado en ese sistema desde cualquier carpeta, con los permisos que sigan vigentes. Lo gastado se anota en la misma escritura que gasta la acción, salga como salga. Un permiso nuevo empieza su cuenta en cero.
 
 ## 4. Producción queda cerrada
 
@@ -88,11 +88,11 @@ No hay tope por día: cada prueba exige su propia lista aceptada. Si se quiere, 
 | Señal | Efecto |
 |---|---|
 | La dirección es la que la persona dijo que es la real | Cerrado |
-| El entorno está registrado en QAP como producción | Cerrado |
+| La dirección está registrada en QAP como producción, en este proyecto o en cualquier otro | Cerrado en todas las carpetas |
 | El nombre lleva `prod`, `produccion`, `live` o `www` como parte entera | Cerrado |
 | El nombre lleva una parte entera como `pruebas`, `test`, `qa`, `uat`, `staging`, `sandbox` o `dev` | A favor |
 | El nombre lleva `preprod` | No cuenta: suele estar conectado a servicios reales |
-| La pantalla enseña un aviso de pruebas («Ambiente de pruebas»). La IA solo dice dónde está; QAP lo lee y lo enseña en el formulario | A favor |
+| La pantalla enseña un aviso de pruebas («Ambiente de pruebas»). La IA solo dice dónde está; QAP lo lee y lo enseña en el formulario. La frase entera tiene que decir que el ambiente o el sistema es de pruebas: «Prueba gratis», «Cliente Prueba» o «Ambiente de prueba con datos productivos» no valen | A favor |
 | Ni el nombre ni un aviso | **No se sabe: cerrado** |
 
 - Hace falta la declaración de la persona **y** al menos una señal a favor. Una en contra gana siempre.
@@ -223,7 +223,7 @@ Los siete pasos son los del auditor (17:06 UTC del 28 de diciembre).
 
 **Orden de la primera vez**
 1. Alguien hace un pago y su reversa a mano, para saber que la reversa funciona.
-2. La persona da el permiso del sitio, con los dos topes iguales al importe mínimo.
+2. La persona da el permiso del sitio, con los tres topes iguales al importe mínimo.
 3. Se prepara una lista con dos acciones: pagar y revertir.
 4. Si el pago queda en duda, la reversa **no** se intenta y todo para.
 5. Si el pago sale y la reversa no, QAP dice primero que el pago sigue hecho, con su folio, para revertirlo a mano.

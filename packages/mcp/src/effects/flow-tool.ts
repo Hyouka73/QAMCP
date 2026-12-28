@@ -226,6 +226,7 @@ function withLog(store: PermissionStore, use: (log: OperationLog) => void): void
 }
 const publicSite = (site: SiteGrant | undefined) => (site ? { permiso: site.siteId, desde: new Date(site.grantedAt).toISOString(), hasta: new Date(site.expiresAt).toISOString(),
   maximo_operacion: `${canonicalAmount(BigInt(site.perOperation))} ${site.currency}`, maximo_prueba: `${canonicalAmount(BigInt(site.perTest))} ${site.currency}`,
+  maximo_total: `${canonicalAmount(BigInt(site.total))} ${site.currency}`, gastado: `${canonicalAmount(BigInt(site.spent))} ${site.currency}`,
   reconocido_por: site.sign.text, direccion_real: site.production ?? 'no existe' } : null);
 
 const tell = (item: Operation) => `${item.effect}${item.amount ? ` ${item.amount} ${item.currency}` : ''}${item.data.destino ? ` a ${item.data.destino}` : ''}${item.data.objeto ? ` sobre ${item.data.objeto}` : ''}, ` +
@@ -278,10 +279,11 @@ async function permitSite({ store, server, source, scope, folder, signal, browse
         direccion_real: { type: 'string', title: 'Escribe la dirección del sistema real, o «no existe»' },
         maximo_operacion: { type: 'string', title: 'Máximo por operación, como 100.00 (0: sin dinero)' },
         maximo_prueba: { type: 'string', title: 'Máximo por prueba, como 100.00' },
+        maximo_total: { type: 'string', title: 'Máximo entre todas las pruebas mientras dure el permiso, como 500.00' },
         moneda: { type: 'string', title: 'Moneda, con tres letras', minLength: 3, maxLength: 3 },
         sin_efectos_reales: { type: 'boolean', title: 'Los pagos, correos y mensajes de este sistema no llegan a bancos ni a personas reales', default: false },
         duracion: { type: 'string', title: 'Durante cuánto tiempo', enum: Object.keys(SITE_TIMES) },
-      }, required: ['direccion', 'direccion_real', 'maximo_operacion', 'maximo_prueba', 'moneda', 'sin_efectos_reales', 'duracion'] },
+      }, required: ['direccion', 'direccion_real', 'maximo_operacion', 'maximo_prueba', 'maximo_total', 'moneda', 'sin_efectos_reales', 'duracion'] },
     }, { signal, timeout: ANSWER_TIMEOUT_MS });
   } catch { return blocked('permission_not_answered', 'La pregunta se cerró sin respuesta. No se ha autorizado nada.'); }
   const said = answer.content;
@@ -291,15 +293,16 @@ async function permitSite({ store, server, source, scope, folder, signal, browse
   const production = saysNone(said.direccion_real) ? null : typedOrigin(said.direccion_real);
   if (production === undefined) return refuse('Falta la dirección del sistema real. Si no hay, se escribe «no existe».');
   if (production !== null && new URL(production).hostname === new URL(scope.origin).hostname) return blocked('production_closed', 'Esa es la dirección del sistema real. QAP no cambia nada en producción. No se ha concedido nada.');
-  const [perOperation, perTest] = [money(said.maximo_operacion), money(said.maximo_prueba)];
-  if (perOperation === undefined || perTest === undefined) return refuse('Los topes se escriben como 100.00.');
+  const [perOperation, perTest, total] = [said.maximo_operacion, said.maximo_prueba, said.maximo_total].map(money);
+  if (perOperation === undefined || perTest === undefined || total === undefined) return refuse('Los topes se escriben como 100.00.');
   if (perTest < perOperation) return refuse('El máximo por prueba no puede ser menor que el máximo por operación.');
+  if (total < perTest) return refuse('El máximo entre todas las pruebas no puede ser menor que el máximo por prueba.');
   const currency = String(said.moneda).toUpperCase();
   if (!Intl.supportedValuesOf('currency').includes(currency)) return refuse('La moneda son tres letras, como MXN.');
   const duration = String(said.duracion);
   if (!Object.hasOwn(SITE_TIMES, duration)) return refuse('Falta la duración.');
   const siteId = randomUUID();
-  try { await store.grantSite(scope, { siteId, currency, perOperation: String(perOperation), perTest: String(perTest), production, sign }, SITE_TIMES[duration], mark); }
+  try { await store.grantSite(scope, { siteId, currency, perOperation: String(perOperation), perTest: String(perTest), total: String(total), production, sign }, SITE_TIMES[duration], mark); }
   catch (error) {
     if (error instanceof Error && error.message === 'permission_withdrawn_meanwhile') return blocked(error.message, 'Los permisos se retiraron mientras se preguntaba. No se ha concedido nada.');
     throw error;
@@ -342,7 +345,9 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
   const site = external ? await store.site(scope) : undefined;
   if (external && !site) return blocked('site_not_authorized', 'La persona aún no ha permitido hacer pruebas con cambios en este sistema. Usa "permitir_sitio".');
   const charges = site ? chargesWithin(plan, site) : [];
-  const stop = site && (untrusted(folder) ?? doubtIn(log, scope, charges, plan));
+  const cost = charges.reduce((sum, item) => sum + item, 0n);
+  const spent = site ? await store.spentOn(scope.origin) : 0n;
+  const stop = site && (untrusted(folder) ?? (spent + cost > BigInt(site.total) ? blocked('over_limit', `Entre todas las pruebas ya se han gastado ${canonicalAmount(spent)} ${site.currency} en ${scope.origin}. Con esta serían ${canonicalAmount(spent + cost)} y el tope mientras dure el permiso es ${canonicalAmount(BigInt(site.total))}.`) : undefined) ?? doubtIn(log, scope, charges, plan));
   if (stop) return stop;
   const all = log.related(scope);
   // Una acción sobre lo creado se escribe igual cada vez, pero siempre es sobre algo nuevo: solo avisa el alta.
@@ -357,7 +362,8 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
       mode: 'form',
       message: `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}${site ? ' · NO está en este equipo' : ''}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n` +
         (site ? `Se reconoce como pruebas por ${site.sign.kind === 'nombre' ? 'su nombre' : 'su aviso'} («${site.sign.text}») y por lo que dijiste el ${new Date(site.grantedAt).toISOString().slice(0, 10)}.\n` +
-          `Topes: ${canonicalAmount(BigInt(site.perOperation))} por operación y ${canonicalAmount(BigInt(site.perTest))} por prueba, en ${site.currency}. Esta lista cuenta ${canonicalAmount(charges.reduce((sum, item) => sum + item, 0n))}.\n` : '') +
+          `Topes: ${canonicalAmount(BigInt(site.perOperation))} por operación y ${canonicalAmount(BigInt(site.perTest))} por prueba, en ${site.currency}. Esta lista cuenta ${canonicalAmount(cost)}.\n` +
+          `Entre todas las pruebas: gastado ${canonicalAmount(spent)} de ${canonicalAmount(BigInt(site.total))}.\n` : '') +
         `\n${list}\n\nLo que no esté en esta lista no se hará. Cada acción se hace una sola vez. El permiso caduca en 2 horas y puedes retirarlo antes. ` +
         'Al aceptar autorizas también esos tipos de acción en este sistema durante ese tiempo.' +
         (repeated.length ? `\nCUIDADO: esto ya se hizo o pudo hacerse antes. Si aceptas, se hará otra vez: ${repeated.slice(0, 5).map(item =>

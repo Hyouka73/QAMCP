@@ -9,7 +9,7 @@ export interface RegisteredProject {
   readonly folder: string;
   readonly origin: string;
   readonly accounts: readonly string[];
-  /** QAP lo tiene registrado como producción. */
+  /** QAP lo tiene registrado como producción, en este proyecto o en cualquier otro. */
   readonly production?: boolean;
 }
 
@@ -30,7 +30,7 @@ export function projectDirectory(service: QapApplicationService): ProjectDirecto
       const url = new URL(environment.base_url);
       if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return undefined;
       return {
-        projectId: project.project_id, folder: project.canonical_root, origin: url.origin, ...(environment.is_production ? { production: true } : {}),
+        projectId: project.project_id, folder: project.canonical_root, origin: url.origin, ...(environment.is_production || service.isProductionAddress(url.origin) ? { production: true } : {}),
         accounts: profiles.filter(profile => profile.env_id === environment.env_id && !profile.revoked_at &&
           ACCOUNT.test(profile.label) && sanitizeDossierText(profile.label) === profile.label).map(profile => profile.label),
       };

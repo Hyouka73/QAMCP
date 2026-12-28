@@ -1261,6 +1261,13 @@ export class QapApplicationService {
     }
   }
 
+  /** ¿Está este sistema registrado como producción en algún proyecto? Cuentan todos, también los borrados o de otra carpeta. */
+  isProductionAddress(address: string): boolean {
+    const host = (text: string) => { try { return new URL(text).hostname.replace(/\.$/, ''); } catch { return undefined; } };
+    const wanted = host(address);
+    return this.#store.all<{ base_url: string }>('SELECT base_url FROM environments WHERE is_production = 1').some(item => host(item.base_url) === wanted);
+  }
+
   upsertEnvironment(input: UpsertEnvironmentInput): EnvironmentRecord {
     this.assertActiveProject(input.projectId);
     const existing = this.#store.get<Record<string, unknown>>(

@@ -61,7 +61,7 @@ describe('acciones con efecto en un sistema que no está en este equipo', { time
   async function begin(name = NAMES[0], credentials = secret) {
     bank = await new EffectsBank().startAs(name, credentials);
     bank.payments.push({ folio: 'P-2000', importe: '1.00', destino: 'CR-1', referencia: 'manual', estado: 'Aplicado' });
-    site = { direccion: bank.origin, direccion_real: 'https://ejemplo.test', maximo_operacion: '500.00', maximo_prueba: '1000.00', moneda: 'MXN', sin_efectos_reales: true, duracion: '8 horas' };
+    site = { direccion: bank.origin, direccion_real: 'https://ejemplo.test', maximo_operacion: '500.00', maximo_prueba: '1000.00', maximo_total: '5000.00', moneda: 'MXN', sin_efectos_reales: true, duracion: '8 horas' };
   }
   beforeEach(async () => {
     base = mkdtempSync(join(tmpdir(), 'qap-sitio-'));
@@ -114,6 +114,7 @@ describe('acciones con efecto en un sistema que no está en este equipo', { time
     expect(forms[0]).toContain('Esto no autoriza ninguna acción');
     expect(forms[1]).toContain('NO está en este equipo');
     expect(forms[1]).toContain('Topes: 500.00 por operación y 1000.00 por prueba, en MXN. Esta lista cuenta 500.00.');
+    expect(forms[1]).toContain('Entre todas las pruebas: gastado 0.00 de 5000.00.');
     expect(forms[1]).toContain('tiene que encontrar «P-2000»');
     expect(operations(result)[0].datos).toMatchObject({ reconocido_por: 'pruebas' });
     const told = await flow('orquestador', { accion: 'consultar' });
@@ -142,7 +143,7 @@ describe('acciones con efecto en un sistema que no está en este equipo', { time
   it.each<[string, Step, string]>([
     ['otra dirección', { direccion: 'https://otra.ejemplo.test' }, 'site_answer_invalid'], ['http', { direccion: 'http://pruebas.ejemplo.test' }, 'site_answer_invalid'], ['otro puerto', { direccion: 'https://pruebas.ejemplo.test:1' }, 'site_answer_invalid'],
     ['la dirección vacía', { direccion: '' }, 'site_answer_invalid'], ['que no sabe cuál es la real', { direccion_real: 'no lo sé' }, 'site_answer_invalid'], ['que es la real', { direccion_real: 'https://pruebas.ejemplo.test/inicio' }, 'production_closed'],
-    ['un tope ilegible', { maximo_operacion: '1,00' }, 'site_answer_invalid'], ['un tope por prueba menor', { maximo_prueba: '100.00' }, 'site_answer_invalid'], ['una moneda inventada', { moneda: 'ZZQ' }, 'site_answer_invalid'],
+    ['un tope ilegible', { maximo_operacion: '1,00' }, 'site_answer_invalid'], ['un tope por prueba menor', { maximo_prueba: '100.00' }, 'site_answer_invalid'], ['un tope total menor', { maximo_total: '999.99' }, 'site_answer_invalid'], ['sin tope total', { maximo_total: '' }, 'site_answer_invalid'], ['una moneda inventada', { moneda: 'ZZQ' }, 'site_answer_invalid'],
     ['sin confirmar que no hay efectos reales', { sin_efectos_reales: false }, 'permission_declined'], ['sin duración', { duracion: 'Hasta que lo quite' }, 'permission_not_answered'],
   ])('no concede el sitio si la persona escribe %s', async (_name, change, code) => {
     site = { ...site, ...change };
@@ -158,8 +159,9 @@ describe('acciones con efecto en un sistema que no está en este equipo', { time
     for (const host of ['staging.ejemplo.dev', 'qa2.ejemplo.com', 'app-uat.ejemplo.com.mx', 'a.pruebas.ejemplo.com']) expect(nameSigns(`https://${host}`).test, host).toBeDefined();
     for (const host of ['ejemplo.dev', 'app.ejemplo.dev', 'preprod.ejemplo.com', 'qa.com.mx', 'contest.ejemplo.com', 'staging.com', 'demo.ejemplo.com']) expect(nameSigns(`https://${host}`).test, host).toBeUndefined();
     for (const host of ['www.ejemplo.com', 'qa-prod.ejemplo.com', 'pre-prod.ejemplo.com', 'produccion.qa.ejemplo.com']) expect(nameSigns(`https://${host}`).real, host).toBeDefined();
-    expect(['Ambiente de pruebas', 'Entorno QA'].map(saysTest)).toEqual([true, true]);
-    expect(['No es un ambiente de pruebas', 'Pruebas en producción', 'Datos reales de prueba', 'Bienvenido', ''].map(saysTest)).toEqual(Array(5).fill(false));
+    for (const text of ['Ambiente de pruebas', 'Entorno QA', 'AMBIENTE: STAGING', 'Este es un sistema de prueba.', 'Estás en el servidor de desarrollo', 'Test environment']) expect(saysTest(text), text).toBe(true);
+    for (const text of ['No es un ambiente de pruebas', 'Pruebas en producción', 'Datos reales de prueba', 'Bienvenido', '', 'Prueba gratis', 'Cliente Prueba', 'Pruebas', 'Ambiente de prueba con datos productivos', 'Sistema de prueba gratis',
+      'Prueba nuestro sistema', 'Prueba del sistema de pagos', 'Ambiente de preprod', 'Este ya no es un ambiente de pruebas', 'Ambiente de pruebas y producción']) expect(saysTest(text), text).toBe(false);
     expect([typedOrigin(' qa.ejemplo.test/entrar '), typedOrigin('https://ana@qa.ejemplo.test'), typedOrigin('no sé'), typedOrigin(7)]).toEqual(['https://qa.ejemplo.test', undefined, undefined, undefined]);
     expect([saysNone('No existe'), saysNone('no existe.'), saysNone('no lo sé'), saysNone('')]).toEqual([true, true, false, false]);
   });
@@ -316,6 +318,31 @@ describe('acciones con efecto en un sistema que no está en este equipo', { time
     now -= 9 * 60 * 60_000;
     expect(await ask()).toMatchObject({ code: 'site_not_authorized' });
     expect(bank.changes).toEqual([]);
+  });
+
+  it('varias pruebas aceptadas no suman más que el tope total, vengan de la carpeta que vengan', async () => {
+    // Se aceptan todas antes de gastar: el tope se mira en la misma escritura que gasta.
+    const [one, two] = ['proj-1', 'proj-2'].map(projectId => ({ projectId, origin: bank.origin, account: null }));
+    const limits = { siteId: 's1', currency: 'MXN', perOperation: '50000', perTest: '50000', total: '100000', production: null, sign: { kind: 'nombre', text: 'pruebas' } } as const;
+    await store.grantSite(one, limits, 60_000, await store.withdrawalMark());
+    await store.grantSite(two, { ...limits, siteId: 's2' }, 60_000, await store.withdrawalMark());
+    const lists = [[one, 's1', 50_000n], [two, 's2', 49_999n], [one, 's1', 2n], [two, 's2', 1n], [one, 's1', 1n]] as const;
+    for (const [at, [scope, siteId, amount]] of lists.entries()) await store.grantFlow(scope, { flowId: `f${at}`, digest: 'd', effects: ['pagar'], site: { siteId, amounts: [amount] } }, 50_000, await store.withdrawalMark());
+    const spend = (at: number) => store.reserve('ejecutor', lists[at][0], { flowId: `f${at}`, digest: 'd' }, 0).then(() => 'gastada', (error: Error) => error.message);
+    expect([await spend(0), await spend(1), await spend(2), await spend(3), await spend(4)]).toEqual(['gastada', 'gastada', 'over_limit', 'gastada', 'over_limit']);
+    // La que agotó el tope sigue valiendo hasta que se pulsa.
+    await store.stillPermitted('ejecutor', two, { flowId: 'f3', digest: 'd' }, 0);
+    expect(await store.spentOn(bank.origin)).toBe(100_000n);
+  });
+
+  it('con el tope total gastado, ni pregunta por otra prueba, tampoco desde otra carpeta', async () => {
+    site = { ...site, maximo_prueba: '500.00', maximo_total: '999.99' };
+    expect((await run()).casos).toMatchObject([{ resultado: 'pasa' }]);
+    await permit({}, { project: 'proj-2' });
+    forms = [];
+    for (const project of ['proj-1', 'proj-2']) expect(await ask({ project })).toMatchObject({ code: 'over_limit' });
+    expect(forms).toEqual([]);
+    expect((await flow('orquestador', { accion: 'consultar' })).permiso_del_sitio).toMatchObject({ maximo_total: '999.99 MXN', gastado: '500.00 MXN' });
   });
 
   it('dos carpetas hacia el mismo sistema no trabajan a la vez', async () => {

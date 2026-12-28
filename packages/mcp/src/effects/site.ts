@@ -37,11 +37,15 @@ export function nameSigns(origin: string): { readonly test?: string; readonly re
   return { ...(test ? { test } : {}), ...(real ? { real } : {}) };
 }
 
-/** ¿Dice este aviso que es un sistema de pruebas? «No es un ambiente de pruebas» también nombra las pruebas. */
-export const saysTest = (text: string): boolean => {
-  const said = parts(text);
-  return text.length <= 120 && said.some(part => TEST.has(part)) && !said.some(part => REAL.has(part) || /^(?:no|not|sin|real|reales)$/.test(part));
-};
+const PLACE = '(?:ambiente|entorno|sistema|servidor|sitio|instancia|environment|system|server|site|instance)';
+const OPENING = '(?:(?:este es|esto es|estas en|esta en|usted esta en|bienvenido al?|bienvenida al?|this is|you are in|you are on|welcome to) )?(?:(?:el|un|una|la|the|a|an) )?';
+const KIND = `(?:${[...TEST].join('|')})`;
+const NOTICE = new RegExp(`^${OPENING}(?:${PLACE} (?:(?:de|para) )?${KIND}|${KIND} ${PLACE})$`);
+/**
+ * ¿Dice este aviso, entero, que el sistema es de pruebas? Se compara la frase completa y no palabras sueltas: «Prueba gratis»,
+ * «Cliente Prueba» o «Ambiente de prueba con datos productivos» también hablan de pruebas. Ante otra frase, queda cerrado.
+ */
+export const saysTest = (text: string): boolean => text.length <= 120 && NOTICE.test(parts(text).join(' '));
 
 /** La dirección que escribió la persona, sin lo que no cambia el sistema. */
 export function typedOrigin(text: unknown): string | undefined {
