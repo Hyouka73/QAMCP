@@ -70,11 +70,13 @@ const decision = await authorizeEffect(server, store, role, known.scope, { effec
 
 ## Secretos en la memoria
 
-Antes de guardar reglas o documentos, el servidor revisa cada texto (`application/credential-text.ts`, `handlers/memory-guard.ts`):
+Hay un solo paso, a la entrada del servidor: ninguna herramienta recibe un texto sin revisar, lo guarde o no (`handlers/memory-guard.ts`, `application/credential-text.ts`). Lo único que no se lee como una frase son rutas, identificadores y selectores, en una lista cerrada. `memory-guard.test.ts` recorre todos los argumentos de todas las herramientas: uno nuevo queda revisado, y para excluirlo hay que declararlo ahí. El README que QAP lee solo pasa por el mismo filtro.
 
 - Si habla de contraseñas, NIP, CVV, códigos o accesos y contiene un valor, no se guarda. Ante la duda, se rechaza.
 - También se rechaza lo que contenga una contraseña de las cuentas del proyecto. La respuesta no dice cuál fue el motivo.
-- Las demás reglas del mismo envío se guardan. La respuesta trae `omitido` y `aviso`, y no es un error: el trabajo sigue.
+- En un lote de reglas, las demás se guardan. La respuesta trae `omitido` y `aviso`, y no es un error: el trabajo sigue. En las demás herramientas se rechaza la llamada entera y se dice en qué campo.
+- Las claves y los códigos de catálogo de un negocio (sucursal, producto, rastreo, SAT, unidad, moneda…), los números de cuenta, los folios y los importes no son secretos.
+- Un texto larguísimo se revisa por trozos, para que no bloquee el servidor.
 - En un documento se tapa solo la frase o la fila afectada con `[REDACTED]`. Ahí el criterio es algo más estrecho, para no romper textos largos: la palabra desconocida tiene que estar en el sitio del secreto («la clave girasol», «girasol como contraseña»), bajo un título o en una columna de contraseñas.
 
 Límites: la revisión se basa en un vocabulario en español e inglés. Puede rechazar una regla legítima con palabras poco comunes; basta con reescribirla. Y no reconoce una contraseña que sea una palabra corriente, en una frase que no hable de accesos, si QAP no la conoce.
@@ -108,7 +110,7 @@ La especificación de MCP prohíbe pedir contraseñas con un formulario (`form`)
 
 ## Qué se probó
 
-`node plugins/qap/pruebas/recorrido-roles.mjs` arranca las cuatro conexiones del plugin contra una aplicación local y simula las respuestas de la persona. Impide abrir ventanas y cuenta los intentos: ninguno. Pasan el reparto por roles, la ejecución de una comprobación, conceder, rechazar y retirar permisos, los intentos de colar texto en el formulario, las frases con secretos, el borrado del proyecto con rol y sin él, y un programa sin formularios. Las pruebas `roles`, `person-confirmation`, `credential-text`, `explore-remember-test` y `plugin-guard` de `packages/mcp` cubren el resto.
+`node plugins/qap/pruebas/recorrido-roles.mjs` arranca las cuatro conexiones del plugin contra una aplicación local y simula las respuestas de la persona. Impide abrir ventanas y cuenta los intentos: ninguno. Pasan el reparto por roles, la ejecución de una comprobación, conceder, rechazar y retirar permisos, los intentos de colar texto en el formulario, las frases con secretos, el borrado del proyecto con rol y sin él, y un programa sin formularios. Las pruebas `roles`, `person-confirmation`, `credential-text`, `memory-guard`, `explore-remember-test` y `plugin-guard` de `packages/mcp` cubren el resto.
 
 Sin probar: la conversación real dentro de Claude Code (que la skill se active, que los subagentes se lancen y cómo se ve el formulario). Un proceso lanzado desde la aplicación no puede usar su inicio de sesión.
 

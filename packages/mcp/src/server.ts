@@ -953,7 +953,18 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     };
     const operation = (async (): Promise<CallToolResult> => {
     const { name, arguments: { conversation_id, ...argsWithoutConversation } = {} } = request.params;
-    const rawArgs = request.params.arguments === undefined ? undefined : argsWithoutConversation;
+    let rawArgs = request.params.arguments === undefined ? undefined : argsWithoutConversation;
+    if (rawArgs) {
+      // Antes de nada: ninguna herramienta recibe, guarda ni anota un texto que lleve una credencial.
+      const folder = [rawArgs.targetPath, rawArgs.canonical_root].find((item): item is string => typeof item === 'string') ?? contextManager.getActiveContext()?.canonicalRoot;
+      const guarded = await withoutCredentials(name, rawArgs, applicationService, folder);
+      if ('refused' in guarded) {
+        request.params.arguments = {};
+        return canonicalResult(guarded.refused, guarded.isError);
+      }
+      rawArgs = guarded.args;
+      credentialNotice = guarded.notice;
+    }
     const sourceRef = rawArgs?.source_of_truth;
     if (name === 'qap_context_set' && ((typeof sourceRef === 'string' && sourceRef.trim()) || (sourceRef && typeof sourceRef === 'object' && 'ref' in sourceRef && sourceRef.ref && !/^doc-[a-f0-9]{8}$/.test(String(sourceRef.ref))))) {
       return canonicalResult({ status: 'error', code: 'direct_document_path_unavailable', error: 'La lectura directa de documentos por ruta no está disponible en este corte. Proporciona el contenido mediante docContent.' }, true);
@@ -2045,15 +2056,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     }
     // Legacy invocation boundary; removed incrementally when handlers migrate.
     /* eslint-disable @typescript-eslint/no-base-to-string, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any, @typescript-eslint/require-await, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-unsafe-return */
-    let args = (request.params.arguments || {}) as Record<string, unknown>;
-    if (name === 'qap_rules_set' || name === 'qap_context_ingest') {
-      // Último punto antes de escribir en la memoria: todas sus vías pasan por aquí.
-      const guarded = await withoutCredentials(name, args, applicationService, typeof args.targetPath === 'string' ? args.targetPath : undefined);
-      if ('refused' in guarded) return canonicalResult(guarded.refused, guarded.isError);
-      args = guarded.args;
-      request.params.arguments = args;
-      credentialNotice = guarded.notice;
-    }
+    const args = (request.params.arguments || {}) as Record<string, unknown>;
     const rootDir = args.targetPath ? resolve(String(args.targetPath)) : process.cwd();
     eventWorkspace ??= rootDir;
 

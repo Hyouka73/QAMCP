@@ -5,21 +5,40 @@
 const word = (alternatives: string) => new RegExp(`(?<![\\p{L}\\d])(?:${alternatives})(?![\\p{L}\\d])`, 'iu');
 
 /** Aquí una palabra normal ya puede ser el secreto. */
-const SECRET_NOUN = 'contrase(?:ñ|n)as?|claves?|passwords?|passwd|pass|pwd|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secret[oa]s?|secrets?|' +
+const SECRET_NOUN = 'contra(?:s|c)e(?:ñ|n|ni)as?|claves?|pass?words?|passwo?rd|pass?wd|passw?|p?a?sswd|ps?wd|psw|passphrases?|passcodes?|pins?|nips?|cvv2?|cvc2?|csc|otp|totp|tokens?|secret[oa]s?|secrets?|' +
   'preguntas? (?:secretas?|de seguridad)|credencial(?:es)?|credentials?|api[ _-]?keys?|llaves?|palabras? (?:clave|secreta)|frases? (?:de paso|semilla|secreta)|semillas?|' +
   '(?:c[oó]digos?|codes?) (?:de |del )?(?:un solo uso|verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|autorizaci[oó]n|activaci[oó]n|recuperaci[oó]n|sms|respaldo|desbloqueo|entrada)|' +
   '(?:verification|security|access|backup|recovery) codes?';
 const STRONG = word(SECRET_NOUN);
 /** Aquí solo cuenta algo con forma de valor: una cifra larga o una mezcla de signos. */
 const WEAK = word('abr[eai]\\p{L}* (?:el|la|su) (?:sistema|aplicaci[oó]n|app|programa|portal)|c[oó]digos?|codes?|accesos?|access|acced\\p{L}*|entra|entran|entrar|entras|ingres[ao]\\p{L}*|log[ -]?in|sign[ -]?in|logue\\p{L}*|' +
-  'inicia\\p{L}* (?:de )?sesi[oó]n|sesi[oó]n|autentic\\p{L}*|usuarios?|users?|usernames?|cuentas?|desbloque\\p{L}*|unlock\\p{L}*|2fa|mfa');
+  'inicia\\p{L}* (?:de )?sesi[oó]n|sesi[oó]n|autentic\\p{L}*|desbloque\\p{L}*|unlock\\p{L}*|2fa|mfa');
+/** Nombran a alguien o una cuenta del negocio: una cifra a su lado es un folio o un saldo, no un acceso. */
+const HOLDER = word('usuarios?|users?|usernames?|cuentas?');
+/** Claves y códigos de catálogo de un negocio: identifican algo, no abren nada. */
+const CATALOG = 'productos?|art[ií]culos?|pedidos?|cat[aá]logos?|materiales|material|facturas?|facturaci[oó]n|sku|inventarios?|pa[ií]s(?:es)?|monedas?|divisas?|categor[ií]as?|registros?|sucursal(?:es)?|m[oó]dulos?|' +
+  'rastreo|spei|sat|cfdi|rfc|curp|unidad(?:es)?|medidas?|tipos?|cr[eé]ditos?|pr[eé]stamos?|observaci[oó]n(?:es)?|conceptos?|movimientos?|operaci[oó]n(?:es)?|transacci[oó]n(?:es)?|instituci[oó]n(?:es)?|bancos?|plazas?|' +
+  'estados?|municipios?|entidad(?:es)?|localidad(?:es)?|colonias?|impuestos?|r[eé]gimen|reg[ií]menes|uso|formas?|m[eé]todos?|servicios?|actividad(?:es)?|giros?|sector(?:es)?|destinos?|l[ií]neas?|convenios?|contratos?|' +
+  'p[oó]lizas?|garant[ií]as?|carteras?|grupos?|zonas?|regi[oó]n(?:es)?|rutas?|centros?|departamentos?|[aá]reas?|puestos?|n[oó]minas?|referencias?|periodos?|tarifas?|planes|plan|seguros?|prevenci[oó]n|bur[oó]|' +
+  'otorgantes?|frecuencias?|estatus|status|errores|error|rechazos?|devoluci[oó]n(?:es)?|motivos?|causas?|documentos?|reportes?|comisi[oó]n(?:es)?|tasas?|cargos?|abonos?|asientos?|subcuentas?|cuentas? contables?|' +
+  'dispersi[oó]n(?:es)?|cobranzas?|cobros?|promesas?|pagos?|descuentos?|cupon(?:es)?|cup[oó]n|proyectos?|activos?|lotes?|embarques?|env[ií]os?|lada|barras|respuesta|resultado|clasificaci[oó]n|identificaci[oó]n fiscal|agrupador(?:es)?';
+/** «clave de sucursal: 0045», «clave de producto CR-101», «clave interbancaria». */
+const BUSINESS_CODE = new RegExp('(?<!\\p{L})(?:claves?|c[oó]digos?|codes?)\\s+(?:(?:[uú]nic[oa]s?|num[eé]ric[oa]s?|intern[oa]s?)\\s+)?(?:(?:del?|de la|de las|de los|para el|para la)\\s+)?(?:(?:' + CATALOG + ')|' +
+  'interbancari[oa]s?|bancari[oa]s?|catastral(?:es)?|contables?|presupuestal(?:es)?|fiscal(?:es)?|postal(?:es)?|swift|bic|for[aá]neas?|primarias?)(?![\\p{L}\\d])(?!\\s+(?:del?|de la|de los|para el|para la)?\\s*(?:accesos?|seguridad|usuarios?))', 'giu');
+/** Importes y números de negocio. */
+const MONEY = /\$\s?\d+(?:,\d{3})*(?:\.\d+)?|(?<![\p{L}\d.,])\d+(?:,\d{3})*(?:[.,]\d+)?\s?(?:%|pesos?|d[oó]lares|euros?|mxn|usd|eur|udis?)(?!\p{L})/giu;
+/** Junto a un secreto con nombre no se descartan: «el NIP de la caja 7391». */
+const BUSINESS_NUMBERS = [
+  /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])/gu,
+  /(?<!\p{L})(?:folios?|montos?|importes?|saldos?|totales|total|cuentas?(?: (?:contable|eje|clabe|bancaria|puente|concentradora|origen|destino|de (?:cheques|orden|resultados|balance|mayor|gastos|ingresos|activo|pasivo)))?|subcuentas?|p[oó]lizas?|contratos?|cr[eé]ditos?|pr[eé]stamos?|pagar[eé]s?|facturas?|referencias?|pedidos?|[oó]rden(?:es)?|art[ií]culos?|cl[aá]usulas?|reportes?|clientes?|sucursal(?:es)?|cajas?|puertos?|ley|norma|circular|anexo|(?:mayor|menor|igual|superior|inferior)(?:es)? (?:o igual )?(?:a|que|de))\s+(?:n[uú]mero |no\. |n[.º°] |# ?)?\d[\d.,-]*(?![\p{L}\d])/giu,
+];
 /** Códigos que no abren nada. */
 const PUBLIC_CODE = /(?<!\p{L})(?:c[oó]digos?|codes?|estados?|status|errores|error|http)\s+(?:(?:de|del|http|error|errores|estado|respuesta|status)\s+)*[1-5]\d\d(?!\d)|(?<!\p{L})c[oó]digos? (?:postal(?:es)?|de (?:barras|producto|pa[ií]s|moneda|[aá]rea|cliente|art[ií]culo))(?!\p{L})(?:\s+(?:es\s+)?[\d-]{1,14}(?![\p{L}\d]))?/giu;
-const TECH = /(?<![\p{L}\d])(?:sha|aes|rsa|md|tls|ssl|oauth|utf|base|bcrypt|argon|http|ipv)[ -]?\d{1,4}(?:\.\d)?(?:id)?(?![\p{L}\d])|(?<![\p{L}\d])(?:2fa|2sv|24\/7|3ds?)(?![\p{L}\d])/giu;
+const TECH = /(?<![\p{L}\d])(?:sha|aes|rsa|md|tls|ssl|oauth|utf|base|bcrypt|argon|http|ipv)[ -]?\d{1,4}(?:\.\d)?(?:id)?(?![\p{L}\d])|(?<![\p{L}\d])(?:2fa|2sv|24\/7|3ds?|pin[ -]?pads?)(?![\p{L}\d])/giu;
 
 const NUMBER = '(?:\\d{1,3}|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta)';
 const UNIT = '(?:caracter(?:es)?|car[aá]cter|d[ií]gitos?|cifras?|letras?|n[uú]meros?|s[ií]mbolos?|may[uú]sculas?|min[uú]sculas?|d[ií]as?|horas?|minutos?|segundos?|' +
-  'semanas?|mes(?:es)?|a[ñn]os?|intentos?|veces|usos?|usuarios?|cuentas?|sesiones|roles|perfiles|dispositivos?|pasos?|campos?|botones|opciones|' +
+  'semanas?|mes(?:es)?|a[ñn]os?|intentos?|veces|usos?|usuarios?|cuentas?|sesiones|roles|perfiles|dispositivos?|pasos?|campos?|botones|opciones|posiciones|pagos|cuotas|' +
   'characters?|chars?|digits?|letters?|numbers?|symbols?|days?|hours?|minutes?|seconds?|months?|attempts?|times?|users?)';
 /** «entre 8 y 12 caracteres», «90 días», «máximo 5», «las últimas 3»: cantidades de una regla, no valores. */
 const QUANTITIES = [
@@ -54,13 +73,21 @@ const PLAIN = new Set((
   'must should has have can cannot at least characters character digits letters numbers symbols case required mandatory optional hidden masked valid invalid wrong correct incorrect sensitive empty missing expired expires ' +
   'unique encrypted stored sent user users username email account field form screen page message button link login reset change changed shown shows show long short minimum maximum contain contains include includes ' +
   'foránea primaria bearer jwt csrf refresh hash hasheada saml ldap openid oauth api rest backend frontend cookie cabecera header variable entorno ' +
+  'sucursal banco cajero caja tesorería tesorero contabilidad contador cartera cobranza crédito débito préstamo pagaré aval garantía saldo monto importe interés intereses moratorio ordinario tasa plazo amortización ' +
+  'dispersión transferencia abono cargo depósito retiro comisión póliza contrato expediente buró analista auditor auditoría cumplimiento operación transacción movimiento folio referencia rastreo concepto moneda peso ' +
+  'clabe spei cfdi sat rfc curp banxico cnbv fiscal bancario financiero contable automático digital físico plástico terminal ventanilla kiosco domicilio solicitante beneficiario acreditado deudor socio promotor ejecutivo asesor ' +
+  'director jefe dueño representante notario proveedor tercero receptor emisor remitente destinatario horario laboral turno jornada oficina corte cierre arqueo comprobante recibo estado reporte informe consulta catálogo ' +
+  'dispositivo aparato computadora tableta teclado cámara llamada llamar centro atención soporte mesa ayuda manera modo caso situación vía medio canal copia archivo documento papel sobre físicamente personalmente ' +
+  'momento instante semanal mensual anual diario vigente vigencia activo inactivo pendiente vencido cancelado liquidado vencimiento proceso procedimiento flujo trámite firma electrónico token banca línea móvil ' +
   'uppercase lowercase never always after before when if only every days hours minutes attempts times new old same different one two be are was were may will that this it they field via per more less than'
 ).split(/\s+/).flatMap(item => [item, item.replace(/o$/, 'a')]).map(bare));
 const DETERMINERS = 'el la los las lo un una unos unas del al su sus este esta estos estas ese esa esos esas cada otro otra otros otras cualquier ningún ninguna algún alguna dicho dicha the his her its their any each'.split(' ').map(bare);
 const PREPOSITIONS = 'de por para sin sobre desde hacia contra entre bajo ante of for without by from'.split(' ');
-const SKIP = new Set([...DETERMINERS, ...PREPOSITIONS, ...'a en y e o u con se le les me te nos segun mediante in on to and or not with your is'.split(' ')]);
+const SKIP = new Set([...DETERMINERS, ...PREPOSITIONS, ...'en a y e o u con se le les me te nos segun mediante in on to and or not with your is'.split(' ')]);
 /** Tras un artículo o «de» va aquello de lo que se habla; el valor de un secreto se dice sin artículo. */
-const INTRODUCES_NOUN = new Set([...DETERMINERS, ...PREPOSITIONS]);
+const INTRODUCES_NOUN = new Set([...DETERMINERS, ...PREPOSITIONS, 'en', 'in']);
+/** «vencimiento», «disponibilidad»: nombres abstractos, no palabras que alguien elija como secreto. */
+const ABSTRACT = /^\p{L}{4,}(?:ci[oó]n|ciones|si[oó]n|siones|dad|dades|mientos?|[ae]ncias?|[ai]bles?)$/u;
 const VERB = new RegExp('^(?:re|des|in|pre)?(?:' +
   'cambi|caduc|caduqu|busqu|public|dej|bloque|desbloque|mostr|muestr|pid|ped|exig|envi|recib|guard|cifr|descifr|encript|enmascar|tap|valid|verific|comprueb|comprob|establec|restablec|recuper|olvid|registr|cre|asign|gener|acept|rechaz|' +
   'permit|oblig|solicit|ingres|introduc|introduzc|escrib|tecle|digit|confirm|coincid|repit|repet|utiliz|us|abr|cierr|cerr|inici|termin|venc|venz|expir|dur|sirv|serv|funcion|falt|fall|aparec|oculta?|visualiz|' +
@@ -75,10 +102,10 @@ const BRAND = /^(?:GitHub|GitLab|LinkedIn|YouTube|WhatsApp|PayPal|JavaScript|Typ
 
 const trim = (token: string) => token.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, '');
 const known = (value: string) => PLAIN.has(value) || (value.length > 3 && /s$/.test(value) && (PLAIN.has(value.slice(0, -1)) || PLAIN.has(value.slice(0, -2)))) ||
-  VERB.test(value) || (value.length > 7 && value.endsWith('mente'));
+  VERB.test(value) || ABSTRACT.test(value) || (value.length > 7 && value.endsWith('mente'));
 const plain = (token: string) => {
   const value = bare(trim(token));
-  return value === '' || SKIP.has(value) || known(value) || BRAND.test(value) || STRONG.test(value) || WEAK.test(value);
+  return value === '' || SKIP.has(value) || known(value) || BRAND.test(value) || STRONG.test(value) || WEAK.test(value) || HOLDER.test(value);
 };
 
 /** Letras, cifras y signos juntos: tiene forma de contraseña aunque la frase no la nombre. */
@@ -145,31 +172,60 @@ function namedSecret(text: string): boolean {
 /** Quita de la frase lo que se parece a un valor y no lo es: correos, códigos públicos y cantidades. */
 function withoutNoise(value: string): { readonly original: string; readonly text: string } {
   // PASS y FAIL son veredictos de una prueba.
-  const original = value.replace(/(?<![\p{L}\d])PASS(?!\s*[:=]|[\p{L}\d])/gu, 'OK').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/gu, ' ')
+  const original = value.replace(/(?<![\p{L}\d])PASS(?!\s*[:=]|[\p{L}\d])/gu, 'OK').normalize('NFKC').replace(/[\p{Cf}\uE000]/gu, '').replace(/\s+/gu, ' ')
     .replace(/[^\s:=,;<>()"']+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu, 'correo').replace(/\[(?:DATO PERSONAL|REDACTED\w*)\]/g, 'dato');
-  return { original, text: QUANTITIES.reduce((rest, pattern) => rest.replace(pattern, ' '), original.replace(PUBLIC_CODE, ' ').replace(TECH, ' ')) };
+  const business = original.replace(BUSINESS_CODE, (found, at: number) => {
+    // «la clave del banco es lluvia»: una palabra cualquiera en minúsculas no es un código de catálogo.
+    const [, link, next = ''] = /^\s*(:|=|(?:es|son|era)(?!\p{L}))?\s*(\S+)?/u.exec(original.slice(at + found.length))!;
+    if (/^["«“]?[\p{Lu}\d][\p{Lu}\d.-]*["»”.,;:)]*$/u.test(next)) return ' \uE000';
+    return link && !plain(next) ? found : ' ';
+  }).replace(/\uE000\s*(?::|=|(?:es|son|era)(?!\p{L}))?\s*\S+/gu, ' ');
+  const clean = (from: string, patterns: readonly RegExp[]) => patterns.reduce((rest, pattern) => rest.replace(pattern, ' '), from);
+  const text = clean(business, [PUBLIC_CODE, TECH, MONEY, ...QUANTITIES]);
+  return { original, text: STRONG.test(text) ? text : clean(text, BUSINESS_NUMBERS) };
 }
 
 const LOGINS: ReadonlyArray<readonly [RegExp, number]> = [[LOGIN_PAIR, 2], [LOGIN_LIST, 1], [SPOKEN_WORD, 1]];
-const givesLogin = (text: string) => LOGINS.some(([pattern, group]) => [...text.matchAll(pattern)].some(match => !plain(match[group])));
+/** «acceso de pruebas jperez/lluvia». */
+const SLASH_LOGIN = /(?<!\p{L})(?:accesos?|access|login|usuarios?|users?|credencial(?:es)?|cuentas?)(?!\p{L})[^.;:\n]{0,60}?\s([\p{L}\d][\p{L}\d._@-]*)\/([^\s/]+)(?=[\s.,;]|$)/giu;
+const givesLogin = (text: string) => [...text.matchAll(SLASH_LOGIN)].some(match => !plain(match[1]) && !plain(match[2])) || LOGINS.some(([pattern, group]) => [...text.matchAll(pattern)].some(match => !plain(match[group])));
+
+/** ¿Nombra una contraseña, un NIP o algo parecido? Sirve para el nombre de un campo. */
+export const namesSecret = (value: string): boolean => STRONG.test(value.slice(0, 2000).replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2'));
+
+const CHUNK = 1000;
+const OVERLAP = 150;
+/** Trozos que se solapan: el coste crece con el texto y no con su cuadrado, y ningún secreto queda partido entre dos. */
+function* chunks(value: string): Generator<string> {
+  for (let from = 0; ; from += CHUNK - OVERLAP) {
+    yield value.slice(from, from + CHUNK);
+    if (from + CHUNK >= value.length) return;
+  }
+}
 
 /** Para una frase corta: una regla, un dato, una respuesta. */
 export function carriesCredential(value: string): boolean {
+  for (const chunk of chunks(value)) if (phraseCarriesCredential(chunk)) return true;
+  return false;
+}
+
+function phraseCarriesCredential(value: string): boolean {
   const { original, text } = withoutNoise(value);
   const tokens = text.split(/[\s,;]+/u);
   if (tokens.some(token => looksGenerated(token))) return true;
-  const strong = STRONG.test(original);
-  if (!strong && !WEAK.test(original)) return false;
+  const strong = STRONG.test(text);
+  const opens = strong || WEAK.test(text);
+  if (!opens && !HOLDER.test(original)) return false;
   // Una lista de signos permitidos no es una contraseña.
   const signs = /(?:s[ií]mbolo|signo|especial|symbol|special)/iu.test(original);
-  if (tokens.some(token => !(signs && !/[\p{L}\d]/u.test(token)) && looksLikeValue(token, strong))) return true;
+  if (tokens.some(token => !(signs && !/[\p{L}\d]/u.test(token)) && (opens || /\p{L}/u.test(token)) && looksLikeValue(token, strong))) return true;
   // Cifras separadas: «48 21», «4-8-2-1».
-  if (/(?<!\d)\d(?:[\s.-]*\d){3,}(?!\d)/.test(text)) return true;
+  if (opens && /(?<!\d)\d(?:[\s.-]*\d){3,}(?!\d)/.test(text)) return true;
   if (givesLogin(text)) return true;
   if (!strong) return false;
   let unquoted = text;
-  for (const match of original.matchAll(/["«“'`‘]([^"»”'`’]{3,60})["»”'`’]/gu)) {
-    if (!NAMES_OF_SCREEN.test(original.slice(0, match.index)) && !match[1].split(' ').every(plain)) return true;
+  for (const match of text.matchAll(/["«“'`‘]([^"»”'`’]{3,60})["»”'`’]/gu)) {
+    if (!NAMES_OF_SCREEN.test(text.slice(0, match.index)) && !match[1].split(' ').every(plain)) return true;
     unquoted = unquoted.replace(match[0], ' ');
   }
   return plainWordSecret(unquoted);
@@ -182,10 +238,15 @@ const SHORT = 90;
 
 /** Una frase de un documento: hay mucho texto que nombra accesos sin dar ninguno, así que importa dónde está el valor. */
 function sentenceCarriesCredential(value: string): boolean {
+  for (const chunk of chunks(value)) if (chunkCarriesCredential(chunk)) return true;
+  return false;
+}
+
+function chunkCarriesCredential(value: string): boolean {
   const prose = value.replace(/\]\([^)]*\)/g, ']').replace(/(?!\d+\/\d+\/\d+(?!\d))\S*(?::\/\/|[\\/]\S*[\\/]|@[\w-]+\/)\S*/gu, ' ').replace(/[*]{2}|^#+\s/g, '');
   if (prose.length <= SHORT && !/[{}();]|=>/.test(prose)) {
     const strong = STRONG.test(prose);
-    if (!strong && !WEAK.test(prose)) return carriesCredential(prose);
+    if (!strong && !WEAK.test(prose) && !HOLDER.test(prose)) return carriesCredential(prose);
     const reference = strong ? /^\p{Lu}{1,6}\d*(?:-[\p{Lu}\d.]+)+$/u : REFERENCE;
     return carriesCredential(prose.split(/(\s+)/u).map(item => reference.test(item.replace(/^[«"“]+|[,.;:»"”]+$/gu, '')) ? ' ' : item).join(''));
   }

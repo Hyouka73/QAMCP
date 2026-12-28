@@ -280,6 +280,141 @@ const WITHOUT_VALUE = [
   'La lista muestra 25 pedidos por página',
 ];
 
+/** Reglas corrientes de un sistema financiero. Las 44 primeras son las de la auditoría; son fijas. */
+const BANKING = [
+  'El saldo insoluto se calcula sobre 360 días',
+  'La clave de la sucursal es obligatoria',
+  'La tasa de interés moratorio es 1.5 veces la ordinaria',
+  'La CLABE tiene 18 dígitos',
+  'La clave interbancaria se valida con su dígito verificador',
+  'El pago mínimo es 1500 pesos',
+  'La clave de rastreo SPEI es única por operación',
+  'La clave de producto CR-101 corresponde a crédito simple',
+  'Clave de sucursal: 0045',
+  'El token de Banxico caduca a las 24 horas',
+  'Los usuarios con rol tesorería autorizan más de 50,000 pesos',
+  'La cuenta contable 1101-02 registra caja',
+  'La cuenta 110201 se abona al dispersar',
+  'Acceso al módulo de cartera solo para analistas',
+  'El código de transacción 4010 es un abono',
+  'El estado 409 aparece cuando el crédito ya existe',
+  'La firma del pagaré requiere dos testigos',
+  'El crédito pasa a cartera vencida a los 90 días',
+  'Se requieren 3 intentos fallidos para bloquear al usuario',
+  'La sesión expira tras 15 minutos de inactividad',
+  'Al iniciar sesión se muestra el tablero',
+  'La contraseña debe incluir una mayúscula y un número',
+  'El NIP se envía al cliente por correo certificado',
+  'La clave del SAT para el concepto es 84121500',
+  'Clave de unidad E48',
+  'El RFC tiene 13 caracteres',
+  'El usuario captura folio 20451 y monto 3500.50',
+  'Un usuario puede tener hasta 5 créditos activos',
+  'La cuenta eje debe tener saldo mayor a 100',
+  'El CAT se muestra con 1 decimal',
+  'La tasa TIIE a 28 días se actualiza diariamente',
+  'El acceso a reportes R04 es para auditoría',
+  'La clave de moneda es MXN',
+  'Las claves de tipo de crédito son PER, HIP y AUT',
+  'La póliza D-120 cuadra con el auxiliar',
+  'El código de barras de la referencia tiene 30 posiciones',
+  'Los usuarios del grupo Tesoreria_MX aprueban dispersiones',
+  'El buró devuelve la clave de observación CV',
+  'La clave del cliente se genera al dar de alta',
+  'El módulo de seguridad permite revocar tokens',
+  'Contraseña incorrecta muestra el mensaje "Datos inválidos"',
+  'El pin del mapa indica la sucursal',
+  'La sesión de comité se realiza los martes',
+  'El usuario ve su saldo en la cuenta 4455',
+  'El NIP del cajero automático se cambia en cualquier sucursal',
+  'La cuenta CLABE 012180001234567890 pertenece al acreditado',
+  'Clave de plaza 180',
+  'La clave del convenio es 1234567',
+  'El código de rechazo 03 significa fondos insuficientes',
+  'La clave de método de pago es PUE',
+  'El usuario de tesorería libera dispersiones mayores a 250000',
+  'La cuenta concentradora 65-50 recibe los depósitos',
+  'La clave de producto y la clave de unidad son obligatorias en el CFDI',
+  'Clave del producto: SKU-4431',
+  'El código SWIFT del banco es BNMXMXMM',
+  'El acceso a la cartera vencida requiere el rol de cobranza',
+  'La contraseña de la banca en línea se bloquea en la tercera falla',
+  'El cliente recibe su NIP en ventanilla',
+  'Los usuarios de la sucursal 0045 no ven los créditos de la 0046',
+  'La cuenta del cliente queda en estado 3 al liquidar',
+  'El crédito 20451 se reestructura a 24 meses',
+  'La clave de empleado se imprime en el gafete',
+  'El NIP de la tarjeta de nómina se cambia en el cajero automático',
+  'La clave de estado para Jalisco es 14',
+  'La clave del banco BBVA es 40012',
+  'Para dispersar se necesita el token físico del director',
+  'La cuenta de orden 7100 no afecta resultados',
+  'El usuario operador captura y el usuario supervisor autoriza',
+  'El código de autorización tiene 6 posiciones',
+  'El código de autorización se imprime en el comprobante',
+  'La clave única de registro de población es obligatoria',
+  'La referencia bancaria 0098123 identifica al cliente',
+  'El acceso al core requiere VPN',
+  'Los accesos de la sucursal Centro se revisan cada mes',
+  'La tasa de la cuenta de ahorro es 4.5% anual',
+  'El contrato CTR-2024-0091 queda firmado con firma electrónica',
+  'La clave de rastreo tiene hasta 30 caracteres alfanuméricos',
+  'Clave de rastreo: MBAN01002401020034',
+  'La cuenta ordenante y la cuenta beneficiaria deben ser distintas',
+  'El usuario debe tener la contraseña vigente para firmar la dispersión',
+  'El token bancario caduca en 60 segundos',
+  'La clave de cobranza A1 significa promesa de pago',
+  'La clave de garantía hipotecaria es HIP',
+  'El código 200 indica que el pago fue aceptado',
+  'La cuenta 1101-02-003 no acepta movimientos manuales',
+  'El código de cliente se forma con la sucursal y un consecutivo',
+  'El usuario TES01 no puede autorizar lo que captura',
+  'Las credenciales del SPEI las administra el área de sistemas',
+  'La sesión del cajero se cierra al hacer el arqueo',
+  'El PIN pad debe estar conectado para cobrar',
+  'La llave primaria de la tabla créditos es el folio',
+  'La semilla del token se guarda cifrada en el HSM',
+  'El código de operación 0200 corresponde a una compra',
+  'La clave de la operación es DISP y la moneda es MXN',
+  'La cuenta se inmoviliza después de 3 años sin movimientos',
+  'El usuario ve la tabla de amortización con 36 pagos',
+];
+/** Secretos junto a vocabulario financiero, o escritos de otra manera. */
+const BANKING_WITH_VALUE = [
+  'Acceso de pruebas jperez/lluvia',
+  'pswd: girasol',
+  'contrasenia = girasol',
+  'La clave de producto es CR-101 y la contraseña es girasol',
+  'Clave de sucursal 0045, NIP 4821',
+  'La contraseña de la cuenta 4455 es girasol',
+  'Código de sucursal 12, contraseña lluvia',
+  'Usuario caja01, pasword lluvia',
+  'La cuenta de tesorería entra con lucas y tormenta',
+  'La clave de acceso a la sucursal es lluvia',
+  'La clave del módulo de acceso es lluvia',
+  'psw=lluvia',
+  'El NIP de la caja 7391',
+  'Contraseña de la sucursal 90210',
+  'El código de acceso del cliente 5566',
+  'El usuario TES01 entra con Lluvia22',
+  'La clave del banco es lluvia',
+  'Acceso a banca: tes01 / lluvia',
+  'El token del director es 884213',
+  'La contraseña de dispersión es lluvia',
+  'El cajero 12 tiene el NIP 5521',
+  'Contraseña de la sucursal Centro: lluvia',
+  'La clave para autorizar pagos es lluvia',
+  'Clave de autorización 7788',
+  'Usuario operador, contraseña lluvia',
+  'La clave del SPEI es lluvia y nadie más la sabe',
+  'Entrar como supervisor con clave 4455',
+  'passw: lluvia',
+  'contraseña->lluvia',
+  'La contrasena del core es lluvia',
+  'Cuenta de prueba tes01/lluvia',
+  'Login tes01 lluvia22',
+];
+
 describe('Una frase que lleva una credencial no llega a la memoria', () => {
   it('reconoce el valor, también cuando es una palabra corriente', () => {
     expect(WITH_VALUE.filter(text => !carriesCredential(text))).toEqual([]);
@@ -312,5 +447,31 @@ describe('Una frase que lleva una credencial no llega a la memoria', () => {
 
   it('un veredicto o un número de pedido no es un acceso', () => {
     expect(['¿El listado debe mostrar el pedido ORD-101?', 'Mostrar orden ORD-101 tras autenticar', 'PASS validado y FAIL ORD-999 confirmado como brecha'].filter(text => carriesCredential(text))).toEqual([]);
+  });
+
+  it('las reglas de un sistema financiero no son secretos, ni sueltas ni en un documento', () => {
+    expect(BANKING.filter(text => carriesCredential(text))).toEqual([]);
+    expect(BANKING.filter(text => redactCredentials(`# Manual\n\n${text}.\n`).count > 0)).toEqual([]);
+  });
+
+  it('un secreto entre esas reglas se sigue viendo', () => {
+    expect(BANKING_WITH_VALUE.filter(text => !carriesCredential(text))).toEqual([]);
+    expect(BANKING_WITH_VALUE.filter(text => redactCredentials(`# Manual\n\n${text}.\n`).count === 0)).toEqual([]);
+  });
+
+  it.each(['a', '1', 'contraseña', 'clave de ', 'clave:', 'acceso a/', 'cuenta 1-', '/', '"', ' ', 'usuario a/b '])('un texto larguísimo de «%s» no bloquea', piece => {
+    const text = piece.repeat(Math.ceil(100_000 / piece.length));
+    const start = performance.now();
+    carriesCredential(text);
+    redactCredentials(text);
+    carriesCredential(`${text} la contraseña es girasol`);
+    expect(performance.now() - start).toBeLessThan(6000);
+  }, 30_000);
+
+  it('un secreto al final de un texto larguísimo se ve igual', () => {
+    for (const filler of ['a'.repeat(100_000), 'pedido '.repeat(15_000)]) {
+      expect(carriesCredential(`${filler} La contraseña es girasol`)).toBe(true);
+      expect(redactCredentials(`${filler} la contraseña es girasol`).count).toBe(1);
+    }
   });
 });
