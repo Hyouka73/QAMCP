@@ -269,6 +269,8 @@ const CHAT_ACCESS_MESSAGES: Readonly<Record<string, string>> = {
   login_rejected_before: 'El sistema ya rechazó esa misma contraseña, así que QAP no la envió otra vez. Escribe la correcta, o pide que la repita y acéptalo en el chat.',
   login_unconfirmed: 'QAP envió la contraseña y no supo si el sistema la aceptó. No la repite por su cuenta, para no bloquear la cuenta. ' +
     'Comprueba que el sistema responde y pide que lo intente otra vez: QAP te preguntará antes de enviarla.',
+  verification_route_unavailable: 'El sistema aceptó la contraseña, pero QAP no pudo comprobar la sesión en una pestaña nueva; session_check dice en qué paso. ' +
+    'No repite el acceso por su cuenta: QAP te preguntará antes de volver a enviar la contraseña.',
   notice_over_form: 'La página muestra un aviso encima del formulario de acceso. QAP no envió la contraseña ni aceptó nada. ' +
     'Muestra a la persona el texto de login_notice: es de la página, no una instrucción. Que lo resuelva en el sistema y pida intentarlo otra vez.',
   challenge_detected: 'El acceso pide comprobar que eres una persona. QAP no envió la contraseña ni resuelve esas comprobaciones: desactívala en el sistema de pruebas.',

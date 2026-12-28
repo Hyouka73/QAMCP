@@ -28,6 +28,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - En Windows, `mcp`, `run` y `test` avisan por stderr si la versión de Node puede cerrarse de golpe al abrir conexiones de red. Se recomienda la 24.16.0 o posterior.
 - `qap_start` acepta `username` y `password` junto con `base_url`. QAP pregunta en el chat, una sola vez, si puede entrar en ese sistema con esa cuenta desde esa carpeta; guarda la contraseña cifrada en el equipo y la reutiliza en otras conversaciones y al caducar la sesión. No abre ventanas. Si el cliente MCP no puede mostrar la pregunta, no guarda nada. La contraseña también queda en el historial del chat.
 - Al iniciar sesión, QAP espera a que se cierre un aviso que tape el formulario. Si sigue ahí o pide algo, se detiene y muestra su texto. También se detiene ante una verificación humana o si no está claro qué botón entra, y la contraseña sale una sola vez.
+- Después de entrar, QAP comprueba la sesión con su propio tiempo y repite una vez una carga que falla, sin volver a enviar la contraseña. Si no puede comprobarla, `session_check` dice en qué paso se detuvo. También admite sistemas que guardan la sesión solo en la pestaña, portadas lentas, contenido flotante y páginas que cancelan sus propias peticiones.
+- El navegador que inicia sesión no usa HTTP/2 ni HTTP/3. Con ellos, si la conexión se cortaba, el propio navegador podía enviar la contraseña dos o más veces.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.
 - `flow list`, `flow validate` y `flow debug`. La ejecución de flujos está deshabilitada.

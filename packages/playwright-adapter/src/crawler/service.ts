@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { IKnowledgeStore, KnowledgeTrace, KnowledgeWrite } from '@qap/engine';
-import { addressKey, addressRisk, assetNameAllowed, isAuthPath, linkRisk, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
+import { addressKey, addressRisk, assetNameAllowed, isAuthPath, linkRisk, restoreTabStorage, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
 import type { Browser, BrowserContext } from 'playwright-core';
 
 import { parseUrl, ReconScope } from '../reconnaissance/network.js';
@@ -76,7 +76,7 @@ export class BlackBoxCrawler {
     const expectsAuth = requestedIsolation.startsWith('fresh_authenticated_');
     const hasSessionCreds = Boolean(
       input.authenticated_session?.cookies?.length ||
-      input.authenticated_session?.origins?.some((o) => o.localStorage.length > 0),
+      input.authenticated_session?.origins?.some((o) => o.localStorage.length > 0 || o.sessionStorage?.length),
     );
     if (!input?.environment || input.application_id !== input.environment.application_id ||
       !/^[a-zA-Z0-9_.:-]{1,128}$/.test(input.application_id) ||
@@ -202,6 +202,7 @@ export class BlackBoxCrawler {
             }
           : {}),
       });
+      if (spaMode) await restoreTabStorage(context, input.authenticated_session?.origins);
       signal.addEventListener('abort', closeOnAbort, { once: true });
       if (signal.aborted) closeOnAbort();
       await context.routeWebSocket('**/*', socket => { if (inventory) refused.add('GET', socket.url(), 'conexion_permanente'); return socket.close(); });

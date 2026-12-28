@@ -1,5 +1,5 @@
 import type { BrowserContext } from 'playwright-core';
-import { AuthManager, SessionStore, executeAutoLogin, executeHandoffLogin, readProfile } from '@qap/auth';
+import { AuthManager, SessionStore, executeAutoLogin, SIGN_IN_BROWSER_ARGS, executeHandoffLogin, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
 import type { StorageState } from '@qap/auth';
 
@@ -41,7 +41,7 @@ export async function resolveModuleSession(
       const credentials = isHandoff ? null : await authManager.getCredentials(profileId);
       if (!isHandoff && !credentials) throw new Error('Credencial no configurada.');
       const { chromium } = await import('playwright-core');
-      browser = await chromium.launch({ headless: !isHandoff });
+      browser = await chromium.launch({ headless: !isHandoff, args: [...SIGN_IN_BROWSER_ARGS] });
       browserContext = await browser.newContext({ serviceWorkers: 'block' });
       const newStorageState = credentials
         ? await executeAutoLogin(profile, credentials, browserContext)

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { restrictChromiumPage, type StorageState } from '@qap/auth';
 import type { IRunner } from '@qap/engine';
 import { FileSystemStorage, LockManager, DependencyGraphResolver } from '@qap/knowledge';
-import { addressKey, isActionAddress, launchOwnBrowser } from '@qap/shared';
+import { addressKey, isActionAddress, launchOwnBrowser, restoreTabStorage } from '@qap/shared';
 import type {
   TestPlan,
   TestOptions,
@@ -483,6 +483,7 @@ export class PlaywrightRunner implements IRunner {
         ...(rawVideoDirAbs ? { recordVideo: { dir: rawVideoDirAbs, size: { width: 1280, height: 720 } } } : {}),
       };
       context = await browser!.newContext(Object.keys(newContextOpts).length > 0 ? newContextOpts : undefined);
+      if (storageState && typeof storageState === 'object') await restoreTabStorage(context, storageState.origins);
       checkCancellation();
 
       if (options.contextSetup) {
