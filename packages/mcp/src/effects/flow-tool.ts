@@ -12,10 +12,10 @@ import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
 import { EFFECTS, FLOW_TOOL, type QapRole } from '../roles/policy.js';
 
-import { describeActions, FlowPlanError, planFlow, type EffectStep, type FlowPlan } from './flow-plan.js';
-import { casesFromLog, countOperations, type RecordedCase } from './flow-record.js';
+import { describeActions, FlowPlanError, planFlow, sameAction, type EffectStep, type FlowPlan } from './flow-plan.js';
+import { casesFromLog, countOperations, operationStatus, type RecordedCase } from './flow-record.js';
 import { checkUncertain, runFlow, stepDigest } from './flow-runner.js';
-import { OperationLog, type Operation } from './operation-log.js';
+import { mayHaveHappened, OperationLog, type Operation } from './operation-log.js';
 
 const FLOW_MS = 2 * 60 * 60_000;
 
@@ -134,10 +134,15 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
     if (args.accion === 'comprobar') {
       const doubtful = uncertain(log.list(scope.projectId)).filter(item => item.origin === scope.origin && item.account === scope.account);
       const steps = new Map<string, EffectStep>();
+      const openings = new Set<string>();
       for (const id of new Set(doubtful.map(item => item.caseId))) {
-        try { for (const { step } of planOf(source, scope, [id]).actions) steps.set(stepDigest(step), step); } catch { /* El caso cambió: no se sabe dónde mirar. */ }
+        try {
+          const plan = planOf(source, scope, [id]);
+          for (const { step } of plan.actions) steps.set(stepDigest(step), step);
+          for (const path of plan.openings) openings.add(path);
+        } catch { /* El caso cambió: no se sabe dónde mirar. */ }
       }
-      await checkUncertain(run, doubtful, steps);
+      await checkUncertain(run, doubtful, steps, [...openings]);
       const looked = log.list(scope.projectId).filter(item => doubtful.some(other => other.operationId === item.operationId));
       const cleared = looked.filter(item => item.state === 'confirmada');
       return reply({ status: 'ok', operaciones: looked.map(publicOperation), ...recovered, ...await report(context, casesFromLog(cleared, 'found_by_reference'), log.list(scope.projectId)) });
@@ -149,9 +154,9 @@ export async function handleFlow(context: Context, args: Record<string, unknown>
     const plan = planOf(source, scope, ids);
     if (plan.digest !== granted.digest) return blocked('flow_changed', 'Los casos no son los que aceptó la persona. Hay que prepararlo de nuevo.');
     const before = log.list(scope.projectId, flowId);
-    const { pasos, ...outcome } = await runFlow(run, plan, flowId);
+    const { pasos, ...outcome } = await runFlow({ ...run, grantedAt: granted.expiresAt - FLOW_MS }, plan, flowId);
     const steps = new Map(plan.actions.map(({ step }) => [stepDigest(step), step]));
-    if (!signal.aborted) await checkUncertain(run, log.list(scope.projectId, flowId), steps).catch(() => undefined);
+    if (!signal.aborted) await checkUncertain(run, log.list(scope.projectId, flowId), steps, plan.openings).catch(() => undefined);
     const operaciones = log.list(scope.projectId, flowId);
     // Repetir la orden no cuenta como otra prueba, pero sí lo que se aclare al volver a mirar.
     const cleared = operaciones.filter(item => item.state === 'confirmada' && uncertain(before).some(old => old.operationId === item.operationId));
@@ -176,8 +181,9 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
   const plan = planOf(source, scope, ids);
   if (scope.account !== null && !source.session(scope.projectId, scope.account)) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Da acceso antes de pedir el permiso.');
   const mark = await store.withdrawalMark();
-  const repeated = uncertain(log.list(scope.projectId)).filter(old => plan.actions.some(({ caseId, step }) =>
-    old.caseId === caseId && (old.stepDigest === stepDigest(step) || old.effect === step.effect)));
+  const all = log.list(scope.projectId);
+  const repeated = all.filter(old => old.origin === scope.origin && mayHaveHappened(old) &&
+    plan.actions.some(({ step }) => old.stepDigest === stepDigest(step) || sameAction(old, step))).reverse();
   const list = describeActions(plan);
   const warning = elicitationHookWarning(folder);
   let answer;
@@ -187,8 +193,9 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
       message: `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n\n` +
         `${list}\n\nLo que no esté en esta lista no se hará. Cada acción se hace una sola vez. El permiso caduca en 2 horas y puedes retirarlo antes. ` +
         'Al aceptar autorizas también esos tipos de acción en este sistema durante ese tiempo.' +
-        (repeated.length ? `\nCUIDADO: ${repeated.length === 1 ? 'una acción como estas quedó' : `${repeated.length} acciones como estas quedaron`} en duda antes. ` +
-          `Puede que ya se hiciera: ${repeated.slice(0, 5).map(item => `${item.effect}${item.amount ? ` ${item.amount} ${item.currency}` : ''}, referencia ${item.reference}`).join('; ')}.` : '') +
+        (repeated.length ? `\nCUIDADO: esto ya se hizo o pudo hacerse antes. Si aceptas, se hará otra vez: ${repeated.slice(0, 5).map(item =>
+          `${item.effect}${item.amount ? ` ${item.amount} ${item.currency}` : ''}${item.data.destino ? ` a ${item.data.destino}` : ''}${item.data.objeto ? ` sobre ${item.data.objeto}` : ''}, ` +
+          `${operationStatus(item, all)}, ${item.events[0].at.slice(0, 10)}, referencia ${item.reference}`).join('; ')}${repeated.length > 5 ? `; y ${repeated.length - 5} más` : ''}.` : '') +
         (warning ? `\nAviso: ${warning}` : ''),
       requestedSchema: { type: 'object', properties: {
         pruebas: { type: 'boolean', title: 'Es un sistema de pruebas: no mueve dinero real ni avisa a personas reales', default: false },

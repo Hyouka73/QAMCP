@@ -28,9 +28,10 @@ const ACCOUNTS = ['002180700000000011', '002180700000000022', '00218070000000003
 const pay = (extra: Step = {}): Step => ({
   type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago',
   amount: { selector: '#importe', value: '500.00', currency: 'MXN' }, destination: { selector: '#destino', value: 'CR-20451' },
-  requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino' }],
-  result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' }, reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago' }, ...extra,
+  requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino', referenceField: 'referencia' }],
+  result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' }, reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago', success: 'Aplicado' }, ...extra,
 });
+const PAY_REQUEST = { method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino' };
 const open = (url: string): Step => ({ type: 'navigate', url });
 const see = (selector: string, expected: string): Step => ({ type: 'assert', selector, assertion_type: 'contains', expected });
 const PAYMENT = [open('/pagar'), pay(), see('#resultado', 'Pago aplicado')];
@@ -124,7 +125,9 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(forms).toHaveLength(1);
     expect(forms[0]).toContain('1. PAGAR · botón «Registrar pago» · 500.00 MXN · a «CR-20451»');
     expect(forms[0]).toContain('revierte la acción 1');
-    expect(forms[0]).toContain('Dinero que se moverá como máximo: 1000.00 MXN');
+    expect(forms[0]).toContain('Suma de los importes: 1000.00 MXN');
+    expect(forms[0]).toContain('Envía POST /api/pagos: importe = 500.00; destino = «CR-20451»; referencia = la referencia que pone QAP');
+    expect(forms[0]).toContain('Abre «/pagar», «/dispersar»');
     expect(readdirSync(join(folder, '.qa', 'reports', 'screenshots')).length).toBe(6);
     // Ni el formulario, ni la respuesta, ni la base llevan una cuenta entera.
     const stored = readdirSync(join(base, 'host'), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => readFileSync(join(entry.parentPath, entry.name), 'latin1')).join('');
@@ -149,14 +152,124 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     expect(bank.changes).toEqual([]);
   });
 
-  it.each<[string, Mischief]>([
-    ['un céntimo más de lo que enseña', 'centimo'], ['el dinero a otro destino', 'otro_destino'], ['un campo repetido con otro importe', 'campo_repetido'],
-  ])('no deja salir la petición si la aplicación manda %s', async (_name, mischief) => {
+  it.each<[string, Mischief, string]>([
+    ['un céntimo más de lo que enseña', 'centimo', 'campo «importe»'], ['el dinero a otro destino', 'otro_destino', 'campo «destino»'], ['un campo repetido con otro importe', 'campo_repetido', 'campo «importe»'],
+    ['otra moneda, repeticiones y una comisión', 'campos_extra', 'campo «moneda»'], ['un dato en una cabecera', 'cabecera_extra', 'cabecera «x-moneda»'], ['dos importes en el mismo cuerpo', 'campo_doble', 'contenido que QAP no sabe leer'],
+  ])('no deja salir la petición si la aplicación manda %s', async (_name, mischief, what) => {
     const run = await prepare();
     bank.mischief = mischief;
     const result = await flow('ejecutor', run);
     expect(states(result)).toEqual(['rechazada']);
-    expect(result.cambios_impedidos).toEqual(['POST /api/pagos']);
+    expect(result.cambios_impedidos).toEqual([`POST /api/pagos · ${what}`]);
+    expect(recorded[0].cases[0].steps![1].message).toContain(`Se impidió: POST /api/pagos · ${what}.`);
+    expect(bank.changes).toEqual([]);
+  });
+
+  it('una segunda petición solo sale con lo que enseñó la lista', async () => {
+    const second = (extra: Step) => pay({ requests: [{ ...PAY_REQUEST, referenceField: 'referencia' }, { method: 'POST', path: '/api/avisos', ...extra }] });
+    cases = { pago: [open('/pagar'), second({}), see('#resultado', 'Pago aplicado')] };
+    const run = await prepare();
+    expect(forms[0]).toContain('Envía POST /api/avisos, sin datos');
+    bank.mischief = 'segunda';
+    const result = await flow('ejecutor', run);
+    expect(result.cambios_impedidos).toEqual(['POST /api/avisos · campo «importe»']);
+    expect(bank.changes).toEqual(['POST /api/pagos']);
+    // Escribir el otro pago aparte, como datos sueltos, no lo cuela.
+    cases.pago = [open('/pagar'), second({ fields: { importe: '80000.00', destino: 'CR-666' } })];
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['pago'] })).toMatchObject({ code: 'flow_step_invalid' });
+  });
+
+  it('un «Guardar» que en realidad paga no sale, ni se puede presentar como un simple cambio', async () => {
+    const save = (request: Step, extra: Step = {}): Step => ({ type: 'effect', effect: 'modificar', selector: '#guardar', label: 'Guardar', requests: [{ method: 'POST', path: '/api/ajustes', ...request }], result: { selector: '#resultado', success: 'Guardado' }, ...extra });
+    cases = { ajuste: [open('/ajustes'), save({ fields: { tema: 'claro' } }), see('#resultado', 'Guardado')] };
+    const run = await prepare();
+    expect(forms[0]).toContain('Envía POST /api/ajustes: tema = «claro»');
+    const result = await flow('ejecutor', run);
+    expect(result.cambios_impedidos).toEqual(['POST /api/ajustes · campo «importe»']);
+    expect(bank.changes).toEqual([]);
+    cases.ajuste = [open('/ajustes'), save({ fields: { tema: 'claro', importe: '500.00', destino: 'CR-20451' } })];
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['ajuste'] })).toMatchObject({ code: 'flow_step_invalid' });
+    cases.ajuste = [open('/ajustes'), save({ fields: { tema: 'claro' }, amountField: 'importe', destinationField: 'destino' }, { amount: { selector: 'h1', value: '500.00', currency: 'MXN' }, destination: { selector: 'h1', value: 'CR-20451' } })];
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['ajuste'] })).toMatchObject({ code: 'effect_kind_mismatch' });
+  });
+
+  it('con solo «$» en pantalla no paga: no se sabe la moneda', async () => {
+    const run = await prepare();
+    bank.mischief = 'solo_signo';
+    expect(reasons(await flow('ejecutor', run))).toEqual(['currency_unknown']);
+    expect(bank.changes).toEqual([]);
+  });
+
+  it('si la acción se hace con una lectura, no dice que se impidió: la busca y avisa al repetir', async () => {
+    const run = await prepare();
+    bank.mischief = 'paga_por_lectura';
+    const result = await flow('ejecutor', run);
+    expect((result.operaciones as Array<{ historial: Answer[] }>)[0].historial.map(item => [item.estado, item.motivo])).toEqual([['preparada', undefined], ['enviada', undefined], ['incierta', 'only_reads_sent'], ['confirmada', 'found_by_reference']]);
+    expect(told()).toEqual([['Sin folio · hecha']]);
+    await prepare();
+    expect(forms[1]).toContain('CUIDADO');
+    expect(bank.changes).toEqual(['GET /api/ficha']);
+  });
+
+  it('una lectura cuyo nombre es una acción no sale, ni desde un botón ni como paso', async () => {
+    const run = await prepare();
+    bank.mischief = 'paga_por_accion';
+    const result = await flow('ejecutor', run);
+    expect(states(result)).toEqual(['rechazada']);
+    expect(result.cambios_impedidos).toEqual(['GET /pagos/ejecutar · su dirección parece una acción']);
+    for (const url of ['/pagos/ejecutar?importe=900', '/pagos/7/ejecutar', '/ver?importe=900&cuenta=1']) {
+      cases.pago = [open('/pagar'), open(url), pay()];
+      expect(await flow('orquestador', { accion: 'preparar', casos: ['pago'] })).toMatchObject({ code: 'address_changes_data' });
+    }
+    expect(bank.changes).toEqual([]);
+  });
+
+  it('avisa antes de repetir algo ya hecho, aunque venga de otro caso, y lo deja decidir', async () => {
+    cases = { uno: PAYMENT, dos: PAYMENT };
+    const [first, late] = [await prepare(['uno']), await prepare(['dos'])];
+    expect(forms.join()).not.toContain('CUIDADO');
+    await flow('ejecutor', first);
+    // El segundo permiso se dio antes de que el pago existiera: nadie pudo avisar.
+    expect(await flow('ejecutor', late)).toMatchObject({ casos: [{ motivo: 'repeated_meanwhile' }] });
+    expect(bank.payments).toHaveLength(1);
+    now = Date.now();
+    const again = await prepare(['dos']);
+    expect(forms[2]).toContain('CUIDADO: esto ya se hizo o pudo hacerse antes. Si aceptas, se hará otra vez: pagar 500.00 MXN a CR-20451, hecha');
+    expect(states(await flow('ejecutor', again))).toEqual(['confirmada']);
+    expect(bank.payments).toHaveLength(2);
+    await prepare(['uno', 'dos']);
+    expect(forms[3]).toContain('OJO: es igual que la acción 1. Se harán las dos.');
+  });
+
+  it('una operación que el banco muestra rechazada no consta como hecha', async () => {
+    const run = await prepare();
+    bank.mischief = 'anota_rechazo';
+    const result = await flow('ejecutor', run);
+    expect(states(result)).toEqual(['incierta']);
+    expect(reasons(result)).toEqual(['found_not_done']);
+    expect(told()).toEqual([['Sin folio · dudosa']]);
+    expect(reasons(await flow('ejecutor', { accion: 'comprobar' }))).toEqual(['found_not_done']);
+  });
+
+  it('enseña los 40 destinatarios de una dispersión, y si no caben no se puede aceptar', async () => {
+    const list = (count: number) => Array.from({ length: count }, (_, at) => ({ destination: `00218070000000${String(1000 + at)}`, amount: at === 37 ? '9000.00' : '1.00' }));
+    const many = (count: number) => [open('/dispersar'), { ...DISPERSAL[1], amount: { selector: '#total', value: `${8999 + count}.00`, currency: 'MXN' }, recipients: { selector: 'tr.fila', list: list(count) } }];
+    cases = { muchos: many(40) };
+    await prepare();
+    for (let at = 0; at < 40; at += 1) expect(forms[0]).toContain(`${at + 1}) «••••${1000 + at} (18 cifras)» ${at === 37 ? '9000.00' : '1.00'}\n`);
+    cases = { uno: many(100), dos: many(100), tres: many(100) };
+    expect(await flow('orquestador', { accion: 'preparar', casos: ['uno', 'dos', 'tres'] })).toMatchObject({ code: 'flow_too_long' });
+    expect(forms).toHaveLength(1);
+  });
+
+  it('un permiso retirado entre gastarlo y pulsar detiene el pago', async () => {
+    const run = await prepare();
+    const reserve = store.reserve.bind(store);
+    store.reserve = async (...args) => { await reserve(...args); await new PermissionStore(join(base, 'host'), vault, () => now).revokeFlow(run.flujo); };
+    const result = await flow('ejecutor', run);
+    expect(states(result)).toEqual(['rechazada']);
+    expect(reasons(result)).toEqual(['flow_not_authorized']);
+    expect(await store.list(scope())).toEqual([]);
     expect(bank.changes).toEqual([]);
   });
 
@@ -209,7 +322,7 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
     });
 
   it('un pago que no aparece sigue en duda, y pedirlo de nuevo avisa', async () => {
-    cases = { pago: [open('/pagar'), pay({ reference: undefined, lookup: undefined }), see('#resultado', 'Pago aplicado')] };
+    cases = { pago: [open('/pagar'), pay({ reference: undefined, lookup: undefined, requests: [{ ...PAY_REQUEST, fields: { referencia: '' } }] }), see('#resultado', 'Pago aplicado')] };
     const run = await prepare();
     bank.mischief = 'corta';
     const result = await flow('ejecutor', run);
@@ -335,7 +448,11 @@ describe('acciones con efecto en un banco de ejemplo de este equipo', { timeout:
 
   it.each<[string, Step, string]>([
     ['un pago sin importe', pay({ amount: undefined }), 'flow_step_invalid'], ['un pago sin destino comprobable', pay({ requests: [{ method: 'POST', path: '/api/pagos' }] }), 'flow_step_invalid'],
-    ['un pago disfrazado de guardado', pay({ effect: 'modificar' }), 'effect_kind_mismatch'], ['un botón que no se reconoce', pay({ label: 'Continuar', requests: [{ method: 'POST', path: '/x', amountField: 'importe', destinationField: 'destino' }] }), 'effect_kind_mismatch'],
+    ['un pago disfrazado de guardado', pay({ effect: 'modificar' }), 'effect_kind_mismatch'], ['un botón que no se reconoce', { ...pay({ effect: 'modificar', label: 'Aplicar', requests: [{ method: 'POST', path: '/x' }], amount: undefined, destination: undefined }) }, 'effect_kind_mismatch'],
+    ['un pago a lo que diga la página', pay({ destination: { selector: '#destino', value: '{{folio}}' } }), 'payment_not_fixed'],
+    ['un campo con pinta de secreto', pay({ requests: [{ ...PAY_REQUEST, fields: { password: 'girasol123' } }] }), 'case_text_hidden'],
+    ['un campo sin comprobar que no es un código técnico', pay({ requests: [{ ...PAY_REQUEST, tokenFields: ['comision'] }] }), 'flow_step_invalid'],
+    ['un «rechazado» como señal de éxito', pay({ lookup: { url: '/pagos', rows: 'tr.pago', success: 'RECHAZADO' } }), 'flow_step_invalid'],
     ['un campo desconocido', pay({ nota: 'x' }), 'flow_step_invalid'], ['otro sitio', open('https://ejemplo.test/'), 'flow_step_invalid'],
     ['texto tapado', pay({ destination: { selector: '#destino', value: '[REDACTED]' } }), 'case_text_hidden'],
     ['un texto que QAP taparía al enseñarlo', pay({ destination: { selector: '#destino', value: 'La contraseña es girasol' } }), 'case_text_hidden'],

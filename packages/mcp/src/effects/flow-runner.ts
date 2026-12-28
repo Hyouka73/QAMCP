@@ -9,9 +9,9 @@ import type { PermissionScope, PermissionStore } from '../roles/permission-store
 import type { QapRole } from '../roles/policy.js';
 
 import { BrowserGate } from './browser-gate.js';
-import { canonicalAmount, cents, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, readAmount, rowsMatch, safeText,
-  type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
-import type { Operation, OperationLog, OperationState } from './operation-log.js';
+import { affirms, cents, classifyEffect, effectMatches, effectSignals, maskNumbers, normalText, operationData, readAmount, rowDone, rowsMatch, safeText, sameAction,
+  statesCurrency, stepAmount, type EffectStep, type FlowPlan, type FlowStep } from './flow-plan.js';
+import { mayHaveHappened, type Operation, type OperationLog, type OperationState } from './operation-log.js';
 
 export type CaseOutcome = 'pasa' | 'falla' | 'sin_comprobar';
 export interface CaseReport {
@@ -44,6 +44,8 @@ export interface FlowContext {
   readonly folder: string;
   readonly session: StorageState | null;
   readonly signal: AbortSignal;
+  /** Cuándo aceptó la persona la lista. */
+  readonly grantedAt?: number;
   /** Tiempo que se espera la respuesta del sistema a una acción. */
   readonly answerMs?: number;
 }
@@ -64,7 +66,7 @@ export async function openBrowser(signal: AbortSignal): Promise<Browser> {
 }
 
 /** Un navegador aislado con las dos barreras puestas antes de abrir nada. */
-export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 'scope' | 'signal'>, run: (page: Page, gate: BrowserGate) => Promise<T>): Promise<T> {
+export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 'scope' | 'signal'>, openings: readonly string[], run: (page: Page, gate: BrowserGate) => Promise<T>): Promise<T> {
   const browser = await openBrowser(context.signal);
   const close = () => { void browser.close().catch(() => undefined); };
   context.signal.addEventListener('abort', close, { once: true });
@@ -73,7 +75,7 @@ export async function withGuardedPage<T>(context: Pick<FlowContext, 'session' | 
       ...(context.session ? { storageState: context.session as never } : {}) })).newPage();
     page.setDefaultTimeout(STEP_MS);
     page.on('dialog', dialog => { void dialog.dismiss().catch(() => undefined); });
-    return await run(page, await BrowserGate.install(page, context.scope.origin));
+    return await run(page, await BrowserGate.install(page, context.scope.origin, openings));
   } finally {
     context.signal.removeEventListener('abort', close);
     await browser.close().catch(() => undefined);
@@ -93,7 +95,7 @@ async function look(page: Page, selector: string): Promise<string> {
   }));
 }
 const shows = async (page: Page, selector: string, text: string) =>
-  (await page.locator(selector).allInnerTexts().catch(() => [] as string[])).some(item => normalText(item).includes(text));
+  (await page.locator(selector).allInnerTexts().catch(() => [] as string[])).some(item => affirms(normalText(item), text));
 
 /** Compara lo que hay en pantalla con lo que aceptó la persona. Devuelve por qué no coincide. */
 async function mismatch(page: Page, step: EffectStep): Promise<string | undefined> {
@@ -101,7 +103,12 @@ async function mismatch(page: Page, step: EffectStep): Promise<string | undefine
   if (label !== normalText(step.label)) return 'label_changed';
   if (!await page.locator(step.selector).isEnabled()) return 'button_disabled';
   if (!effectMatches(step.effect, ...effectSignals(label, step.requests))) return 'effect_kind_mismatch';
-  if (step.amount && readAmount(await look(page, step.amount.selector), step.amount.currency) !== cents(step.amount.value)) return 'amount_changed';
+  if (step.amount) {
+    const seen = await look(page, step.amount.selector);
+    if (readAmount(seen, step.amount.currency) !== cents(step.amount.value)) return 'amount_changed';
+    const carriers = step.requests.filter(item => item.amountField ?? item.listField);
+    if (!statesCurrency(seen, step.amount.currency) && !(carriers.length > 0 && carriers.every(item => item.currencyField))) return 'currency_unknown';
+  }
   for (const [reading, code] of [[step.destination, 'destination_changed'], [step.object, 'object_changed']] as const) {
     if (reading && await look(page, reading.selector) !== normalText(reading.value)) return code;
   }
@@ -142,16 +149,24 @@ async function settle(page: Page, step: EffectStep, gate: BrowserGate, statuses:
     } else if (gate.refused) break;
     await new Promise(done => setTimeout(done, 100));
   }
-  const respuesta = statuses.length ? { respuesta: [...statuses] } : {};
-  if (!gate.disarm()) return { state: 'rechazada', detail: { motivo: 'request_not_allowed', ...respuesta } };
+  // Lo que se frenó pudo tener un segundo intento por otro camino.
+  if (!gate.passed) await new Promise(done => setTimeout(done, 300));
+  const { passed, reads, stopped } = gate.disarm();
+  const impedido = stopped.length ? { impedido: stopped.slice(0, 10) } : {};
+  if (!passed) {
+    // Una lectura también puede cambiar datos: solo se dice que no se hizo si no salió nada.
+    return reads > 0 ? { state: 'incierta', detail: { motivo: 'only_reads_sent', ...impedido } }
+      : { state: 'rechazada', detail: { motivo: stopped.length ? 'request_not_allowed' : 'nothing_sent', ...impedido } };
+  }
+  const respuesta = { ...(statuses.length ? { respuesta: [...statuses] } : {}), ...impedido };
   const complete = statuses.length > 0 && statuses.every(status => status < 400);
   // Un 4xx es un «no» del sistema, salvo los que pueden llegar con la operación ya hecha.
   const refused = statuses.length > 0 && statuses.every(status => status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status));
   if (answer === 'success' && complete) {
     if (step.result.rows) {
       const rows = (await page.locator(step.result.rows).allInnerTexts()).map(normalText);
-      const done = rows.filter(row => row.includes(step.result.success)).length;
-      const destinatarios = rows.slice(0, 500).map(row => ({ resultado: safeText(row), hecho: row.includes(step.result.success) }));
+      const done = rows.filter(row => rowDone(row, step.result.success)).length;
+      const destinatarios = rows.slice(0, 500).map(row => ({ resultado: safeText(row), hecho: rowDone(row, step.result.success) }));
       return { state: rows.length === step.recipients?.list.length && done === rows.length ? 'confirmada' : done > 0 ? 'parcial' : 'incierta', detail: { ...respuesta, destinatarios } };
     }
     return { state: 'confirmada', detail: respuesta };
@@ -257,7 +272,7 @@ class FlowRun {
   }
 
   private async runEffect(caseId: string, index: number, step: EffectStep): Promise<void> {
-    const { page, gate, context: { store, log, role, scope, folder, signal, answerMs = 15_000 } } = this;
+    const { page, gate, context: { store, log, role, scope, folder, signal, grantedAt, answerMs = 15_000 } } = this;
     const operationId = randomUUID();
     const reference = `QAP-${operationId.slice(0, 8).toUpperCase()}`;
     const actionIndex = this.plan.actions.findIndex(item => item.caseId === caseId && item.stepIndex === index);
@@ -268,13 +283,15 @@ class FlowRun {
 
     const problem = await mismatch(page, step);
     const data: Record<string, string | number> = {
-      ...(step.destination ? { destino: safeText(step.destination.value) } : {}), ...(step.object ? { objeto: safeText(step.object.value) } : {}),
-      ...(step.recipients ? { destinatarios: step.recipients.list.length } : {}),
+      ...operationData(step),
       peticiones: step.requests.map(item => maskNumbers(`${item.method} ${item.path}`)).join(', '),
     };
     let permission: string | undefined;
     if (!problem) {
       if (await shows(page, step.result.selector, step.result.success)) permission = 'result_already_visible';
+      // Otra prueba la hizo después de que la persona contestara: entonces no pudo ver el aviso.
+      else if (log.list(scope.projectId).some(item => item.flowId !== this.flowId && item.origin === scope.origin && mayHaveHappened(item) &&
+        Date.parse(item.events[0].at) >= (grantedAt ?? Infinity) && sameAction(item, step))) permission = 'repeated_meanwhile';
       else {
         try { await store.reserve(role, scope, { flowId: this.flowId, digest: this.plan.digest }, actionIndex); }
         catch (error) { permission = error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'permission_failed'; }
@@ -284,7 +301,7 @@ class FlowRun {
     if (permission !== 'action_already_used') {
       log.prepare(scope, {
         operationId, flowId: this.flowId, actionIndex, caseId, stepIndex: index, stepDigest: stepDigest(approved), effect: step.effect,
-        label: safeText(step.label), page: maskNumbers(new URL(page.url()).pathname), amount: step.amount ? canonicalAmount(cents(step.amount.value)!) : null,
+        label: safeText(step.label), page: maskNumbers(new URL(page.url()).pathname), amount: stepAmount(step),
         currency: step.amount?.currency ?? null, data, reference, reverts,
       });
       this.operationId = operationId;
@@ -306,9 +323,12 @@ class FlowRun {
     const late = await mismatch(page, step).catch(() => 'screen_changed');
     if (late) await refuse(late);
     if (signal.aborted) await refuse('cancelled');
+    const withdrawn = await store.stillPermitted(role, scope, { flowId: this.flowId, digest: this.plan.digest }, actionIndex)
+      .then(() => undefined, (error: unknown) => (error instanceof Error && /^[a-z_]+$/.test(error.message) ? error.message : 'permission_failed'));
+    if (withdrawn) await refuse(withdrawn);
     log.add(operationId, 'enviada', { antes: before });
     page.on('response', listen);
-    gate.arm(step);
+    gate.arm(step, reference);
     let settled: Settled;
     try {
       await page.locator(step.selector).click({ noWaitAfter: true, timeout: 5000 }).catch(() => undefined);
@@ -324,7 +344,7 @@ class FlowRun {
       this.seen = { expected: safeText(step.result.success), observed: await this.text(step.result.selector) };
       throw new Stop('falla', 'system_refused');
     }
-    if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? 'request_not_allowed' : `operation_${settled.state}`);
+    if (settled.state !== 'confirmada') throw unsure(settled.state === 'rechazada' ? String(settled.detail.motivo) : `operation_${settled.state}`);
     if (step.capture) {
       const value = await look(page, step.capture.selector);
       if (!value || value.length > 120) throw unsure('capture_not_readable');
@@ -337,7 +357,7 @@ class FlowRun {
 export const stepDigest = (step: EffectStep) => createHash('sha256').update(JSON.stringify(step)).digest('hex');
 
 export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: string): Promise<FlowReport> {
-  return withGuardedPage(context, async (page, gate) => {
+  return withGuardedPage(context, plan.openings, async (page, gate) => {
     const run = new FlowRun(page, gate, context, plan, flowId);
     const casos: CaseReport[] = [];
     for (let position = 0; position < plan.cases.length; position += 1) casos.push(await run.runCase(position));
@@ -346,24 +366,31 @@ export async function runFlow(context: FlowContext, plan: FlowPlan, flowId: stri
 }
 
 /**
- * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo la referencia única que puso QAP las da por
- * hechas; no encontrarla no prueba que no llegara, así que siguen en duda.
+ * Busca, sin cambiar nada, las operaciones que quedaron en duda. Solo las da por hechas una fila con la referencia
+ * única que puso QAP y el estado que se declaró como hecho. No encontrarla no prueba que no llegara, y otro estado
+ * hay que mirarlo: en los dos casos siguen en duda.
  */
 export async function checkUncertain(context: Pick<FlowContext, 'session' | 'scope' | 'signal' | 'log' | 'folder'>, operations: readonly Operation[],
-  steps: ReadonlyMap<string, EffectStep>): Promise<void> {
+  steps: ReadonlyMap<string, EffectStep>, openings: readonly string[]): Promise<void> {
   const pending = operations.flatMap(operation => {
     const step = steps.get(operation.stepDigest);
     return operation.state === 'incierta' && step?.reference && step.lookup && !step.lookup.url.includes('{{') ? [{ operation, lookup: step.lookup }] : [];
   });
   if (pending.length === 0) return;
-  await withGuardedPage(context, async page => {
+  await withGuardedPage(context, openings, async page => {
     for (const { operation, lookup } of pending) {
       const response = await page.goto(lookup.url, { waitUntil: 'load' }).catch(() => null);
       if (!response?.ok()) continue;
       await page.locator(lookup.rows).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
       const rows = (await page.locator(lookup.rows).allInnerTexts()).filter(row => row.includes(operation.reference));
       if (rows.length !== 1) continue;
-      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(rows[0]),
+      const row = normalText(rows[0]);
+      if (!rowDone(row, lookup.success)) {
+        const encontrado = safeText(row);
+        if (operation.events.at(-1)?.detail.encontrado !== encontrado) context.log.add(operation.operationId, 'incierta', { motivo: 'found_not_done', encontrado });
+        continue;
+      }
+      context.log.add(operation.operationId, 'confirmada', { motivo: 'found_by_reference', encontrado: safeText(row),
         despues: await capture(page, context.folder, `operacion-${operation.operationId}-comprobada`).catch(() => null) });
     }
   });

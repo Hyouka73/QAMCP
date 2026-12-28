@@ -173,8 +173,28 @@ describe('permisos de la persona', () => {
     await give(scope(), ['modificar']);
     now -= 600;
     expect((await store.list(scope())).map(item => item.effect)).toEqual(['modificar']);
+    // Basta con haber consultado: no hace falta que después se escribiera nada.
+    await give(scope(), ['borrar'], 5 * 60_000);
+    now += 4 * 60_000;
+    expect(await store.list(scope())).toHaveLength(2);
+    now -= 4 * 60_000;
+    await store.list(scope());
+    now += 60_000;
+    expect((await store.list(scope())).map(item => item.effect)).toContain('borrar');
+    now += 5 * 60_000;
+    await store.list(scope());
+    now -= 30 * 60_000;
+    expect((await store.list(scope())).map(item => item.effect)).toEqual(['modificar']);
     await vault.write({ digest: 'f'.repeat(64), withdrawn: 'x', clock: now });
     expect(await store.list(scope())).toEqual([]);
+  });
+
+  it('retirar un flujo retira los tipos que se dieron para él, y no los que ya tenía', async () => {
+    await give(scope(), ['crear']);
+    await store.grantFlow(scope(), { flowId: 'f1', digest: 'd', effects: ['crear', 'pagar'] }, 60_000, await store.withdrawalMark());
+    expect(await store.list(scope())).toHaveLength(2);
+    await store.revokeFlow('f1');
+    expect((await store.list(scope())).map(item => item.effect)).toEqual(['crear']);
   });
 
   it('dos procesos que cambian a la vez no pierden ni reviven nada', async () => {

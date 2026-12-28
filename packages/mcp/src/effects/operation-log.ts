@@ -31,6 +31,9 @@ export interface NewOperation {
 export interface OperationEvent { readonly at: string; readonly state: OperationState; readonly detail: Readonly<Record<string, unknown>> }
 export interface Operation extends NewOperation, PermissionScope { readonly state: OperationState; readonly events: readonly OperationEvent[] }
 
+/** Se hizo o pudo hacerse. Solo un «no» de QAP o del sistema lo descarta. */
+export const mayHaveHappened = ({ state }: Pick<Operation, 'state'>) => state !== 'rechazada' && state !== 'fallida';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS effect_operations (
   operation_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, origin TEXT NOT NULL, account TEXT, flow_id TEXT NOT NULL,

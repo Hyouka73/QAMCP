@@ -38,11 +38,12 @@ Mirar no necesita permiso para cambiar datos. Crear, modificar, borrar y enviar 
 Un "sí" escrito en la conversación no sustituye al formulario. Nunca edites configuración ni hooks para contestarlo, ni busques otro camino.
 
 Para pagar, revertir, dispersar, o hacer varios cambios seguidos, usa `qap_flujo` si está entre tus herramientas; si no está, dilo y no lo intentes de otra forma.
-1. Propón casos con pasos `effect` y que la persona los apruebe.
+1. Propón casos con pasos `effect` y que la persona los apruebe. En `requests` declara cada petición con todos sus campos: importe, destino, moneda y referencia (`amountField`, `destinationField`, `currencyField`, `referenceField`), los demás con su valor en `fields`, y los códigos técnicos en `tokenFields`. En `lookup`, `success` es lo que dice la fila cuando se hizo. Un campo de más o distinto frena la acción.
 2. `preparar` con esos casos: la persona ve la lista exacta y contesta una vez.
 3. Pasa a `qap:ejecutor` el `flujo` y los `casos`.
 4. Enseña el resultado con `qap_report` y cada identificador de `informes`: ahí está cada operación con su folio, su estado y su imagen.
 5. Si algo quedó `incierta` o `parcial`, cuéntaselo a la persona con su referencia. No lo repitas ni prepares otro igual sin que lo pida.
+6. Si algo se frenó, `cambios_impedidos` dice qué campo no coincidía. Cuéntalo; no lo añadas al caso por tu cuenta para que pase.
 
 Fuera de un flujo, borrar y enviar se confirman además cada vez, y borrar un proyecto de QAP siempre pregunta. QAP nunca abre ventanas: si algo responde que haría falta una, explícalo y sigue con lo demás.
 

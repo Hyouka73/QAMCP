@@ -6,7 +6,12 @@ import { redactCredentials } from '../application/credential-text.js';
 import { sanitizeDossierText } from '../application/discovery-dossier.js';
 import type { Effect } from '../roles/policy.js';
 
-/** Una petición de cambio que la acción necesita. Cada una puede salir una sola vez. */
+import { isMoneyName, movesMoney, readRisk } from './read-guard.js';
+
+/**
+ * Una petición de cambio que la acción necesita. Cada una puede salir una sola vez, y solo si lleva exactamente los
+ * campos que se declaran aquí, que son los que lee la persona. Uno de más, de menos o con otro valor la frena.
+ */
 export interface RequestSpec {
   readonly method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly path: string;
@@ -17,6 +22,14 @@ export interface RequestSpec {
   readonly listField?: string;
   readonly itemAmountField?: string;
   readonly itemDestinationField?: string;
+  /** Campo con el código de la moneda autorizada. Hace falta si la pantalla solo enseña un signo como «$». */
+  readonly currencyField?: string;
+  /** Campo con la referencia que escribe QAP. */
+  readonly referenceField?: string;
+  /** Los demás campos, con su valor exacto. */
+  readonly fields?: Readonly<Record<string, string>>;
+  /** Códigos técnicos contra envíos falsos. Cambian cada vez: QAP mira que lo parezcan, no su valor. */
+  readonly tokenFields?: readonly string[];
 }
 
 /** Un texto que QAP lee en pantalla y que debe coincidir con lo autorizado. */
@@ -38,7 +51,8 @@ export interface EffectStep {
   readonly result: { readonly selector: string; readonly success: string; readonly failure?: string; readonly receipt?: string; readonly rows?: string };
   /** Campo donde QAP escribe su referencia, para reconocer después la operación. */
   readonly reference?: string;
-  readonly lookup?: { readonly url: string; readonly rows: string };
+  /** Dónde buscarla después, y qué dice su fila cuando de verdad se hizo. */
+  readonly lookup?: { readonly url: string; readonly rows: string; readonly success: string };
   /** Dato que otro paso usará como {{nombre}}. */
   readonly capture?: { readonly name: string; readonly selector: string };
   /** Nombre de la captura de la operación que se revierte. */
@@ -52,7 +66,9 @@ export type FlowStep = EffectStep
 
 export interface FlowCase { readonly caseId: string; readonly title: string; readonly steps: readonly FlowStep[] }
 export interface PlannedAction { readonly caseId: string; readonly stepIndex: number; readonly step: EffectStep }
-export interface FlowPlan { readonly cases: readonly FlowCase[]; readonly actions: readonly PlannedAction[]; readonly digest: string }
+export interface FlowPlan { readonly cases: readonly FlowCase[]; readonly actions: readonly PlannedAction[]; readonly digest: string;
+  /** Pantallas cuyo nombre parece una acción. Se enseñan, y solo esas se pueden abrir. */
+  readonly openings: readonly string[] }
 
 export class FlowPlanError extends Error {
   constructor(readonly code: string, readonly detail: string) { super(code); }
@@ -61,7 +77,9 @@ export class FlowPlanError extends Error {
 const MAX_ACTIONS = 25;
 const MAX_CASES = 10;
 const MAX_RECIPIENTS = 100;
-const SHOWN_RECIPIENTS = 15;
+const MAX_SHOWN = 120;
+/** Lo que no cabe en el formulario no se puede leer, así que tampoco aceptar. */
+const MAX_LIST = 8000;
 const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_error', 'human_accepted']);
 
 /* ---------- Tipo de acción ---------- */
@@ -87,9 +105,13 @@ export function classifyEffect(...signals: readonly string[]): Effect | 'unknown
 }
 const severity = (effect: Effect) => KINDS.length - KINDS.findIndex(([kind]) => kind === effect);
 
-/** Lo que delata el tipo de una acción: su botón y las peticiones que hace. */
+const namesOf = (item: RequestSpec) => [item.amountField, item.destinationField, item.currencyField, item.referenceField, item.listField, ...Object.keys(item.fields ?? {}), ...(item.tokenFields ?? [])]
+  .filter(name => name !== undefined);
+const paysWith = (item: RequestSpec) => Boolean((item.amountField && item.destinationField) || item.listField);
+
+/** Lo que delata el tipo de una acción: su botón, las peticiones que hace y los campos que llevan. */
 export const effectSignals = (label: string, requests: readonly RequestSpec[]) =>
-  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path))];
+  [label, ...requests.map(item => (item.method === 'DELETE' ? `eliminar ${item.path}` : item.path)), ...(requests.some(item => movesMoney(namesOf(item))) ? ['pagar'] : [])];
 
 /** Lo declarado vale si es al menos tan delicado como lo que QAP reconoce. */
 export function effectMatches(declared: Effect, ...signals: readonly string[]): boolean {
@@ -106,8 +128,17 @@ export function cents(value: string): bigint | undefined {
 }
 export const canonicalAmount = (total: bigint) => `${total / 100n}.${String(total % 100n).padStart(2, '0')}`;
 
+const COMMON_CODES = /\b(?:ars|aud|brl|cad|chf|clp|cny|cop|crc|eur|gbp|gtq|hnl|jpy|mxn|nio|pen|usd|uyu)\b/gi;
+/** ¿Dice la pantalla qué moneda es? «$» no basta: lo usan muchas. */
+export const statesCurrency = (text: string, currency: string) => new RegExp(`\\b${currency}\\b`).test(text) || (text.includes('€') && currency === 'EUR') || (text.includes('£') && currency === 'GBP');
+
 /** Importe que se ve en pantalla. Si admite dos lecturas, otra moneda o varios números, no vale. */
 export function readAmount(text: string, currency: string): bigint | undefined {
+  if ((text.match(COMMON_CODES) ?? []).some(code => code.toUpperCase() !== currency)) return undefined;
+  // «US$», «A$», «R$»: otra moneda, salvo que sea la inicial de la autorizada («MX$»).
+  const prefix = /(\p{L}+)\$/u.exec(text)?.[1].toUpperCase();
+  if (prefix && prefix !== currency && prefix !== currency.slice(0, 2)) return undefined;
+  if ((/d[oó]lar/i.test(text) && !/USD|CAD|AUD/.test(currency)) || (/\beuros?\b/i.test(text) && currency !== 'EUR')) return undefined;
   const codes = text.match(/\b[A-Z]{3}\b/g) ?? [];
   if (codes.some(code => code !== currency)) return undefined;
   const symbol = /[€£¥]/.exec(text)?.[0];
@@ -124,6 +155,18 @@ export function readAmount(text: string, currency: string): bigint | undefined {
   if (decimal && /[.,]/.test(whole) && whole.includes(number[decimal[1].length])) return undefined;
   return cents(`${whole.replace(/[.,]/g, '')}.${decimal ? decimal[2] : '00'}`);
 }
+
+const NOT_DONE = /rechaz|fall[oai]|fail|error|cancel|anulad|devuel|revert|pendiente|proceso|procesando|declin|deneg|denied|reject|pending|void|expirad|no se pudo/;
+/** ¿Dice el texto que se hizo? «No aplicado» o «Desaplicado» no lo dicen. */
+export function affirms(text: string, success: string): boolean {
+  for (let at = text.indexOf(success); at >= 0; at = text.indexOf(success, at + 1)) {
+    const [before, after] = [text.slice(0, at), text.slice(at + success.length)];
+    if (!/[\p{L}\d]$/u.test(before) && !/^[\p{L}\d]/u.test(after) && !/(?:^|[^\p{L}])(?:no|sin|not|nunca)\s*(?:fue|se ha|ha sido|est[aá])?\s*$/iu.test(before)) return true;
+  }
+  return false;
+}
+/** Una fila de un listado: dice que se hizo y nada más la contradice. */
+export const rowDone = (row: string, success: string) => affirms(row, success) && !NOT_DONE.test(plain(row.replace(success, ' ')));
 
 /** ¿Hay en la pantalla una fila para cada destinatario, con su cuenta y su importe, y ninguna más? */
 export function rowsMatch(rows: readonly string[], list: readonly Recipient[], currency: string): boolean {
@@ -149,6 +192,8 @@ export const safeText = (text: string, max = 160) => maskNumbers(sanitizeDossier
 /* ---------- Del caso aprobado a la lista ---------- */
 
 type Raw = Readonly<Record<string, unknown>>;
+const FIELD_NAME = /^[\p{L}_][\p{L}\d_.[\] -]{0,79}$/u;
+const TOKEN_NAME = /csrf|xsrf|token|nonce|authenticity|verification/i;
 const isRecord = (value: unknown): value is Raw => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 class Reader {
@@ -164,6 +209,24 @@ class Reader {
     return value;
   }
   optional(name: string, max?: number): string | undefined { return this.has(name) ? this.text(name, max) : undefined; }
+  pairs(name: string): Record<string, string> | undefined {
+    const value = this.raw[name];
+    if (value === undefined) return undefined;
+    if (!isRecord(value) || Object.keys(value).length > 40) return this.refuse(name);
+    for (const [key, item] of Object.entries(value)) {
+      if (!FIELD_NAME.test(key) || typeof item !== 'string' || item.length > MAX_SHOWN || item !== normalText(item) || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(item)) return this.refuse(`${name}.${key}`);
+    }
+    return { ...value } as Record<string, string>;
+  }
+  names(name: string): string[] | undefined {
+    const value = this.raw[name];
+    if (value === undefined) return undefined;
+    return Array.isArray(value) && value.length > 0 && value.length <= 5 && value.every(item => typeof item === 'string' && FIELD_NAME.test(item)) ? value as string[] : this.refuse(name);
+  }
+  field(name: string): string | undefined {
+    const value = this.optional(name, 80);
+    return value === undefined || FIELD_NAME.test(value) ? value : this.refuse(name);
+  }
   one<T extends string>(name: string, allowed: readonly T[]): T { return allowed.find(item => item === this.raw[name]) ?? this.refuse(name); }
   child(name: string): Reader {
     const value = this.raw[name];
@@ -201,7 +264,7 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   const recipients = reader.has('recipients') ? reader.child('recipients') : undefined;
   recipients?.known('selector', 'list');
   const lookup = reader.has('lookup') ? reader.child('lookup') : undefined;
-  lookup?.known('url', 'rows');
+  lookup?.known('url', 'rows', 'success');
   const capture = reader.has('capture') ? reader.child('capture') : undefined;
   capture?.known('name', 'selector');
   const step: EffectStep = compact({
@@ -214,16 +277,18 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
       return { destination: item.text('destination', 60), amount: item.text('amount', 20) };
     }) },
     requests: reader.children('requests').map(item => {
-      item.known('method', 'path', 'amountField', 'destinationField', 'listField', 'itemAmountField', 'itemDestinationField');
+      item.known('method', 'path', 'amountField', 'destinationField', 'listField', 'itemAmountField', 'itemDestinationField',
+        'currencyField', 'referenceField', 'fields', 'tokenFields');
       const path = item.text('path', 300);
       if (!path.startsWith('/') || /[?#]/.test(path)) item.fail('path');
-      return compact({ method: item.one('method', ['POST', 'PUT', 'PATCH', 'DELETE']), path, amountField: item.optional('amountField', 80),
-        destinationField: item.optional('destinationField', 80), listField: item.optional('listField', 80), itemAmountField: item.optional('itemAmountField', 80),
-        itemDestinationField: item.optional('itemDestinationField', 80) });
+      return compact({ method: item.one('method', ['POST', 'PUT', 'PATCH', 'DELETE']), path, amountField: item.field('amountField'),
+        destinationField: item.field('destinationField'), listField: item.field('listField'), itemAmountField: item.field('itemAmountField'),
+        itemDestinationField: item.field('itemDestinationField'), currencyField: item.field('currencyField'), referenceField: item.field('referenceField'),
+        fields: item.pairs('fields'), tokenFields: item.names('tokenFields') });
     }),
     result: compact({ selector: result.text('selector'), success: result.text('success', 120), failure: result.optional('failure', 120), receipt: result.optional('receipt'), rows: result.optional('rows') }),
     reference: reader.optional('reference'),
-    lookup: lookup && { url: lookup.address('url', origin), rows: lookup.text('rows') },
+    lookup: lookup && { url: lookup.address('url', origin), rows: lookup.text('rows'), success: lookup.text('success', 60) },
     capture: capture && { name: capture.text('name', 30), selector: capture.text('selector') },
     reverts: reader.optional('reverts', 30),
   });
@@ -241,7 +306,15 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   }
   if (['revertir', 'borrar', 'enviar'].includes(effect) && !step.object && !step.destination) reader.fail('object');
   if (step.requests.some(item => ((item.amountField || item.listField) && !step.amount) || (item.destinationField && !step.destination) ||
-      (item.listField && (!step.recipients || !item.itemAmountField || !item.itemDestinationField)))) reader.fail('requests');
+      (item.listField && (!step.recipients || !item.itemAmountField || !item.itemDestinationField)) ||
+      (item.currencyField && !item.amountField && !item.listField) || (item.referenceField && !step.reference) ||
+      (item.tokenFields ?? []).some(name => !TOKEN_NAME.test(name)) || new Set(namesOf(item)).size !== namesOf(item).length ||
+      // Lo que lleva importe y destino tiene que ser el importe y el destino autorizados, no otros escritos aparte.
+      (movesMoney(namesOf(item)) && !paysWith(item)))) reader.fail('requests');
+  // «Rechazado» no puede ser la señal de que un pago se hizo.
+  if (!['revertir', 'borrar'].includes(effect) && [step.result.success, step.lookup?.success ?? ''].some(text => NOT_DONE.test(plain(text)))) reader.fail('success');
+  // Un destino que decide la página no es un destino que la persona haya visto.
+  if (money && JSON.stringify(step).includes('{{')) throw new FlowPlanError('payment_not_fixed', `Paso «${safeText(step.label, 60)}»: al pagar, el destino y los demás datos tienen que ser fijos, no salir de otra acción.`);
   if (!effectMatches(effect, ...effectSignals(step.label, step.requests))) {
     throw new FlowPlanError('effect_kind_mismatch', `Paso «${safeText(step.label, 60)}»: QAP reconoce «${classifyEffect(...effectSignals(step.label, step.requests))}», no «${effect}».`);
   }
@@ -296,41 +369,96 @@ export function planFlow(records: readonly ServiceTestCaseRecord[], origin: stri
     if (steps[0]?.type !== 'navigate') throw new FlowPlanError('flow_step_invalid', `Caso ${item.case_id}: el primer paso debe abrir una pantalla.`);
     return { caseId: item.case_id, title: item.title, steps };
   });
+  const openings = new Set<string>();
+  for (const step of cases.flatMap(item => item.steps)) {
+    const address = step.type === 'navigate' ? step.url : step.type === 'effect' ? step.lookup?.url : undefined;
+    const risk = address === undefined ? 'libre' : readRisk(address);
+    if (risk === 'no') throw new FlowPlanError('address_changes_data', `Abrir «${safeText(new URL(address!).pathname)}» podría cambiar datos por sí solo. Llega a esa pantalla de otra forma.`);
+    if (risk === 'con_aviso') openings.add(new URL(address!).pathname);
+  }
   const actions = cases.flatMap(item => item.steps.flatMap((step, stepIndex) => step.type === 'effect' ? [{ caseId: item.caseId, stepIndex, step }] : []));
   if (actions.length === 0 || actions.length > MAX_ACTIONS) throw new FlowPlanError('flow_size_invalid', `Un flujo lleva entre 1 y ${MAX_ACTIONS} acciones.`);
   const digest = createHash('sha256').update(JSON.stringify([origin, records.map(item => [item.case_id, item.version, item.steps])])).digest('hex');
-  return { cases, actions, digest };
+  return { cases, actions, digest, openings: [...openings] };
 }
 
-/** Las acciones, con los números enmascarados, tal como las lee la persona. */
+/** Lo que identifica una acción en el registro, ya enmascarado. */
+export const operationData = (step: EffectStep): Record<string, string | number> => ({
+  ...(step.destination ? { destino: safeText(step.destination.value) } : {}), ...(step.object ? { objeto: safeText(step.object.value) } : {}),
+  ...(step.recipients ? { destinatarios: step.recipients.list.length } : {}),
+});
+export const stepAmount = (step: EffectStep) => (step.amount ? canonicalAmount(cents(step.amount.value)!) : null);
+
+interface Done { readonly effect: Effect; readonly amount: string | null; readonly currency: string | null; readonly label: string; readonly data: Readonly<Record<string, string | number>> }
+const identity = ({ effect, amount, currency, label, data: { destino, objeto, destinatarios } }: Done) =>
+  JSON.stringify([effect, amount, currency, destino, objeto, destinatarios, destino ?? objeto ?? destinatarios ?? label]);
+/** ¿Es la misma acción, venga del caso que venga? Compara lo enmascarado: ante dos cuentas parecidas, avisa. */
+export const sameAction = (done: Done, step: EffectStep) =>
+  identity(done) === identity({ effect: step.effect, amount: stepAmount(step), currency: step.amount?.currency ?? null, label: safeText(step.label), data: operationData(step) });
+
+/** Las acciones y todo lo que envían, tal como lo lee la persona. Lo que no se pueda enseñar entero no se puede aceptar. */
 export function describeActions(plan: FlowPlan): string {
   const from = new Map<string, number>();
-  const lines = plan.actions.map(({ step }, index) => {
-    const shown = (text: string) => {
-      const name = /^\{\{(.+)\}\}$/.exec(text)?.[1];
-      return name ? `lo obtenido en la acción ${from.get(name)}` : `«${safeText(text, 60)}»`;
-    };
+  const tooLong = (): never => { throw new FlowPlanError('flow_too_long', 'La lista no cabe entera en la pregunta, y nadie debe autorizar lo que no ve. Repártela en varias pruebas.'); };
+  const inside = (text: string, max = MAX_SHOWN) => {
+    if (normalText(text).length > max) tooLong();
+    const parts = text.split(/(\{\{[^}]*\}\})/).map(part => {
+      const name = /^\{\{(.+)\}\}$/.exec(part)?.[1];
+      return name ? `[lo obtenido en la acción ${from.get(name)}]` : part && (safeText(part, max + 40) || part);
+    });
+    const digits = text.replace(/\D/g, '').length;
+    return parts.join('') + (/••••/.test(parts.join('')) ? ` (${digits} cifras)` : '');
+  };
+  const shown = (text: string) => {
+    const name = /^\{\{(.+)\}\}$/.exec(text)?.[1];
+    return name ? `lo obtenido en la acción ${from.get(name)}` : `«${inside(text)}»`;
+  };
+  const sends = (step: EffectStep, item: RequestSpec) => {
+    const total = step.amount && `${stepAmount(step)}`;
+    const parts = [
+      ...(item.amountField ? [`${item.amountField} = ${total}`] : []), ...(item.currencyField ? [`${item.currencyField} = «${step.amount!.currency}»`] : []),
+      ...(item.destinationField ? [`${item.destinationField} = ${shown(step.destination!.value)}`] : []),
+      ...(item.listField ? [`${item.listField} = los ${step.recipients!.list.length} destinatarios de arriba, cada uno con ${item.itemDestinationField} e ${item.itemAmountField}`] : []),
+      ...(item.referenceField ? [`${item.referenceField} = la referencia que pone QAP`] : []),
+      ...Object.entries(item.fields ?? {}).map(([name, value]) => {
+        if (hidesText(safeText(`${name}: ${value}`, 400))) throw new FlowPlanError('case_text_hidden', `El campo «${name}» parece un secreto. QAP no lo enseña, así que no se puede autorizar.`);
+        return `${name} = ${value ? shown(value) : 'vacío'}`;
+      }),
+      ...(item.tokenFields ?? []).map(name => `${name} = código técnico de la página, sin comprobar`),
+    ];
+    return `   Envía ${item.method} ${inside(item.path, 300)}${parts.length ? `: ${parts.join('; ')}` : ', sin datos'}`;
+  };
+  const totals = new Map<string, bigint>();
+  const lines = plan.actions.flatMap(({ step }, index) => {
     const parts = [`${index + 1}. ${step.effect.toUpperCase()}`, `botón ${shown(step.label)}`];
-    if (step.amount) parts.push(`${step.effect === 'dispersar' ? 'total ' : ''}${canonicalAmount(cents(step.amount.value)!)} ${step.amount.currency}`);
-    if (step.recipients) {
-      const { list } = step.recipients;
-      parts.push(`${list.length} destinatario(s): ${list.slice(0, SHOWN_RECIPIENTS).map(item => `${shown(item.destination)} ${canonicalAmount(cents(item.amount)!)}`).join(', ')}` +
-        (list.length > SHOWN_RECIPIENTS ? ` y ${list.length - SHOWN_RECIPIENTS} más` : ''));
-    }
+    if (step.amount) parts.push(`${step.effect === 'dispersar' ? 'total ' : ''}${stepAmount(step)} ${step.amount.currency}`);
+    if (step.recipients) parts.push(`${step.recipients.list.length} destinatario(s)`);
     if (step.destination) parts.push(`a ${shown(step.destination.value)}`);
     if (step.object) parts.push(`sobre ${shown(step.object.value)}`);
     if (step.reverts) parts.push(`revierte la acción ${from.get(step.reverts)}`);
     if (step.effect === 'enviar' || step.effect === 'dispersar' || step.effect === 'borrar') parts.push('puede que no se pueda deshacer');
+    const paying = step.requests.filter(paysWith).length;
+    if (step.amount && step.effect !== 'revertir') totals.set(step.amount.currency, (totals.get(step.amount.currency) ?? 0n) + cents(step.amount.value)! * BigInt(Math.max(1, paying)));
+    const block = [parts.join(' · '), ...(step.recipients?.list ?? []).map((item, at) => `   ${at + 1}) ${shown(item.destination)} ${canonicalAmount(cents(item.amount)!)}`),
+      ...step.requests.map(item => sends(step, item)),
+      ...(paying > 1 ? [`   OJO: manda el importe y el destino en ${paying} peticiones. Si cada una paga, se pagará ${paying} veces.`] : [])];
+    for (const [name, value] of step.requests.flatMap(item => Object.entries(item.fields ?? {}))) {
+      if (isMoneyName(name) && /[1-9]/.test(value)) block.push(`   OJO: «${name}» también parece un importe y no está en la suma.`);
+    }
+    const twin = plan.actions.slice(0, index).findIndex(other => sameAction({ effect: other.step.effect, amount: stepAmount(other.step), currency: other.step.amount?.currency ?? null,
+      label: safeText(other.step.label), data: operationData(other.step) }, step));
+    if (twin >= 0) block.push(`   OJO: es igual que la acción ${twin + 1}. Se harán las dos.`);
     if (step.capture) from.set(step.capture.name, index + 1);
-    return parts.join(' · ');
+    return block;
   });
-  const totals = new Map<string, bigint>();
-  for (const { step } of plan.actions) if (step.amount && step.effect !== 'revertir') totals.set(step.amount.currency, (totals.get(step.amount.currency) ?? 0n) + cents(step.amount.value)!);
-  if (totals.size) lines.push(`Dinero que se moverá como máximo: ${[...totals].map(([currency, total]) => `${canonicalAmount(total)} ${currency}`).join(', ')}.`);
+  if (totals.size) lines.push(`Suma de los importes: ${[...totals].map(([currency, total]) => `${canonicalAmount(total)} ${currency}`).join(', ')}.`);
+  if (plan.openings.length) lines.push(`Abre ${plan.openings.map(path => `«${inside(path, 300)}»`).join(', ')}. El nombre parece una acción: acepta solo si es una pantalla que no cambia nada al abrirse.`);
   const text = lines.join('\n');
   if (hidesText(text)) throw new FlowPlanError('case_text_hidden', 'La lista de acciones tiene texto que QAP tapa porque parece un secreto. Escríbelo de otra forma.');
-  // Dos cuentas distintas que se ven iguales no se podrían distinguir al autorizar.
-  const places = new Set(plan.actions.flatMap(({ step }) => [...(step.destination ? [step.destination.value] : []), ...(step.recipients?.list.map(item => item.destination) ?? [])]));
-  if (new Set([...places].map(place => safeText(place, 60))).size !== places.size) throw new FlowPlanError('destinations_look_alike', 'Hay destinos distintos que terminan igual, y la persona no podría distinguirlos. Sepáralos en pruebas distintas.');
+  if (text.length > MAX_LIST) tooLong();
+  // Dos datos distintos que se ven iguales no se podrían distinguir al autorizar.
+  const values = new Set(plan.actions.flatMap(({ step }) => [...(step.destination ? [step.destination.value] : []), ...(step.object ? [step.object.value] : []), ...(step.recipients?.list.map(item => item.destination) ?? []),
+    ...step.requests.flatMap(item => Object.values(item.fields ?? {}))]).map(normalText));
+  if (new Set([...values].map(value => safeText(value, MAX_SHOWN))).size !== values.size) throw new FlowPlanError('destinations_look_alike', 'Hay destinos distintos que terminan igual, y la persona no podría distinguirlos. Sepáralos en pruebas distintas.');
   return text;
 }

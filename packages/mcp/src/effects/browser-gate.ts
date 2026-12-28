@@ -1,63 +1,114 @@
 import type { Page } from 'playwright-core';
 
-import { cents, type EffectStep, type RequestSpec } from './flow-plan.js';
+import { cents, maskNumbers, safeText, type EffectStep, type RequestSpec } from './flow-plan.js';
+import { isAsset, readRisk } from './read-guard.js';
 
 const READS = new Set(['GET', 'HEAD']);
 
-interface Armed { readonly step: EffectStep; readonly routed: Set<RequestSpec>; readonly sent: Set<RequestSpec>; readonly denied: Set<RequestSpec> }
-
-function parseBody(type: string, body: string): unknown {
-  if (/\bjson\b/i.test(type)) return JSON.parse(body) as unknown;
-  if (!/application\/x-www-form-urlencoded/i.test(type)) return undefined;
-  const fields: Record<string, string> = {};
-  const pairs: Array<[string, string]> = [];
-  new URLSearchParams(body).forEach((value, name) => { pairs.push([name, value]); });
-  for (const [name, value] of pairs) {
-    // Un campo repetido se podría leer de dos maneras.
-    if (Object.hasOwn(fields, name)) return undefined;
-    fields[name] = value;
-  }
-  return fields;
+interface Armed {
+  readonly step: EffectStep;
+  readonly reference: string;
+  readonly routed: Set<RequestSpec>;
+  readonly sent: Set<RequestSpec>;
+  readonly denied: Set<RequestSpec>;
+  readonly stopped: string[];
+  reads: number;
 }
-function field(source: unknown, name: string): unknown {
-  if (source !== null && typeof source === 'object' && Object.hasOwn(source, name)) return (source as Record<string, unknown>)[name];
-  let value = source;
-  for (const part of name.split('.')) {
-    if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) return undefined;
-    value = (value as Record<string, unknown>)[part];
-  }
-  return value;
+/** Lo que pasó en la red mientras se hacía una acción. */
+export interface Traffic {
+  /** Pudo salir una petición autorizada. */
+  readonly passed: boolean;
+  /** Lecturas que salieron: alguna pudo cambiar datos. */
+  readonly reads: number;
+  readonly stopped: readonly string[];
 }
-const moneyOf = (value: unknown) => typeof value === 'number' || typeof value === 'string' ? cents(String(value)) : undefined;
+interface Sent { readonly headers: Readonly<Record<string, string>>; readonly body: string }
 
-/** Lo que de verdad sale hacia el sistema lleva el importe y el destino autorizados. */
-export function bodyMatches(step: EffectStep, spec: RequestSpec, type: string, body: string): boolean {
-  if (!spec.amountField && !spec.destinationField && !spec.listField) return true;
-  try {
-    const content = parseBody(type, body);
-    const total = step.amount && cents(step.amount.value);
-    if (spec.amountField && (total === undefined || moneyOf(field(content, spec.amountField)) !== total)) return false;
-    if (spec.destinationField) {
-      const sent = field(content, spec.destinationField);
-      if ((typeof sent !== 'string' && typeof sent !== 'number') || String(sent) !== step.destination?.value) return false;
-    }
-    if (spec.listField) {
-      const list = field(content, spec.listField);
-      if (!Array.isArray(list) || !step.recipients || list.length !== step.recipients.list.length) return false;
-      // Las mismas cuentas con los mismos importes, en cualquier orden.
-      const pending = new Map(step.recipients.list.map(item => [item.destination, cents(item.amount)]));
-      for (const item of list) {
-        const account = field(item, spec.itemDestinationField!);
-        if ((typeof account !== 'string' && typeof account !== 'number') || moneyOf(field(item, spec.itemAmountField!)) !== pending.get(String(account)) || !pending.delete(String(account))) return false;
-      }
-    }
-    return true;
-  } catch { return false; }
+/** Cabeceras que ponen el navegador y las herramientas web corrientes. Otra podría llevar un dato que nadie ha visto. */
+const HEADERS = /^(?:accept(?:-.+)?|authorization|cache-control|connection|content-(?:length|type)|cookie|dnt|host|if-.+|idempotency-key|origin|pragma|priority|referer|sec-.+|te|traceparent|tracestate|upgrade-insecure-requests|user-agent|x-(?:csrf|xsrf)-?token|x-csrftoken|x-inertia(?:-version)?|x-requested-with)$/i;
+
+type Leaf = readonly [name: string, value: unknown];
+
+/** Todos los valores del cuerpo con su nombre. La lista de destinatarios se deja entera. */
+function leaves(value: unknown, list: string | undefined, name = ''): Leaf[] {
+  if (value !== null && typeof value === 'object' && (name === '' || name !== list)) {
+    const inner = Object.entries(value);
+    if (inner.length > 0 || name === '') return Array.isArray(value) && name === '' ? [['', value]] : inner.flatMap(([key, item]) => leaves(item, list, name ? `${name}.${key}` : key));
+  }
+  return [[name, value]];
+}
+
+function parseBody(type: string, body: string, list: string | undefined): Leaf[] | undefined {
+  if (body === '') return [];
+  if (/^application\/x-www-form-urlencoded\b/i.test(type)) {
+    const found: Leaf[] = [];
+    new URLSearchParams(body).forEach((value, name) => { found.push([name, value]); });
+    return found;
+  }
+  if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(type)) return undefined;
+  const content = JSON.parse(body) as unknown;
+  // `JSON.parse` se queda con el último de dos campos iguales; el sistema podría leer el primero.
+  const written = [...body.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)].filter(match => match[1]).length;
+  const names = (value: unknown): number => value === null || typeof value !== 'object' ? 0 :
+    Object.values(value).reduce<number>((sum, item) => sum + names(item), Array.isArray(value) ? 0 : Object.keys(value).length);
+  if (names(content) !== written) return undefined;
+  return content !== null && typeof content === 'object' ? leaves(content, list) : undefined;
+}
+
+const scalar = (value: unknown) => (value !== null && typeof value === 'object' ? undefined : String(value));
+const isMoney = (value: unknown, total: bigint | undefined) => total !== undefined && (typeof value === 'number' || typeof value === 'string') && cents(String(value)) === total;
+/** Un código técnico: largo, sin espacios y que no sea un número ni un importe. */
+const isToken = (value: unknown) => typeof value === 'string' && /^[\w+/=.:-]{16,}$/.test(value) && !/^[\d.,-]+$/.test(value);
+
+/** Las mismas cuentas con los mismos importes, en cualquier orden, y nada más en cada una. */
+function listProblem(step: EffectStep, spec: RequestSpec, value: unknown): string | undefined {
+  const name = spec.listField!;
+  const pending = new Map(step.recipients?.list.map(item => [item.destination, cents(item.amount)]));
+  if (!Array.isArray(value) || value.length !== pending.size) return name;
+  for (const item of value) {
+    const fields = leaves(item, undefined);
+    const extra = fields.find(([key]) => key !== spec.itemAmountField && key !== spec.itemDestinationField);
+    if (extra) return `${name}.${extra[0]}`;
+    const [account, amount] = [spec.itemDestinationField, spec.itemAmountField].map(key => fields.find(field => field[0] === key)?.[1]);
+    const place = scalar(account) ?? '';
+    if (!pending.has(place) || !isMoney(amount, pending.get(place))) return name;
+    pending.delete(place);
+  }
+  return undefined;
+}
+
+/** Nombre de lo primero que no coincide con lo que aceptó la persona. Sin nada que objetar, `undefined`. */
+export function requestProblem(step: EffectStep, spec: RequestSpec, reference: string, { headers, body }: Sent): string | undefined {
+  const expected = new Map<string, (value: unknown) => boolean>();
+  const want = (name: string | undefined, matches: (value: unknown) => boolean) => { if (name !== undefined) expected.set(name, matches); };
+  want(spec.amountField, value => isMoney(value, step.amount && cents(step.amount.value)));
+  want(spec.destinationField, value => step.destination !== undefined && scalar(value) === step.destination.value);
+  want(spec.currencyField, value => value === step.amount?.currency);
+  want(spec.referenceField, value => value === reference);
+  for (const [name, fixed] of Object.entries(spec.fields ?? {})) want(name, value => scalar(value) === fixed);
+  for (const name of spec.tokenFields ?? []) want(name, isToken);
+
+  const odd = Object.keys(headers).find(name => !HEADERS.test(name));
+  if (odd) return `cabecera «${safeText(odd, 60)}»`;
+  let content: Leaf[] | undefined;
+  try { content = parseBody(headers['content-type'] ?? '', body, spec.listField); } catch { /* No se entiende. */ }
+  if (!content) return 'contenido que QAP no sabe leer';
+  let listed = spec.listField === undefined;
+  for (const [name, value] of content) {
+    if (!listed && name === spec.listField) {
+      const problem = listProblem(step, spec, value);
+      if (problem) return `campo «${safeText(problem, 60)}»`;
+      listed = true;
+    } else if (!expected.get(name)?.(value) || !expected.delete(name)) return `campo «${safeText(name, 60) || 'sin nombre'}»`;
+  }
+  const missing = listed ? [...expected.keys()][0] : spec.listField;
+  return missing === undefined ? undefined : `falta el campo «${safeText(missing, 60)}»`;
 }
 
 /**
- * Segunda barrera, en la red. Solo se lee, y solo del sistema registrado; una petición de cambio pasa únicamente
- * mientras se ejecuta una acción autorizada, si es una de las suyas, y una sola vez. La manda QAP y no el navegador:
+ * Segunda barrera, en la red. Solo se habla con el sistema registrado. Una lectura pasa si su dirección no parece una
+ * acción, o si es una pantalla que la persona vio en la lista. Una petición de cambio pasa únicamente mientras se
+ * ejecuta una acción autorizada, si coincide entera con una de las suyas, y una sola vez. La manda QAP y no el navegador:
  * Chrome repite por su cuenta un POST si se corta una conexión que ya había usado, y eso sería pagar dos veces.
  */
 export class BrowserGate {
@@ -65,17 +116,17 @@ export class BrowserGate {
   /** Cambios que la aplicación intentó fuera de lo autorizado. */
   readonly stopped: string[] = [];
 
-  private constructor(private readonly origin: string) {}
+  private constructor(private readonly origin: string, private readonly openings: readonly string[]) {}
 
-  static async install(page: Page, origin: string): Promise<BrowserGate> {
-    const gate = new BrowserGate(origin);
+  static async install(page: Page, origin: string, openings: readonly string[] = []): Promise<BrowserGate> {
+    const gate = new BrowserGate(origin, openings);
     const context = page.context();
     await context.routeWebSocket('**/*', socket => socket.close());
     await context.route('**/*', async route => {
       const request = route.request();
       let owned = false;
       try { owned = request.frame().page() === page; } catch { /* Lo que no es de esta página no sale. */ }
-      const content = () => ({ type: request.headers()['content-type'] ?? '', body: request.postData() ?? '' });
+      const content = () => ({ headers: request.headers(), body: request.postDataBuffer()?.toString('utf8') ?? '' });
       if (!owned || !gate.allows('routed', request.url(), request.method(), content)) return route.abort('blockedbyclient');
       if (READS.has(request.method())) return route.continue();
       // Sin reintentos ni redirecciones: una redirección vuelve al navegador, que la pide y pasa otra vez por aquí.
@@ -95,23 +146,35 @@ export class BrowserGate {
     return gate;
   }
 
-  private allows(layer: 'routed' | 'sent', address: string, method: string, content?: () => { readonly type: string; readonly body: string }): boolean {
+  private allows(layer: 'routed' | 'sent', address: string, method: string, content?: () => Sent): boolean {
     let url: URL;
     try { url = new URL(address); } catch { return false; }
     if (url.origin !== this.origin || url.username || url.password) return false;
-    if (READS.has(method)) return true;
     const armed = this.armed;
+    if (READS.has(method)) {
+      const risk = readRisk(url.href);
+      if (risk === 'no' || (risk === 'con_aviso' && !this.openings.includes(url.pathname))) return this.stop(method, url, 'su dirección parece una acción');
+      if (armed && !isAsset(url)) armed.reads += 1;
+      return true;
+    }
     const spec = armed?.step.requests.find(item => item.method === method && item.path === url.pathname && !url.search && !armed[layer].has(item));
     if (armed && spec) {
-      const { type, body } = content?.() ?? { type: '', body: '' };
-      if (!content || bodyMatches(armed.step, spec, type, body)) { armed[layer].add(spec); return true; }
+      const problem = content && requestProblem(armed.step, spec, armed.reference, content());
+      if (!problem) { armed[layer].add(spec); return true; }
       armed.denied.add(spec);
+      return this.stop(method, url, problem);
     }
-    if (this.stopped.length < 50) this.stopped.push(`${method} ${url.pathname}`);
+    return this.stop(method, url);
+  }
+
+  /** Dice qué se frenó y por qué, sin copiar ningún valor. */
+  private stop(method: string, url: URL, reason?: string): false {
+    const text = `${method} ${maskNumbers(url.pathname).slice(0, 200)}${reason ? ` · ${reason}` : ''}`;
+    for (const list of [this.stopped, this.armed?.stopped]) if (list && list.length < 50) list.push(text);
     return false;
   }
 
-  arm(step: EffectStep): void { this.armed = { step, routed: new Set(), sent: new Set(), denied: new Set() }; }
+  arm(step: EffectStep, reference: string): void { this.armed = { step, reference, routed: new Set(), sent: new Set(), denied: new Set(), stopped: [], reads: 0 }; }
   /** ¿Pudo salir algo? Solo no, si QAP leyó la petición y no la dejó salir. */
   get passed(): boolean {
     const { armed } = this;
@@ -119,10 +182,10 @@ export class BrowserGate {
   }
   /** La aplicación intentó la acción, pero con otros datos. */
   get refused(): boolean { return Boolean(this.armed?.denied.size) && !this.passed; }
-  /** Desde aquí no sale nada más. Dice si algo pudo salir. */
-  disarm(): boolean {
-    const { passed } = this;
+  /** Desde aquí no sale ningún cambio más. Dice qué pudo salir. */
+  disarm(): Traffic {
+    const { passed, armed } = this;
     this.armed = undefined;
-    return passed;
+    return { passed, reads: armed?.reads ?? 0, stopped: [...new Set(armed?.stopped)] };
   }
 }

@@ -70,8 +70,8 @@ try {
 
   const pago = {
     type: 'effect', effect: 'pagar', selector: '#pagar', label: 'Registrar pago', amount: { selector: '#importe', value: '500.00', currency: 'MXN' }, destination: { selector: '#destino', value: 'CR-20451' },
-    requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino' }], result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' },
-    reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago' }, capture: { name: 'folio', selector: '#folio' },
+    requests: [{ method: 'POST', path: '/api/pagos', amountField: 'importe', destinationField: 'destino', referenceField: 'referencia' }], result: { selector: '#resultado', success: 'Pago aplicado', failure: 'No se pudo', receipt: '#folio' },
+    reference: '#referencia', lookup: { url: '/pagos', rows: 'tr.pago', success: 'Aplicado' }, capture: { name: 'folio', selector: '#folio' },
   };
   const reversa = { type: 'effect', effect: 'revertir', selector: '#revertir', label: 'Revertir pago', object: { selector: '#cual', value: '{{folio}}' }, reverts: 'folio',
     requests: [{ method: 'POST', path: '/api/pagos/{{folio}}/reversa' }], result: { selector: '#resultado', success: 'Pago revertido' } };

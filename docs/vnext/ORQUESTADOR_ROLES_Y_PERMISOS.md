@@ -103,7 +103,29 @@ Fecha: 2026-12-28. Está programado y probado contra un banco de ejemplo local. 
 2. El orquestador llama a `qap_flujo` con `preparar`. La persona ve la lista exacta y contesta una vez.
 3. El ejecutor llama a `ejecutar`. Después, `consultar` enseña el registro y `comprobar` busca lo que quedó en duda. `retirar` anula el permiso.
 
-Nadie autoriza lo que no ve: un caso con texto tapado (`[REDACTED]`) no se puede aprobar ni preparar. Las cuentas salen con sus 4 últimos dígitos; si dos destinos distintos se vieran iguales, la prueba no se prepara.
+Nadie autoriza lo que no ve: un caso con texto tapado (`[REDACTED]`) no se puede aprobar ni preparar. Las cuentas salen con sus 4 últimos dígitos y cuántas cifras tienen; si dos destinos distintos se vieran iguales, la prueba no se prepara.
+
+### Solo sale lo que se enseñó
+
+La lista enseña cada petición con todos sus campos, y todos los destinatarios de una dispersión. Si no cabe entera en el formulario, no se puede aceptar.
+
+| En `requests` | Qué se comprueba |
+|---|---|
+| `amountField`, `destinationField`, `currencyField` | El importe, el destino y la moneda autorizados |
+| `referenceField` | La referencia que pone QAP |
+| `listField`, `itemAmountField`, `itemDestinationField` | Las cuentas e importes de la dispersión, sin nada más en cada una |
+| `fields` | Los demás campos, con su valor exacto |
+| `tokenFields` | Códigos contra envíos falsos (`csrf`, `token`…). Se enseñan como «sin comprobar»; QAP solo mira que lo parezcan |
+
+- Un campo de más, de menos o con otro valor frena la petición, y también una cabecera poco común. QAP dice cuál en `cambios_impedidos` y en el informe, sin copiar el valor.
+- Una petición con importe y destino solo se acepta en una acción que mueve dinero, y con los valores autorizados.
+- «$» no dice la moneda. Hace falta el código en pantalla, o `currencyField`.
+- Al pagar o dispersar, todo es fijo: nada puede salir de otra acción.
+- Una lectura (`GET`) pasa por la protección de enlaces. Si su nombre es una acción y señala un registro o lleva datos (`/pagos/7/ejecutar`), no se abre nunca. Si solo es un nombre (`/pagar`), se abre si la persona la vio en la lista.
+- Si no salió la petición esperada pero sí alguna lectura, la operación queda dudosa. Solo se dice «se impidió» si no salió nada.
+- Antes de repetir una acción igual, hecha o dudosa, avisa en la misma pregunta, venga del caso que venga. Si otra prueba la hizo después de aceptar, no se hace y hay que volver a preguntar.
+- Una operación dudosa solo pasa a hecha si la fila con su referencia dice lo declarado en `lookup.success` y nada lo contradice.
+- El permiso se mira otra vez justo antes de pulsar. Retirar un flujo retira los tipos de acción que se dieron para él.
 
 ### En el informe de la prueba
 
@@ -131,6 +153,8 @@ Simulado el 2026-12-28 con `75d5bd1d`. Hay conflicto en cuatro archivos y en tod
 - `packages/mcp/src/handlers/conversational-case-workflow.ts`: la pregunta lleva «comprobación de pantalla» y también el aviso de que se sustituyen las otras comprobaciones.
 - `html-report.ts`, `markdown-report.ts` y `junit-report.ts`, en `packages/reporter/src/generators/`: el aviso de alcance estructural (`scope`) y el recuento de operaciones (`operations`). En JUnit, `skipped` sigue sumando los casos estructurales.
 
+`packages/shared/src/utils/link-safety.ts` y su línea en `index.ts` son una copia exacta de `sprint-j/wip` (`96bf469a`): al unir, vale la de esa rama. También se puede sumar entonces `refusesAddress`, que conoce las direcciones que la exploración anotó como acciones.
+
 Después de unir falta que el visor (`qap report --serve`) y el recuento por módulo distingan «Ejecutado sin comprobar».
 
 ### Diferencias con el diseño
@@ -150,7 +174,12 @@ El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
 
 ### Límites de esta versión
 
-- Una acción que cambia datos con una petición de lectura (`GET`) no se detiene en la red; un botón reconocido como tal, sí.
+- Una lectura (`GET`) que cambia datos con un nombre inocente no se puede detener. Si ocurre al hacer una acción, la operación queda dudosa; si ocurre al abrir una pantalla, no se nota.
+- «Aplicar» solo no se reconoce como tipo de acción, así que ese botón está bloqueado. «Aplicar pago» sí se reconoce.
+- No se puede pagar a algo creado antes en la misma prueba, porque el destino lo decidiría la página.
+- Un valor que la página calcula cada vez, como una fecha con hora, no se puede declarar y frena la petición.
+- Una cookie puede llevar datos que QAP no mira.
+- El túnel de `localhost` hacia otro sistema pasaría el límite a este equipo. No debe usarse.
 - Un sistema en varios dominios no funciona: solo se habla con el sistema registrado.
 - Un formulario que envía el dinero en un formato que QAP no lee (un archivo, varias partes) no sale.
 
@@ -183,7 +212,7 @@ El formulario de flujo lo escribe QAP a partir de los casos aprobados. Ejemplo:
 
 Para `pagar` y `dispersar` se muestran además el importe máximo por operación, el total y el número de destinatarios. Hay una casilla obligatoria: «Es un sistema de pruebas y no mueve dinero real ni avisa a personas reales». QAP no puede comprobarlo por su cuenta.
 
-El permiso de flujo queda ligado a: proyecto, sistema, cuenta con la que se entró de verdad, rol, huella de los casos y sus pasos, y límites. Si un caso cambia después, el permiso deja de valer. Un paso puede apuntar a algo creado antes en el mismo flujo; QAP lo identifica por el dato que leyó en pantalla al crearlo.
+El permiso de flujo queda ligado a: proyecto, sistema, cuenta con la que se entró de verdad, rol, huella de los casos y sus pasos, y límites. Si un caso cambia después, el permiso deja de valer. Un paso que no mueva dinero puede apuntar a algo creado antes en el mismo flujo; QAP lo identifica por el dato que leyó en pantalla al crearlo.
 
 **Cambio respecto al contrato actual:** hoy `authorizeEffect` pregunta cada vez para borrar, enviar y lo desconocido. Con un permiso de flujo, la lista aceptada sustituye a esa pregunta solo para las acciones que contiene. Fuera de un flujo se mantiene la pregunta.
 
