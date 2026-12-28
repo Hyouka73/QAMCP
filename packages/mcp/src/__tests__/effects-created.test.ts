@@ -170,6 +170,20 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
     expect(bank.payments).toHaveLength(1);
   });
 
+  it.each<[string, string, boolean]>([
+    ['la comisión', '$500.00', false], ['el importe principal', '$10,000.00', true], ['el saldo por pagar', 'Por pagar: $10,000.00', true],
+    ['lo pagado', 'Pagado: $10,000.00', false], ['lo abonado', '$10,000.00 abonado', false], ['lo liquidado', 'Liquidado $10,000.00', false], ['el último pago', 'Último pago: $10,000.00', false],
+  ])('como saldo, %s', async (_name, value, good) => {
+    cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, comision: '500.00', monto: '10000.00' } }] }), ...CAJA, pay()] };
+    expect(await ask()).toMatchObject(good ? { status: 'ok' } : { code: 'created_payments_unknown' });
+  });
+
+  it.each(['acreditarPago', 'acreditarSaldo', 'acreditaSaldo', 'acreditarpago', 'hacerPago', 'nuevoAbono'])('«%s» es un pago, aunque el botón diga crear', async name => {
+    cases = { alta: [ALTA, create({}, { requests: [{ ...ASK, path: `/api/creditos/7/${name}`, fields: { ...ASK.fields, monto: '500.00' } }] })] };
+    expect(await ask()).toMatchObject({ code: 'effect_kind_mismatch' });
+    expect(classifyEffect('Crear acreditado', '/api/acreditados')).toBe('crear');
+  });
+
   it('un cero o una negación prueban que no hay pagos, y nada más', () => {
     for (const text of ['Sin pagos', 'SIN PAGOS.', 'Ningún pago', 'No hay pagos registrados', 'Aún no hay abonos', 'No tiene pagos', '0', '$0.00', '0.00 MXN', 'Pagos: 0', 'Total pagado: $0.00', '0 pagos', 'No payments yet']) expect(saysNoPayments(text), text).toBe(true);
     for (const text of ['No disponible', 'No se pudieron cargar los pagos', 'Sin conexión', 'No hay pagos pendientes', 'Sin pagos vencidos', 'No', 'Sin datos', '1 pago', '10', 'Pagos: 10', '0 errores', 'Error 0', '-0', 'Saldo: 0.00', 'Pagos', 'No hay datos de pagos', 'Pago no reconocido']) expect(saysNoPayments(text), text).toBe(false);

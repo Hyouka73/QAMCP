@@ -44,7 +44,7 @@ En la que paga, `created` sustituye a `value`:
 - `created` es distinto de `{{nombre}}`. Lo leído de una página sigue sin poder llegar a un pago.
 - `format` es texto fijo y `#` por cada cifra, no una expresión libre. Con menos de cuatro cifras se rechaza antes de preguntar y se explica por qué.
 - `{id}` solo vale en `record.url`, como tramo completo de la dirección.
-- `record.payments` dice dónde se ve que no tiene pagos, con un texto que lo afirme («Sin pagos», «0»). `record.balance` sirve en su lugar solo si es igual al importe que se pide en el alta. Uno de los dos es obligatorio, y tiene que verse exacto. «No disponible» o «Sin pagos pendientes» no prueban nada.
+- `record.payments` dice dónde se ve que no tiene pagos, con un texto que lo afirme («Sin pagos», «0»). `record.balance` sirve en su lugar solo si es igual al importe principal del alta, el mayor de los declarados, y no habla de algo ya pagado. Uno de los dos es obligatorio, y tiene que verse exacto. «No disponible» o «Sin pagos pendientes» no prueban nada.
 - `{{credito}}` solo vale para llegar a la pantalla de pago: abrir una dirección, escribir o elegir. En una acción, lo creado solo va en `destination`.
 
 ## Los siete puntos

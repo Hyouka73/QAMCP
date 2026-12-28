@@ -109,7 +109,7 @@ const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_erro
 /** De más a menos delicado. Cada patrón se busca en la etiqueta y en la dirección, sin acentos. */
 const KINDS: readonly (readonly [Effect, RegExp])[] = [
   ['dispersar', /dispers|payout|masiv|nomina|payroll/],
-  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge|\bacreditar\b|acreditacion/],
+  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge|acredita(?!d[oa])/],
   ['revertir', /revers|revert|reembols|devol|devuel|refund|\banul|chargeback|\bvoid/],
   ['borrar', /elimin|borr|suprim|\bquitar|delet|remov|\bcancel|dar de baja/],
   ['enviar', /envi|mandar|notific|\bsend|\bemail|correo/],
@@ -121,7 +121,8 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 
 /** El tipo más delicado que sugieren las señales, o `unknown`. Una reversa nombra el pago, pero no es un pago. */
 export function classifyEffect(...signals: readonly string[]): Effect | 'unknown' {
-  const text = signals.map(plain).join(' | ');
+  // «hacerPago» también se lee como «hacer pago».
+  const text = signals.flatMap(signal => [signal, signal.replace(/(\p{Ll}|\d)(?=\p{Lu})/gu, '$1 ')]).map(plain).join(' | ');
   const found = KINDS.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind);
   const reversal = found.includes('revertir') || (found.includes('pagar') && /\bcancel|elimin|borr/.test(text));
   return (reversal && !found.includes('dispersar') ? 'revertir' : found[0]) ?? 'unknown';
@@ -316,6 +317,8 @@ export function saysNoPayments(text: string): boolean {
   const said = plain(text).replace(/[^\p{L}\d]+/gu, ' ').trim();
   return NONE.test(said) || (ZERO.test(said) && !/[-−]/.test(text));
 }
+/** «Pagado: $10,000.00» dice lo contrario de un saldo pendiente. */
+const ALREADY_PAID = /pagad|pagos?\b|abonad|abonos?\b|liquidad|cobrad|cobros?\b|cubiert|recibid|\bpaid|payment|settled/;
 /** Importe de un texto fijo del caso, con la moneda que diga su signo. */
 const writtenAmount = (text: string) => readAmount(text, /\b[A-Z]{3}\b/.exec(text)?.[0] ?? (text.includes('€') ? 'EUR' : text.includes('£') ? 'GBP' : 'MXN'));
 
@@ -439,11 +442,12 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   if (!['revertir', 'borrar'].includes(effect) && [step.result.success, step.lookup?.success ?? ''].some(text => NOT_DONE.test(plain(text)))) reader.fail('success');
   // Una sola petición, con la referencia de QAP: así la respuesta que la repite es la de esta alta y no otra.
   if (step.creates && (effect !== 'crear' || !step.object || step.object.value.includes('{{') || step.requests.length !== 1 || !step.requests[0].referenceField)) reader.fail('creates');
-  // El saldo solo prueba algo si es lo mismo que se pidió en el alta. A cero podría estar ya pagado.
+  // El saldo solo prueba algo si es el importe principal del alta, no su comisión. A cero podría estar ya pagado.
   if (step.creates?.record.balance) {
-    const owed = writtenAmount(step.creates.record.balance.value);
-    const asked = [...(step.amount ? [step.amount.value] : []), ...Object.entries(step.requests[0].fields ?? {}).filter(isMoneyField).map(([, value]) => value)].map(writtenAmount);
-    if (!owed || !asked.includes(owed)) throw new FlowPlanError('created_payments_unknown', 'El saldo de la ficha solo prueba que no hay pagos si es igual al importe que se pide en el alta. Si no lo es, usa «payments».');
+    const { value } = step.creates.record.balance;
+    const owed = ALREADY_PAID.test(plain(value)) ? undefined : writtenAmount(value);
+    const asked = [...(step.amount ? [step.amount.value] : []), ...Object.entries(step.requests[0].fields ?? {}).filter(isMoneyField).map(([, item]) => item)].map(item => writtenAmount(item) ?? 0n);
+    if (!owed || asked.reduce((most, item) => (item > most ? item : most), 0n) !== owed) throw new FlowPlanError('created_payments_unknown', 'El saldo de la ficha solo prueba que no hay pagos si es igual al importe principal del alta y no habla de algo ya pagado. Si no, usa «payments».');
   }
   if (created) {
     const paying = step.requests.filter(item => item.destinationField);
