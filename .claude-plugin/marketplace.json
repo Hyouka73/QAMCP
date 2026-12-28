@@ -1,0 +1,6 @@
+{
+  "name": "qap",
+  "owner": { "name": "QAP" },
+  "description": "QAP para Claude Code",
+  "plugins": [{ "name": "qap", "source": "./plugins/qap", "description": "QA conversando: un orquestador y tres subagentes con permisos limitados" }]
+}

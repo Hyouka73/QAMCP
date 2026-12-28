@@ -1,0 +1,15 @@
+{
+  "name": "qap",
+  "version": "0.1.0",
+  "description": "QA conversando: un orquestador que reparte el trabajo entre subagentes para explorar, ejecutar y documentar, con permisos que hace cumplir el servidor de QAP.",
+  "author": { "name": "QAP" },
+  "license": "MIT",
+  "userConfig": {
+    "qap_cli": {
+      "type": "string",
+      "title": "Ruta de QAP",
+      "description": "Ruta absoluta de dist/entrypoint.js de @hyouka73/qap-cli. Provisional, hasta que el plugin lo incluya.",
+      "default": ""
+    }
+  }
+}

@@ -145,6 +145,10 @@ import {
   ClientElicitationHumanReviewGateway,
   ClientElicitationWorkspaceAuthorizer,
 } from './client-elicitation-authorizers.js';
+import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
+import { PermissionStore } from './roles/permission-store.js';
+import { parseRole } from './roles/policy.js';
+import { RoleTransport } from './roles/role-transport.js';
 import { acknowledgeProjectInitialization, ProjectOperationError, ProjectReset, readProjectResetState, type ResetAuthorizer } from './project-reset.js';
 import { windowsProjectResetAuthorizer } from './project-reset-dialog.js';
 import { classifyQapFailure, conversationLogPath, isConversationId, isQapFailureResult, QapEventLog, type QapFailureCause } from './qap-event-log.js';
@@ -5564,13 +5568,18 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 }
 
 export async function startMcpServer(options?: McpServerOptions): Promise<void> {
+  const role = parseRole(process.env.QAP_ROLE);
   // Programmatic hosts can inject independently owned review gateways. The
   // standard Stdio entrypoint uses an explicit, host-owned manifest if present.
   const composition = options
     ? { options, close: () => undefined }
     : await loadHostComposition();
   try {
-    const server = createMcpServer(composition.options);
+    let current: Server | undefined;
+    const server = createMcpServer(role
+      ? { ...composition.options, testAuthorizer: new ChatTestAuthorizer(() => current) }
+      : composition.options);
+    current = server;
     let shuttingDown = false;
     const orderlyShutdown = async (origin: string) => {
       if (shuttingDown) return;
@@ -5611,8 +5620,8 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
       void orderlyShutdown('SIGTERM');
     });
 
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
+    const stdio = new StdioServerTransport();
+    await server.connect(role ? new RoleTransport(stdio, role, PermissionStore.fromEnv(process.env), server) : stdio);
     console.error('[QAP MCP Server] Stdio ready', {
       pid: process.pid,
       build: process.env.QAP_BUILD_REVISION ?? 'development',

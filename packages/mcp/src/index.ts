@@ -45,3 +45,5 @@ export {
 } from './workspace-context-manager.js';
 
 export * from './ports/index.js';
+export { PermissionStore, permissionScope, type PermissionDecision, type PermissionScope } from './roles/permission-store.js';
+export { EFFECTS, QAP_ROLES, parseRole, type Effect, type QapRole } from './roles/policy.js';
