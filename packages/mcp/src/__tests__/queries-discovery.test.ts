@@ -55,7 +55,7 @@ async function setup(env: Record<string, string>) {
       return { action: 'accept', content: Object.fromEntries(names.map(name => [name, true])) };
     });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], cwd: workspace, stderr: 'ignore',
-      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', NODE_NO_WARNINGS: '1', QAP_DISABLE_INTERACTIVE_AUTH: '1', QAP_USE_CLIENT_ELICITATION: '1', QAP_ROLE: role, ...folders, ...env,
+      env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', NODE_NO_WARNINGS: '1', QAP_DISABLE_INTERACTIVE_AUTH: '1', QAP_USE_CLIENT_ELICITATION: '1', QAP_MCP_ENABLE_KEYCHAIN: '1', QAP_ROLE: role, ...folders, ...env,
         NODE_OPTIONS: `--import=${pathToFileURL(join(here, 'fixtures/test-keychain.mjs')).href}`,
         ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) } }));
     clients.push(client);
@@ -87,7 +87,8 @@ describe('volver a abrir una sección para leer sus consultas', () => {
     expect((await rig.visit()).seleccion).toMatchObject([{ estado: 'ya_revisada' }]);
     expect(rig.docs()).not.toContain('Tres contratos');
 
-    expect(await rig.lead('qap_permisos', { accion: 'permitir_consultas' })).toMatchObject({ status: 'ok', aceptadas: 1 });
+    const allowed = await rig.lead('qap_permisos', { accion: 'permitir_consultas' });
+    expect(allowed, JSON.stringify([allowed, await rig.lead('qap_permisos', { accion: 'consultar' })]).slice(0, 1500)).toMatchObject({ status: 'ok', aceptadas: 1 });
     const again = await rig.visit();
     expect(again.seleccion, JSON.stringify(again).slice(0, 1500)).toMatchObject([{ estado: 'elegida' }]);
     expect(rig.hits).toEqual(['POST /contratos/lista']);
