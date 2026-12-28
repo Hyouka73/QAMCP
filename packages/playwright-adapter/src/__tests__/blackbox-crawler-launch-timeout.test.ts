@@ -64,10 +64,10 @@ describe('crawler browser launch deadline', () => {
   it.each(cases)('launches with $expected ms for navigation $navigation_timeout_ms / total $total_timeout_ms',
     async ({ expected, ...limits }) => {
       const { store, commit } = contextStore();
-      const result = await new BlackBoxCrawler(store, { browser: { channel: 'chrome' } }).run(input(limits));
+      const result = await new BlackBoxCrawler(store, { browser: {} }).run(input(limits));
       expect(launchIsolated).toHaveBeenCalledTimes(1);
       expect(launchIsolated).toHaveBeenCalledWith(
-        expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/), { channel: 'chrome' }, expected);
+        expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/), {}, expected);
       // The route deadline itself is untouched: only the launch gets the floor.
       expect(result.limits).toMatchObject(limits);
       expect(result.warnings).toContain('BROWSER_OR_PROXY_UNAVAILABLE');

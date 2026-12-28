@@ -1,6 +1,6 @@
 import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage,
   type AutoLoginFailureReason, type AuthCredentials, type StorageState } from '@qap/auth';
-import { isAuthPath, type AuthProfile } from '@qap/shared';
+import { isAuthPath, launchOwnBrowser, type AuthProfile } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
 import { withoutPassword } from './secret-text.js';
@@ -165,12 +165,9 @@ async function waitForLogin(page: Page, request: HandoffRequest, deadline: numbe
 }
 
 async function openBrowser(headless: boolean, signal: AbortSignal): Promise<Browser | undefined> {
-  for (const channel of [undefined, 'chrome', 'msedge'] as const) {
-    if (signal.aborted) return;
-    try { return await chromium.launch({ channel, headless, timeout: 10_000 }); }
-    catch { /* Try the next locally installed Chromium browser. */ }
-  }
-  return undefined;
+  if (signal.aborted) return undefined;
+  try { return await launchOwnBrowser(channel => chromium.launch({ ...(channel ? { channel } : {}), headless, timeout: 10_000 })); }
+  catch { return undefined; }
 }
 
 async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, signal: AbortSignal,

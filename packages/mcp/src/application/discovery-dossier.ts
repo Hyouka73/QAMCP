@@ -316,6 +316,7 @@ const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
   FORM_LINK_NOT_VISITED: 'Sin visitar: parece abrir un formulario de alta o edición',
   UNCLEAR_LINK_NOT_VISITED: 'Sin visitar: no queda claro qué hace',
   OBSERVED_LINK_NOT_VISITED: 'Anotado sin visitar',
+  PAGE_LEFT_BY_BLOCKED_NAVIGATION: 'Sin ver: la página abrió otra dirección o una descarga por su cuenta y QAP lo impidió',
 };
 
 export const BLOCKED_REASONS: Readonly<Record<string, string>> = {

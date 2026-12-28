@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -49,7 +49,7 @@ type Answer = 'accept' | 'refuse' | 'decline' | 'cancel';
 interface Rig {
   workspace: string; url: string; posts: string[]; opened: string[]; forms: string[]; base: string;
   site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd'; notice?: string }; answer: Answer;
-  connect(options?: { forms?: boolean }): Promise<void>;
+  connect(options?: { forms?: boolean; env?: Record<string, string> }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
   call(name: string, args?: Record<string, unknown>): Promise<Record<string, any>>;
   close(): Promise<void>;
@@ -98,7 +98,7 @@ async function setup(): Promise<Rig> {
   let client: Client | undefined;
   const self: Rig = {
     workspace, url, posts, opened, forms: [], base, site: state, answer: 'accept',
-    async connect({ forms = true } = {}) {
+    async connect({ forms = true, env = {} } = {}) {
       await client?.close();
       client = new Client({ name: 'chat-access-test', version: '1' }, { capabilities: forms ? { elicitation: { form: {} } } : {} });
       if (forms) {
@@ -113,7 +113,7 @@ async function setup(): Promise<Rig> {
         cwd: workspace, stderr: 'ignore',
         env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', QAP_DISABLE_INTERACTIVE_AUTH: '1', QAP_MCP_ENABLE_KEYCHAIN: '1', QAP_MCP_HOST_DATA_DIR: host,
           QAP_MCP_APP_SERVICE_DIR: join(host, 'application'), QAP_MCP_WORKSPACE_HOST_DIR: join(host, 'workspaces'),
-          ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}) },
+          ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}), ...env },
       }));
     },
     start: args => self.call('qap_start', args),
@@ -143,6 +143,43 @@ function written(dir: string): string {
     return statSync(path).isDirectory() ? written(path) : readFileSync(path).toString('latin1') + readFileSync(path, 'utf8');
   }).join('\n');
 }
+
+describe('sin el navegador de QAP', () => {
+  it('dice cómo instalarlo, pregunta por el instalado y no abre ninguno si la persona no lo acepta', async () => {
+    rig = await setup();
+    // A folder without browsers and an empty file in the place of Chrome: this test cannot open the real one.
+    const chrome = join(rig.base, 'programas', 'Google', 'Chrome', 'Application');
+    mkdirSync(chrome, { recursive: true });
+    writeFileSync(join(chrome, 'chrome.exe'), '');
+    const programs = join(rig.base, 'programas');
+    const env = { PLAYWRIGHT_BROWSERS_PATH: join(rig.base, 'sin-navegadores'), LOCALAPPDATA: programs, PROGRAMFILES: programs, 'PROGRAMFILES(X86)': programs };
+    const blocked = { status: 'blocked', code: 'browser_not_installed', mensaje: expect.stringContaining('install chromium'),
+      siguiente_accion: { comando: expect.stringMatching(/^npx playwright-core@\d+\.\d+\.\d+\S* install chromium$/) } };
+    rig.answer = 'refuse';
+    await rig.connect({ env });
+    expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject(blocked);
+    if (process.platform === 'win32') {
+      expect(rig.forms).toHaveLength(1);
+      for (const part of ['Google Chrome', 'install chromium', 'bloquea tu cuenta']) expect(rig.forms[0]).toContain(part);
+    }
+    // Without a way to ask, it only tells how to install it.
+    await rig.connect({ env, forms: false });
+    expect(await rig.start({ base_url: rig.url, username: USER, password: PASSWORD })).toMatchObject(blocked);
+    expect(rig.opened).toEqual([]);
+    expect(written(rig.base)).not.toContain('Qz7291');
+  }, 60_000);
+
+  it('no abre una ventana visible para una prueba sin el sí de la persona', async () => {
+    rig = await setup();
+    rig.answer = 'refuse';
+    const refused = await rig.call('qap_test', { module: 'panel', environment: 'local', headed: true });
+    expect(refused).toMatchObject({ status: 'blocked', code: 'visible_browser_not_authorized' });
+    expect(rig.forms).toHaveLength(1);
+    expect(rig.forms[0]).toContain('ventana del navegador');
+    await rig.connect({ forms: false });
+    expect(await rig.call('qap_test', { module: 'panel', environment: 'local', headed: true })).toMatchObject({ code: 'visible_browser_not_authorized' });
+  }, 60_000);
+});
 
 describe('acceso por el chat en una carpeta nueva', () => {
   it('entra con una sola llamada y una sola pregunta, y no vuelve a pedir nada', async () => {

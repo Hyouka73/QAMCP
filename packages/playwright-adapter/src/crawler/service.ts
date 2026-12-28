@@ -316,12 +316,18 @@ export class BlackBoxCrawler {
               // Fall through to blocked abort below
             }
           }
+          if (inventory && req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+            const reason = req.method() !== 'GET' ? 'puede_cambiar_datos' : new URL(req.url()).origin !== target.origin ? 'otro_dominio' : undefined;
+            if (reason) refused.add(req.method(), req.url(), reason);
+          }
           result.budget.blocked_browser_requests++;
           await route.abort('blockedbyclient');
         })().catch(() => undefined);
         pending.add(task); void task.finally(() => pending.delete(task));
         return task;
       });
+      // When a page opens something by itself and QAP blocks it, the browser shows its own error page: the section was not seen.
+      const onErrorPage = () => page.url().startsWith('chrome-error:');
       navigation: while (queue.length && !signal.aborted) {
         const item = queue.shift()!;
         let current = parseUrl(item.url);
@@ -334,7 +340,8 @@ export class BlackBoxCrawler {
         if (item.depth > limits.max_depth) { route.reason = 'DEPTH_LIMIT'; delete route.resumable; continue; }
         attempted.add(current.href);
         const navigationSignal = AbortSignal.any([signal, AbortSignal.timeout(limits.navigation_timeout_ms)]);
-        const stopNavigation = () => { void page.close().catch(() => undefined); };
+        let stopped = false;
+        const stopNavigation = () => { stopped = true; void page.close().catch(() => undefined); };
         try {
           let redirects = 0;
           let capture: Awaited<ReturnType<typeof acquire>>;
@@ -411,6 +418,7 @@ export class BlackBoxCrawler {
           }
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
           const navigatedUrl = page.url();
+          if (onErrorPage()) throw new Error('NAVIGATION_FAILED');
           if (!spaMode && navigatedUrl !== current.href) throw new ReconnaissanceError('TIMEOUT');
           const redirectedToLogin = ((spaMode || inventory) && /\/login(?:[;/?#]|$)/i.test(new URL(navigatedUrl).pathname)) ||
             (inventory && isAuthPath(navigatedUrl));
@@ -435,6 +443,7 @@ export class BlackBoxCrawler {
           const dom = await extractDom(page, limits.max_elements);
           Object.assign(dom, redacted({ controls: dom.controls, menus: dom.menus, headings: dom.headings, forms: dom.forms }, redact));
           if (navigationSignal.aborted) throw new ReconnaissanceError('TIMEOUT');
+          if (onErrorPage()) throw new Error('NAVIGATION_FAILED');
           const evidenceId = randomUUID();
           const view: ObservedView = { id: randomUUID(), route: route.route,
             state: spaMode ? 'spa_rendered' : (dom.script_dependent ? 'loading_or_script_dependent' : 'static_snapshot'),
@@ -544,12 +553,16 @@ export class BlackBoxCrawler {
           this.observe(input, result, view, evidenceId);
         } catch (error) {
           route.state = 'inconclusive';
-          route.reason = error instanceof ReconnaissanceError ? error.code : navigationSignal.aborted ? 'TIMEOUT' : 'NAVIGATION_FAILED';
+          route.reason = error instanceof ReconnaissanceError ? error.code : navigationSignal.aborted ? 'TIMEOUT'
+            : onErrorPage() ? 'PAGE_LEFT_BY_BLOCKED_NAVIGATION' : 'NAVIGATION_FAILED';
+          // The next section starts from an empty page, so nothing of this one reaches it.
+          if (onErrorPage()) await page.goto('about:blank', { timeout: 5000 }).catch(() => undefined);
           if (['SCOPE_BLOCKED', 'NETWORK_BLOCKED', 'PEER_MISMATCH'].includes(route.reason)) route.state = 'blocked';
           if (inventory && (signal.aborted || route.reason === 'REQUEST_LIMIT')) {
             route.state = 'candidate'; route.resumable = true;
           }
-          if (page.isClosed() || (inventory && route.reason === 'REQUEST_LIMIT')) break;
+          // The page may still be closing: another section must not start in it and look like a failure of its own.
+          if (stopped || page.isClosed() || (inventory && route.reason === 'REQUEST_LIMIT')) break;
         } finally {
           document = undefined;
           navigationSignal.removeEventListener('abort', stopNavigation);

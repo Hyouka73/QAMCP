@@ -61,7 +61,7 @@ async function fixture(script = `fetch('/api/data').then(r=>r.json()).then(()=>{
     { kind: 'environment', entity: input.environment, expected_revision: 0, trace },
   ]);
   return { input, store, server, origin, hits, directory, path,
-    observer: new NetworkTrafficObserver(store, { browser: { channel: 'chrome' } }) };
+    observer: new NetworkTrafficObserver(store, { browser: {} }) };
 }
 
 describe('VNEXT-008 real Chromium and physical SQLite', () => {
@@ -109,7 +109,11 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
       const a=document.createElement('a');a.href='${sink.origin}/download';a.download='file';a.click();
       const form=document.createElement('form');form.method='POST';form.action='${sink.origin}/form';document.body.append(form);form.submit();
       fetch('/api/data').then(()=>document.querySelector('main').innerHTML='<button>Executed</button>');`);
-    const result = await f.observer.run(f.input);
+    // Needs installed Chrome: headless shell does not reach the final DOM of this page.
+    // Each run may count as a failed sign-in of the Windows account, and ten lock it: do not repeat it in a loop.
+    const observer = new NetworkTrafficObserver(f.store, { browser: { channel: 'chrome' } });
+    vi.stubEnv('QAP_TEST_INSTALLED_BROWSER', '1');
+    const result = await observer.run(f.input).finally(() => vi.unstubAllEnvs());
     expect(result.view.dynamic_controls).toBe(1);
     expect(sink.hits).toHaveLength(0); expect(upgrades).toBe(0);
     expect(f.hits.map(h => h.path)).toEqual(['/', '/app.js', '/api/data']);
@@ -128,7 +132,7 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     await new Promise<void>(resolve => udp.bind(0, '127.0.0.1', resolve));
     const udpPort = udp.address().port;
     const proxy = await startDenyProxy(() => connections++);
-    const browser = await launchIsolated(proxy.url, { channel: 'chrome' }, 5000);
+    const browser = await launchIsolated(proxy.url, {}, 5000);
     try {
       const context = await browser.newContext({ javaScriptEnabled: true, serviceWorkers: 'block' });
       const page = await context.newPage();
@@ -166,7 +170,7 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     f.input.authorization.navigation_urls = [host + '/']; f.input.authorization.script_urls = [host + '/app.js'];
     f.input.authorization.api_read_urls = [host + '/api/data'];
     await f.store.commit('network-a', [{ kind: 'environment', entity: f.input.environment, expected_revision: 1, trace }]);
-    const observer = new NetworkTrafficObserver(f.store, { browser: { channel: 'chrome' }, resolver: async () =>
+    const observer = new NetworkTrafficObserver(f.store, { browser: {}, resolver: async () =>
       [{ address: ++resolutions <= 2 ? '127.0.0.1' : '169.254.169.254', family: 4 }] });
     const result = await observer.run(f.input);
     expect(f.hits.map(h => h.path)).toEqual(['/', '/app.js']); expect(resolutions).toBe(3);

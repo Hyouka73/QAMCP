@@ -51,7 +51,7 @@ async function fixture(html = '<form><input required><button>Validate</button></
     { kind: 'environment', entity: input.environment, expected_revision: 0, trace },
   ]);
   return { input, store, origin, directory, path, hits, server,
-    probe: new ActiveObservationProbe(store, { browser: { channel: 'chrome' } }) };
+    probe: new ActiveObservationProbe(store, { browser: {} }) };
 }
 
 describe('VNEXT-010 real Chrome + physical SQLite', () => {

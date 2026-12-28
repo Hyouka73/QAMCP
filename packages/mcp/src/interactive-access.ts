@@ -36,6 +36,7 @@ import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import { binding, isObject, projectRoot, result, validateBase, type StateDependencies } from './handlers/state-services.js';
 import { withProjectOperation } from './project-reset.js';
+import { PLAYWRIGHT_INSTALL_COMMAND } from './handlers/state-runtime.js';
 import { captureVerifiedAuto, captureVerifiedHandoff, verifyStoredSession, type HandoffRequest } from './verified-handoff.js';
 
 export interface InteractiveScope {
@@ -239,6 +240,8 @@ const RECOVERY: Record<string, string> = {
   login_navigation_failed: 'No se pudo cargar la ruta de login dentro del origen autorizado.',
   post_login_verification_failed: 'El inicio de sesión no alcanzó una ruta protegida con el selector esperado.',
   challenge_detected: 'Se detectó un reto interactivo (MFA o CAPTCHA) en el formulario; solicita handoff para intervención humana.',
+  browser_not_available: `El navegador que usa QAP no está instalado o no arranca. Instálalo con '${PLAYWRIGHT_INSTALL_COMMAND}' y repite la petición.`,
+  visible_browser_not_authorized: 'QAP no abre una ventana del navegador sin el sí de la persona. Puede dar la cuenta y la contraseña en el chat, con qap_start, y entrar sin ventanas.',
   authentication_diagnostics_enabled: 'Desactiva la depuración de Playwright en el host y vuelve a conectar.',
   profile_already_exists: 'El perfil ya existe; usa action: "update" para actualizarlo o selecciona otro identificador/alias.',
   profile_not_found: 'No se encontró un perfil que coincida con los criterios; créalo con action: "create" o verifica qap_auth_list.',

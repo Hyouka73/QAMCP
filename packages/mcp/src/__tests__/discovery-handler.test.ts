@@ -68,7 +68,7 @@ async function fixture(html?: string) {
   ]);
   const authorization: DiscoveryAuthorization = { projectRoot: root, applicationId: 'a', environmentId: 'local', environmentRevision: 1,
     authorization: { read_only_acknowledged: true, navigation_urls: ['/', '/about', '/contact', '/redirect'].map(p => origin + p), allowed_ips: ['127.0.0.1'] },
-    dependencies: { browser: { channel: 'chrome' } } };
+    dependencies: { browser: {} } };
   const options: McpServerOptions = { projectRoots: [root], knowledgeBindings: [{ projectRoot: root, applicationId: 'a', environmentId: 'local', store }], discoveryAuthorizations: [authorization] };
   return { root, path, store, environment, authorization, options, origin, hits, lifecycle, lifecyclePath };
 }
@@ -326,7 +326,7 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
 
   it('propagates in-flight dispatcher cancellation to transport and waits for cleanup', async () => {
     const f = await fixture(); const abort = new AbortController();
-    Object.assign(f.authorization, { dependencies: { browser: { channel: 'chrome' }, resolver: async () => {
+    Object.assign(f.authorization, { dependencies: { browser: {}, resolver: async () => {
       abort.abort(); return [{ address: '127.0.0.1', family: 4 }];
     } } });
     // Host resolver is trusted and deliberately aborts while the real crawler is running.
@@ -361,7 +361,7 @@ describe('VNEXT-013 real MCP black-box acquisition', () => {
       const base = f.origin.replace('127.0.0.1', host);
       f.environment.base_url = base; f.environment.safe_domains = [host];
       await f.store.commit('a', [{ kind: 'environment', entity: f.environment, expected_revision: 1, trace }]);
-      f.authorization = { ...f.authorization, environmentRevision: 2, authorization: { ...f.authorization.authorization, navigation_urls: [base + '/'] }, dependencies: { browser: { channel: 'chrome' }, resolver: async () => [{ address: '127.0.0.1', family: 4 }, { address: '10.0.0.1', family: 4 }] } };
+      f.authorization = { ...f.authorization, environmentRevision: 2, authorization: { ...f.authorization.authorization, navigation_urls: [base + '/'] }, dependencies: { browser: {}, resolver: async () => [{ address: '127.0.0.1', family: 4 }, { address: '10.0.0.1', family: 4 }] } };
       Object.assign(f.options, { discoveryAuthorizations: [f.authorization] });
     }
     const client = await connect(f.options); const data = await call(client, f.root, { path: mode === 'redirect' ? '/redirect' : '/' });

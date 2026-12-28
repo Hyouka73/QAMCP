@@ -351,35 +351,8 @@ describe('PlaywrightAdapter (S4-001 & Sprint 5)', () => {
   });
 });
 
-describe('launchBrowser (Cascada Multiplataforma)', () => {
-  it('debe intentar chrome, luego msedge y luego chromium por defecto', async () => {
-    const launchSpy = vi.spyOn(chromium, 'launch');
-    const attempts: Array<Record<string, unknown>> = [];
-
-    launchSpy.mockImplementation(async (opts?: any) => {
-      attempts.push(opts);
-      if (opts?.channel === 'chrome') {
-        throw new Error("Executable doesn't exist at chrome path");
-      }
-      if (opts?.channel === 'msedge') {
-        throw new Error("Executable doesn't exist at msedge path");
-      }
-      // Simular éxito en el default
-      return { close: vi.fn() } as any;
-    });
-
-    const browser = await launchBrowser({ headed: true });
-    expect(browser).toBeDefined();
-
-    expect(attempts).toHaveLength(3);
-    expect(attempts[0]).toEqual({ channel: 'chrome', headless: false });
-    expect(attempts[1]).toEqual({ channel: 'msedge', headless: false });
-    expect(attempts[2]).toEqual({ headless: false });
-
-    launchSpy.mockRestore();
-  });
-
-  it('si todos fallan por falta de binarios, lanza un error descriptivo', async () => {
+describe('launchBrowser', () => {
+  it('si falta el navegador de Playwright, lanza un error descriptivo', async () => {
     const launchSpy = vi.spyOn(chromium, 'launch');
 
     launchSpy.mockImplementation(async () => {

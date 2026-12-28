@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { AuthManager, TieredCredentialVault, isValidUsernameIdentifier, readProfiles } from '@qap/auth';
-import { isAuthPath, normalizeSlug, type AuthProfile, type EnvironmentRecord } from '@qap/shared';
+import { isAuthPath, normalizeSlug, type AuthProfile, type EnvironmentRecord, type InstalledBrowser } from '@qap/shared';
 
 import type { QapApplicationService } from './application/application-service.js';
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
@@ -101,6 +101,49 @@ export async function requestChatConsent(server: Server | undefined, request: { 
   } catch { outcome = signal.aborted ? 'cancelled' : 'unavailable'; }
   authorizationDiagnostic('chat_access_consent', { outcome });
   return outcome;
+}
+
+const LOCKOUT_NOTICE = 'Windows puede contar un fallo de contraseña cada vez que se abre. Con varios seguidos, bloquea tu cuenta unos minutos.';
+
+/** One question about the browser. Without a way to ask it in the chat, the answer is not a yes. */
+async function requestBrowserConsent(server: Server | undefined, event: string, title: string, lines: readonly string[], signal: AbortSignal): Promise<ChatConsent> {
+  if (server?.getClientCapabilities()?.elicitation?.form === undefined) return 'unavailable';
+  let outcome: ChatConsent;
+  try {
+    const answer = await server.elicitInput({
+      mode: 'form',
+      message: lines.join('\n'),
+      requestedSchema: { type: 'object', properties: { authorize: { type: 'boolean', title } }, required: ['authorize'] },
+    }, { signal, timeout: CONSENT_TIMEOUT_MS });
+    outcome = answer.action === 'accept' && answer.content?.authorize === true ? 'approved'
+      : answer.action === 'cancel' ? 'cancelled' : 'rejected';
+  } catch { outcome = signal.aborted ? 'cancelled' : 'unavailable'; }
+  authorizationDiagnostic(event, { outcome });
+  return outcome;
+}
+
+/** The browser of QAP is missing or does not start. Chrome or Edge can do the work, but only if the person accepts it. */
+export function requestInstalledBrowser(server: Server | undefined, browser: InstalledBrowser, installCommand: string, signal: AbortSignal): Promise<ChatConsent> {
+  const name = browser === 'chrome' ? 'Google Chrome' : 'Microsoft Edge';
+  return requestBrowserConsent(server, 'installed_browser_consent', 'Usar ' + name, [
+    `¿Permites que QAP use ${name}, el que tienes instalado?`,
+    '',
+    'El navegador propio de QAP no está instalado o no arranca. Es mejor instalarlo con:',
+    installCommand,
+    '',
+    ...(process.platform === 'win32' ? [LOCKOUT_NOTICE] : []),
+    'Este permiso vale hasta que se cierre QAP.',
+  ], signal);
+}
+
+/** A visible window needs the full browser, which Windows counts as well. */
+export function requestVisibleBrowser(server: Server | undefined, purpose: string, signal: AbortSignal): Promise<ChatConsent> {
+  return requestBrowserConsent(server, 'visible_browser_consent', 'Abrir la ventana', [
+    `¿Permites que QAP abra una ventana del navegador ${purpose}?`,
+    '',
+    ...(process.platform === 'win32' ? [LOCKOUT_NOTICE] : []),
+    'Este permiso vale solo para esta vez.',
+  ], signal);
 }
 
 const accountKey = (origin: string, username: string) => createHash('sha256').update(JSON.stringify([origin, username])).digest('hex');
