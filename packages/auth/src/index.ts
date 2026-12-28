@@ -2,6 +2,7 @@
 export * from './auth-manager.js';
 export * from './modes/auto-login.js';
 export * from './modes/handoff-login.js';
+export { NOTICE_WAIT_MS, findSignInButton, hasLoginChallenge, singlePasswordSend, waitForClearForm } from './modes/login-form.js';
 export * from './session-store.js';
 export { restrictChromiumPage } from './scoped-browser.js';
 export * from './profiles-store.js';

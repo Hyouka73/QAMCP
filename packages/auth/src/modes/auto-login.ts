@@ -4,11 +4,9 @@ import { isAuthPath, type AuthProfile } from '@qap/shared';
 import { restrictChromiumPage } from '../scoped-browser.js';
 import type { AuthCredentials } from '../types.js';
 
+import { findSignInButton, hasLoginChallenge, NOTICE_WAIT_MS, singlePasswordSend, waitForClearForm } from './login-form.js';
+
 const DEFAULT_TIMEOUT_MS = 15000;
-const CHALLENGE = [
-  'input[autocomplete="one-time-code"]', 'input[name="otp"]', 'input[name="totp"]',
-  'iframe[src*="captcha" i]', 'iframe[title*="captcha" i]', '[data-sitekey]',
-].join(', ');
 const LOGIN_ERROR_SELECTORS = [
   '#Error',
   '.alert-danger',
@@ -25,6 +23,8 @@ export type AutoLoginFailureReason =
   | 'login_navigation_failed'
   | 'login_form_not_found'
   | 'submit_button_disabled'
+  | 'login_button_unclear'
+  | 'notice_over_form'
   | 'credentials_rejected'
   | 'login_outcome_unknown'
   | 'post_login_verification_failed';
@@ -67,11 +67,6 @@ const PASSWORD_SELECTORS = [
   'input[name="password"]',
   'input[type="password"]',
   'input[autocomplete="current-password"]',
-].join(', ');
-
-const SUBMIT_SELECTORS = [
-  'button[type="submit"], button:not([type])',
-  'input[type="submit"]',
 ].join(', ');
 
 /**
@@ -210,59 +205,74 @@ export async function executeAutoLogin(
   }
 
   const page = await browserContext.newPage();
-  const challenge = page.locator(CHALLENGE + (profile.challenge_selector ? ', ' + profile.challenge_selector : ''))
-    .filter({ visible: true }).first();
   const errorAlert = page.locator(LOGIN_ERROR_SELECTORS).filter({ visible: true }).first();
   try {
     if (!credentials.password) throw new InteractiveLoginRequired('credentials_rejected');
     // A password is sent once: the browser must not repeat it when the connection drops.
-    await restrictChromiumPage(page, origin, false, undefined, undefined, true);
+    const sends = singlePasswordSend(credentials.password, credentials.username ?? profile.username);
+    await restrictChromiumPage(page, origin, false, undefined, undefined, true, sends.refuses);
     try {
       await page.goto(profile.login_route, { waitUntil: 'domcontentloaded', timeout });
     } catch {
       throw new InteractiveLoginRequired('login_navigation_failed', 'No se pudo cargar la ruta de login.');
     }
     if (new URL(page.url()).origin !== origin) throw new InteractiveLoginRequired('login_navigation_failed');
-    if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
-
     const password = page.locator(profile.form_selectors?.password ?? PASSWORD_SELECTORS).filter({ visible: true }).first();
+    const challenged = (filled = false) => hasLoginChallenge(page, password, filled, profile.challenge_selector);
+    if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
     try {
       await password.waitFor({ state: 'visible', timeout: Math.min(timeout, 10_000) });
     } catch {
-      if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+      if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
       throw new InteractiveLoginRequired('login_form_not_found', 'No se encontró el campo de contraseña visible.');
     }
     const form = page.locator('form').filter({ has: password }).first();
     const scope = await form.count() ? form : page;
-    const formOrigin = await password.evaluate((element: { type: string; form?: { action: string } }, base) =>
-      element.type === 'password' ? new URL(element.form?.action || base, base).origin : null, page.url());
-    if (formOrigin !== origin) throw new InteractiveLoginRequired('login_navigation_failed');
-    if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+    // The page can change where it sends the form at any moment, so this is asked again before each step.
+    const staysHere = async () => {
+      const receiver = await password.evaluate((element, base) => {
+        const { type, form } = element as unknown as { type: string; form?: { getAttribute(name: string): string | null } };
+        return type === 'password' ? new URL(form?.getAttribute('action') || base, base).origin : null;
+      }, page.url());
+      if (receiver !== origin) throw new InteractiveLoginRequired('login_navigation_failed');
+    };
+    await staysHere();
+    if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
 
+    const findButton = async (waitMs: number) => {
+      for (const deadline = Date.now() + waitMs; ; await page.waitForTimeout(100)) {
+        const own = profile.form_selectors?.submit;
+        const chosen = own ? { button: page.locator(own).filter({ visible: true }).first(), name: own } : await findSignInButton(scope);
+        if (chosen && chosen !== 'unclear' && (!own || await chosen.button.count())) return chosen;
+        if (Date.now() < deadline) continue;
+        if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
+        if (chosen === 'unclear') throw new InteractiveLoginRequired('login_button_unclear', 'No está claro qué botón del formulario inicia la sesión.');
+        throw new InteractiveLoginRequired('login_form_not_found', 'No se encontró el botón de envío del formulario.');
+      }
+    };
+    const { button: submit, name: submitName } = await findButton(Math.min(timeout, 10_000));
     const username = credentials.username ?? profile.username;
+    const userInput = (profile.form_selectors?.username
+      ? page.locator(profile.form_selectors.username) : scope.locator(USERNAME_SELECTORS)).filter({ visible: true }).first();
+    const noticeDeadline = Date.now() + Math.min(timeout, NOTICE_WAIT_MS);
+    const uncovered = async () => {
+      const targets = [...(username && await userInput.count() ? [userInput] : []), password, submit];
+      const notice = await waitForClearForm(page, targets, noticeDeadline - Date.now());
+      if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
+      if (notice) throw new InteractiveLoginRequired('notice_over_form', notice.text);
+    };
+    // Nothing is written under a notice, and nothing closes it for the person.
+    await uncovered();
+
     if (username) {
-      const userInput = (profile.form_selectors?.username
-        ? page.locator(profile.form_selectors.username) : scope.locator(USERNAME_SELECTORS)).filter({ visible: true }).first();
       try {
         await fillLoginInput(userInput, username, Math.min(timeout, 10_000));
       } catch {
-        if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+        if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
         throw new InteractiveLoginRequired('login_form_not_found', 'No se encontró o no se pudo completar el campo de usuario.');
       }
     }
-    const submit = (profile.form_selectors?.submit
-      ? page.locator(profile.form_selectors.submit) : scope.locator(SUBMIT_SELECTORS)).filter({ visible: true }).first();
-    try {
-      await submit.waitFor({ state: 'visible', timeout: Math.min(timeout, 10_000) });
-    } catch {
-      if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
-      throw new InteractiveLoginRequired('login_form_not_found', 'No se encontró el botón de envío del formulario.');
-    }
-    const submitAction = await submit.getAttribute('formaction', { timeout });
-    const submitOrigin = new URL(submitAction || page.url(), page.url()).origin;
-    if (submitOrigin !== origin) throw new InteractiveLoginRequired('login_navigation_failed');
-    if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
-
+    await staysHere();
     await fillLoginInput(password, credentials.password, Math.min(timeout, 10_000));
 
     // Wait briefly if submit button is disabled while asynchronous form validation runs (e.g. Lendus CORE validtForm)
@@ -273,20 +283,36 @@ export async function executeAutoLogin(
       await page.waitForTimeout(100);
     }
     if (await submit.isDisabled().catch(() => false)) {
-      if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+      if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
       throw new InteractiveLoginRequired('submit_button_disabled', 'El botón de inicio de sesión permaneció deshabilitado tras completar el formulario.');
     }
 
-    // A notice over the form, such as a seasonal greeting, takes the mouse but not the keyboard. Nothing is closed for the person.
-    const covered = await submit.click({ trial: true, timeout: Math.min(timeout, 2_000) }).then(() => false, () => true);
-    if (covered && await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+    // The last look, with everything written: the page may have changed while it was being filled.
+    await uncovered();
+    if (await challenged(true)) throw new InteractiveLoginRequired('challenge_detected');
+    if ((await findButton(0)).name !== submitName) throw new InteractiveLoginRequired('login_button_unclear', 'El botón de acceso cambió mientras se escribía.');
+    const submitAction = await submit.getAttribute('formaction', { timeout });
+    if (new URL(submitAction || page.url(), page.url()).origin !== origin) throw new InteractiveLoginRequired('login_navigation_failed');
+    await staysHere();
+    // Only the mouse is used: a click that would land on something else fails, but a key goes to whatever has the focus.
+    await submit.click({ trial: true, timeout: Math.min(timeout, 2_000) }).catch(async () => {
+      throw new InteractiveLoginRequired('notice_over_form', (await waitForClearForm(page, [submit], 0))?.text ?? '');
+    });
 
     options?.onSubmit?.();
+    sends.arm();
+    let settled = false;
+    const challengeAppears = async (): Promise<void> => {
+      for (const deadline = Date.now() + timeout; !settled && Date.now() < deadline; await page.waitForTimeout(250)) {
+        // The page is changing: a look that fails says nothing.
+        if (await challenged().catch(() => false)) throw new InteractiveLoginRequired('challenge_detected');
+      }
+      if (!settled) throw new Error('timeout');
+    };
     const answer = watchLoginAnswer(page, origin, credentials.password);
     const unknown = () => new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.');
     try {
-      if (covered) await submit.press('Enter', { timeout: Math.min(timeout, 10_000) });
-      else await submit.click({ timeout: Math.min(timeout, 10_000) });
+      await submit.click({ timeout: Math.min(timeout, 10_000) });
       await Promise.race([
         answer.failed,
         ...(profile.post_login_condition ? [waitForPostLoginCondition(page, profile, timeout)] : []),
@@ -297,33 +323,35 @@ export async function executeAutoLogin(
         // The scoped caller performs the definitive probe on a separate protected route.
         ...(options && (!options.onLanding || profile.post_login_condition)
           ? [password.waitFor({ state: 'hidden', timeout })] : []),
-        challenge.waitFor({ state: 'visible', timeout }).then(() => { throw new InteractiveLoginRequired('challenge_detected'); }),
+        challengeAppears(),
         errorAlert.waitFor({ state: 'visible', timeout }).then(async () => {
           // Give a brief grace window in case error container is transient before navigation
           await page.waitForTimeout(250);
-          if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
-          if (answer.trouble()) throw unknown();
+          if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
+          if (answer.trouble() || sends.repeated()) throw unknown();
           if (await password.isVisible().catch(() => false)) {
             throw new InteractiveLoginRequired('credentials_rejected', 'El formulario mostró una alerta de error de autenticación.');
           }
         }),
       ]);
     } catch (err) {
+      settled = true;
       if (err instanceof InteractiveLoginRequired) throw err;
-      if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+      if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
       // Without an answer to the password, a form still on screen proves nothing about it.
-      if (answer.trouble() || !answer.received()) throw unknown();
+      if (answer.trouble() || sends.repeated() || !answer.received()) throw unknown();
       if (await errorAlert.isVisible().catch(() => false) || await password.isVisible().catch(() => false)) {
         throw new InteractiveLoginRequired('credentials_rejected', 'Las credenciales fueron rechazadas o el formulario permaneció en login.');
       }
       throw new InteractiveLoginRequired('post_login_verification_failed', 'No se alcanzó la condición post-login tras enviar el formulario.');
     }
-    if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+    settled = true;
+    if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
     // Many forms answer a wrong password from another address that shows the form again. That is not a landing.
     if (options?.onLanding && !profile.post_login_condition) {
       try { await password.waitFor({ state: 'hidden', timeout: Math.min(timeout, 3_000) }); }
       catch {
-        if (answer.trouble() || !answer.received()) throw unknown();
+        if (answer.trouble() || sends.repeated() || !answer.received()) throw unknown();
         throw new InteractiveLoginRequired('credentials_rejected', 'El sistema volvió a mostrar el formulario de acceso.');
       }
     }

@@ -48,7 +48,7 @@ describe('datos de acceso escritos en el chat', () => {
 type Answer = 'accept' | 'refuse' | 'decline' | 'cancel';
 interface Rig {
   workspace: string; url: string; posts: string[]; opened: string[]; forms: string[]; base: string;
-  site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd' }; answer: Answer;
+  site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd'; notice?: string }; answer: Answer;
   connect(options?: { forms?: boolean }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
   call(name: string, args?: Record<string, unknown>): Promise<Record<string, any>>;
@@ -68,7 +68,7 @@ async function setup(): Promise<Rig> {
   const state: Rig['site'] = { user: USER, password: PASSWORD, cookie: '', answer: 'normal' };
   const site = createServer((request, response) => {
     const html = { 'content-type': 'text/html; charset=utf-8' };
-    const form = (error = '') => `<h1>Acceso</h1>${error}<form method="post" action="/entrar/enviar"><input name="user"><input name="password" type="password"><button>Entrar</button></form>`;
+    const form = (error = '') => `<h1>Acceso</h1>${state.notice ?? ''}${error}<form method="post" action="/entrar/enviar"><input name="user"><input name="password" type="password"><button>Entrar</button></form>`;
     if (request.method === 'GET') opened.push(request.url ?? '');
     if (request.url === '/entrar') response.writeHead(200, html).end(form());
     else if (request.method === 'POST' && request.url === '/entrar/enviar') {
@@ -354,5 +354,21 @@ describe('acceso por el chat en una carpeta nueva', () => {
     rig.opened.length = 0;
     await rig.call('qap_discover', { name: 'pedidos', path: '/pedidos' });
     expect(new Set(rig.opened)).toEqual(new Set(['/pedidos']));
+  }, 240_000);
+
+  it('con un aviso encima se detiene, muestra su texto y no gasta el intento', async () => {
+    rig = await setup();
+    rig.site.notice = '<div style="position:fixed;inset:0;background:#fff">Ya hay una sesión abierta <input type="checkbox"> Cerrarla</div>';
+    const stopped = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    expect(stopped.autenticacion, JSON.stringify(stopped)).toMatchObject({ status: 'blocked', login_result: 'notice_over_form', login_notice: 'Ya hay una sesión abierta Cerrarla' });
+    expect(stopped.autenticacion.message).toContain('no envió la contraseña ni aceptó nada');
+    expect(rig.posts).toEqual([]);
+    // A greeting that leaves by itself is waited for, without another question.
+    rig.site.notice = '<div id="n" style="position:fixed;inset:0;background:#fff">Felices fiestas</div><script>setTimeout(() => n.remove(), 2000)</script>';
+    const asked = rig.forms.length;
+    const entered = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    expect(entered.autenticacion, JSON.stringify(entered)).toMatchObject({ status: 'renewed' });
+    expect(rig.posts).toEqual([USER]);
+    expect(rig.forms).toHaveLength(asked);
   }, 240_000);
 });

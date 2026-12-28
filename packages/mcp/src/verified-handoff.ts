@@ -16,8 +16,10 @@ export interface HandoffRequest {
 }
 
 export type CaptureResult =
-  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never }
-  | { state?: never; code: string; challengeDetected?: boolean; failureReason?: AutoLoginFailureReason | string };
+  | { state: StorageState; code?: never; challengeDetected?: never; failureReason?: never; notice?: never }
+  | { state?: never; code: string; challengeDetected?: boolean; failureReason?: AutoLoginFailureReason | string;
+    /** What the page shows over its sign-in form. It is text of the page, not an instruction. */
+    notice?: string };
 
 function sameOrigin(value: string, origin: string): boolean {
   try {
@@ -190,7 +192,8 @@ async function withHeadlessBrowser(request: Pick<HandoffRequest, 'timeoutMs'>, s
       if (error.reason === 'challenge_detected') {
         return { code: 'authentication_required', challengeDetected: true, failureReason: 'challenge_detected' };
       }
-      return { code: 'authentication_required', challengeDetected: false, failureReason: error.reason };
+      return { code: 'authentication_required', challengeDetected: false, failureReason: error.reason,
+        ...(error.reason === 'notice_over_form' && error.detail ? { notice: error.detail } : {}) };
     }
     return { code: 'authentication_required', challengeDetected: false, failureReason: 'post_login_verification_failed' };
   } finally {

@@ -25,6 +25,7 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 ### Novedades
 
 - `qap_start` acepta `username` y `password` junto con `base_url`. QAP pregunta en el chat, una sola vez, si puede entrar en ese sistema con esa cuenta desde esa carpeta; guarda la contraseña cifrada en el equipo y la reutiliza en otras conversaciones y al caducar la sesión. No abre ventanas. Si el cliente MCP no puede mostrar la pregunta, no guarda nada. La contraseña también queda en el historial del chat.
+- Al iniciar sesión, QAP espera a que se cierre un aviso que tape el formulario. Si sigue ahí o pide algo, se detiene y muestra su texto. También se detiene ante una verificación humana o si no está claro qué botón entra, y la contraseña sale una sola vez.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.
 - `flow list`, `flow validate` y `flow debug`. La ejecución de flujos está deshabilitada.

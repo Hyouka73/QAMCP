@@ -4,7 +4,9 @@ import type { Page } from 'playwright-core';
 export async function restrictChromiumPage(page: Page, origin: string, readOnly = false,
   allowedUrls?: ReadonlySet<string>, refusesPage?: (url: string) => boolean,
   /** Chromium sends a request again by itself when a reused connection is cut. One connection per request avoids it. */
-  singleUseConnections = false): Promise<void> {
+  singleUseConnections = false,
+  /** Asked once for each request that is about to reach the network, redirects included. */
+  refuses?: (request: { url: string; method: string; body?: string; document: boolean }) => boolean): Promise<void> {
   const context = page.context();
   const allowed = (value: string, method: string, page: boolean): boolean => {
     if (page && refusesPage?.(value)) return false;
@@ -31,11 +33,17 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
   // Chromium Fetch checks every hop before the request goes to the network.
   const network = await context.newCDPSession(page);
   network.on('Fetch.requestPaused', ({ requestId, request, resourceType }) => {
-    const command = allowed(request.url, request.method, resourceType === 'Document')
+    const permitted = allowed(request.url, request.method, resourceType === 'Document');
+    const repeated = permitted && refuses?.({ url: request.url, method: request.method, body: request.postData, document: resourceType === 'Document' });
+    // An aborted navigation leaves the page as it was.
+    const command = repeated ? network.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }) : permitted
       ? network.send('Fetch.continueRequest', { requestId, ...(singleUseConnections
         ? { headers: [...Object.entries(request.headers).map(([name, value]) => ({ name, value })), { name: 'Connection', value: 'close' }] } : {}) })
       : network.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
-    void command.catch(() => { void context.close().catch(() => undefined); });
+    // A refused request that the page already dropped cannot be answered, and does not go out either.
+    void command.catch(() => {
+      if (!repeated) void context.close().catch(() => undefined);
+    });
   });
   await network.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
 }

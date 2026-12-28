@@ -1744,7 +1744,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
         const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected'
-          : outcome.login_unconfirmed ? 'login_unconfirmed' : String(outcome.code);
+          : outcome.login_unconfirmed ? 'login_unconfirmed'
+            : chatAccessMessage(String(outcome.login_result)) ? String(outcome.login_result) : String(outcome.code);
         auth = success ? { status: 'renewed', profile: label, secretSaved: true }
           : { ...outcome, profile: label, ...(chatAccessMessage(failure) ? { message: chatAccessMessage(failure) } : {}) };
         status = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);

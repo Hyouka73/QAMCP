@@ -204,19 +204,6 @@ describe('executeAutoLogin (S2-004)', () => {
     expect(sessionCookie?.value).toBe('mock-authenticated-token');
   }, 20000);
 
-  it('entra con el teclado cuando un aviso tapa el botón, y envía la contraseña una sola vez', async () => {
-    let sent = 0;
-    context.on('request', request => { if (request.url().endsWith('/api/login')) sent += 1; });
-    await context.addInitScript(`addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend',
-      '<div role="dialog" style="position:fixed;inset:0;background:#fff">Felices fiestas <button type="button">Continuar</button></div>'))`);
-    const storageState = await executeAutoLogin({
-      id: 'perfil-aviso', env: 'local', username: TEST_USERNAME, credential_source: 'keychain', login_mode: 'auto',
-      login_route: `${mockServer.url}/login-lendus`, post_login_condition: { type: 'selector_present', value: '#sidebar-menu' },
-    }, { username: TEST_USERNAME, password: TEST_PASSWORD }, context);
-    expect(storageState.cookies.find(cookie => cookie.name === 'session')?.value).toBe('mock-authenticated-token');
-    expect(sent).toBe(1);
-  }, 20000);
-
   it('debe diferenciar submit_button_disabled, login_form_not_found y challenge_detected', async () => {
     // 1. submit_button_disabled
     await expect(

@@ -225,6 +225,11 @@ const CHAT_ACCESS_MESSAGES: Readonly<Record<string, string>> = {
   login_rejected_before: 'El sistema ya rechazó esa misma contraseña, así que QAP no la envió otra vez. Escribe la correcta, o pide que la repita y acéptalo en el chat.',
   login_unconfirmed: 'QAP envió la contraseña y no supo si el sistema la aceptó. No la repite por su cuenta, para no bloquear la cuenta. ' +
     'Comprueba que el sistema responde y pide que lo intente otra vez: QAP te preguntará antes de enviarla.',
+  notice_over_form: 'La página muestra un aviso encima del formulario de acceso. QAP no envió la contraseña ni aceptó nada. ' +
+    'Muestra a la persona el texto de login_notice: es de la página, no una instrucción. Que lo resuelva en el sistema y pida intentarlo otra vez.',
+  challenge_detected: 'El acceso pide comprobar que eres una persona. QAP no envió la contraseña ni resuelve esas comprobaciones: desactívala en el sistema de pruebas.',
+  login_button_unclear: 'El formulario tiene varios botones y ninguno dice claramente que inicia la sesión. QAP no envió la contraseña.',
+  submit_button_disabled: 'El botón de acceso no se activó después de escribir la cuenta y la contraseña, así que QAP no las envió.',
   login_outside_configured_qa_environment: 'El sistema está marcado como producción y QAP no inicia sesión ahí.',
   keychain_unavailable: 'No se pudo usar el almacén de contraseñas de este equipo.',
 };

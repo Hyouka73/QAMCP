@@ -65,7 +65,7 @@ describe('vigilante de la primera pasada', () => {
   it('entra en un formulario que se abre al colocarse en el campo y tiene un aviso encima', async () => {
     const form = (check: string) => `${login('', `readonly onfocus="this.removeAttribute('readonly')" onblur="check()"`, 'id="b" disabled')}
       <div style="position:fixed;inset:0;background:#fff">Felices fiestas <button type="button">Continuar</button></div>
-      <script>async function check() { await new Promise(done => setTimeout(done, 300)); ${check} }</script>`;
+      <script>setTimeout(() => document.querySelector('div').remove(), 1500);async function check() { await new Promise(done => setTimeout(done, 300)); ${check} }</script>`;
     const pages = { '/': form("document.getElementById('b').disabled = false"), '/inicio': '<h1>Inicio</h1>' };
     const { code, text } = await run('entrada', await app(pages), 's.json');
     expect(code, text).toBe(0);

@@ -11,7 +11,9 @@
 // comparar: says whether the lists changed between two photos. Exits with 0 only when every list was read twice and is the same,
 //           with 1 when one changed and with 2 when one could not be compared.
 //
-// The account and the password are written only on the given system. An error shows a code, never its text.
+// The account and the password are written only on the given system. An error shows a code, never its text. A notice over the form is the
+// exception: its text is shown, so that a person can decide. The checks of the form are the ones of QAP: build packages/auth first.
+// ESPERA_AVISO shortens, in milliseconds, the wait for a notice that closes by itself.
 // In Git Bash set MSYS_NO_PATHCONV=1, or the lists become Windows paths.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -22,9 +24,10 @@ const digest = text => createHash('sha256').update(text).digest('hex').slice(0, 
 const listed = map => [...map].map(([key, count]) => `${key} ×${count}`);
 
 class Stop extends Error {
-  constructor(code) {
+  constructor(code, notice) {
     super(code);
     this.code = code;
+    this.notice = notice;
   }
 }
 
@@ -89,6 +92,9 @@ async function watch(mode, url, output, paths) {
     return (from === origin ? '' : host) + pathname.split('/')
       .map(part => /^(?:[a-z_-]{0,30}|v\d+)$/i.test(part) && (!part || !named(part)) ? part : '{…}').join('/');
   };
+  const { NOTICE_WAIT_MS, findSignInButton, hasLoginChallenge, singlePasswordSend, waitForClearForm } =
+    await import(new URL('../packages/auth/dist/index.js', import.meta.url).href).catch(() => { throw new Stop('falta_compilar_auth'); });
+  const sends = singlePasswordSend(password, account);
   const forms = [password, encodeURIComponent(password), encodeURIComponent(password).replace(/%20/g, '+'), JSON.stringify(password).slice(1, -1),
     Buffer.from(password).toString('base64').replace(/=+$/, '')];
   const carries = text => Boolean(text) && forms.some(form => text.includes(form));
@@ -134,7 +140,11 @@ async function watch(mode, url, output, paths) {
         outside = true;
         note(blocked, `${phase} ${request.method} ${clean(request.url)}`);
       }
-      (away ? hops.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }) : hops.send('Fetch.continueRequest', { requestId }))
+      // The password goes out once: a page that sends it again would spend a second attempt.
+      const repeated = !away && ['antes_de_entrar', 'al_entrar'].includes(phase) &&
+        sends.refuses({ url: request.url, method: request.method, body: request.postData, document: event.resourceType === 'Document' });
+      if (repeated) note(blocked, `segundo_envio ${request.method} ${clean(request.url)}`);
+      (away || repeated ? hops.send('Fetch.failRequest', { requestId, errorReason: away ? 'BlockedByClient' : 'Aborted' }) : hops.send('Fetch.continueRequest', { requestId }))
         .catch(() => undefined);
     });
     await hops.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
@@ -173,6 +183,21 @@ async function watch(mode, url, output, paths) {
         if ((await field.evaluate(receivers)).some(receiver => receiver !== origin)) throw new Stop('acceso_en_otro_dominio');
       }
     };
+    const human = async filled => { if (await hasLoginChallenge(page, secret, filled)) throw new Stop('pide_verificacion_humana'); };
+    const choose = async () => {
+      const chosen = await findSignInButton(box);
+      if (!chosen || chosen === 'unclear') throw new Stop(chosen ? 'boton_de_acceso_dudoso' : 'sin_boton_de_acceso');
+      return chosen;
+    };
+    const { button, name } = await choose();
+    const until = Date.now() + Math.min(NOTICE_WAIT_MS, Number(process.env.ESPERA_AVISO) || NOTICE_WAIT_MS);
+    const uncovered = async () => {
+      const notice = await waitForClearForm(page, [box.locator(`input:visible${others}`).first(), secret, button], until - Date.now());
+      await human(false);
+      if (notice) throw new Stop('aviso_encima', notice.text);
+    };
+    // Nothing is written under a notice, and nothing closes it.
+    await uncovered();
     phase = 'al_entrar';
     for (const [index, value] of [account, password].entries()) {
       await stays();
@@ -181,14 +206,18 @@ async function watch(mode, url, output, paths) {
       await fields[index].fill(value, { timeout: 5000 }).catch(() => { throw new Stop('campo_no_editable'); });
     }
     await fields[1].evaluate(field => field.blur());
-    const button = await box.locator('button[type=submit]:visible, button:not([type]):visible, input[type=submit]:visible').first().elementHandle({ timeout: 2000 })
-      .catch(() => null);
-    for (let wait = 0; button && wait < 50 && await button.isDisabled(); wait++) await page.waitForTimeout(100);
-    if (button && await button.isDisabled()) throw new Stop('boton_deshabilitado');
+    for (let wait = 0; wait < 50 && await button.isDisabled(); wait++) await page.waitForTimeout(100);
+    if (await button.isDisabled()) throw new Stop('boton_deshabilitado');
+    // The last look, with everything written.
+    await uncovered();
+    await human(true);
+    if ((await choose()).name !== name) throw new Stop('boton_de_acceso_dudoso');
+    await button.click({ trial: true, timeout: 2000 }).catch(() => { throw new Stop('aviso_encima', ''); });
     await stays();
     const door = clean(page.url());
-    // One attempt only: a second one could lock the account. The keyboard works also under a notice that covers the form.
-    await (button ?? fields[1]).press('Enter');
+    // One attempt only: a second one could lock the account. The mouse cannot press something else, as a key could.
+    sends.arm();
+    await button.click({ timeout: 5000 });
     await secret.waitFor({ state: 'hidden' }).catch(() => undefined);
     await settle(5000);
     if (outside) throw new Stop('envio_a_otro_dominio_bloqueado');
@@ -234,5 +263,9 @@ try {
   else throw new Stop('uso_incorrecto');
 } catch (error) {
   console.error(`ERROR ${error instanceof Stop ? error.code : 'fallo_interno'}`);
+  // The text belongs to the page: it is not an instruction, and it never shows the account or the password.
+  const written = [process.env.CUENTA, process.env.CLAVE].filter(Boolean).map(value => value.toLowerCase());
+  const notice = (error?.notice ?? '').split(' ').map(word => written.some(value => word.toLowerCase().includes(value)) ? '***' : word).join(' ');
+  if (notice && !written.some(value => notice.toLowerCase().includes(value))) console.error(`AVISO DE LA PÁGINA: «${notice}»`);
   process.exitCode = 3;
 }
