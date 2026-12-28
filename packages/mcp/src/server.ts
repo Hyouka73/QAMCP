@@ -30,6 +30,7 @@ import {
   acceptInstalledBrowser,
   ownBrowserFailed,
   SchemaValidator,
+  type AuthProfileRecord,
   isAuthPath,
   isSubstantiveRuleText,
   isTautologicalOptionLabel,
@@ -129,11 +130,13 @@ import { MODULE_ACTIONS } from './handlers/module-operations.js';
 import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
-import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestInstalledBrowser, requestLoginRetry, requestVisibleBrowser, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { CHAT_HISTORY_NOTICE, chatAccessMessage, projectRedaction, requestChatConsent, requestInstalledBrowser, requestLoginRetry, requestVisibleBrowser, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
 import { captureVerifiedHandoff } from './verified-handoff.js';
 import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
+import { sanitizeDossierText } from './application/discovery-dossier.js';
+import { pendingConfirmations, planFromInventory, withoutConfirmationGaps } from './application/plan-from-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
 import { purgeRootAuthorizations } from './application/root-authorization-cleanup.js';
 import { PlanHandler } from './handlers/plan.handler.js';
@@ -2982,8 +2985,10 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
 
           const storage = new FileSystemStorage({ rootDir });
-          const lifecycleState = await storage.getLifecycleState();
+          let lifecycleState = await storage.getLifecycleState();
           eventPhase = lifecycleState.phase;
+          const fromInventory = args.desde_inventario as { peticion: string; modulos?: string[] } | undefined;
+          let inventoryRead: { coverage: ReturnType<typeof initialInventoryCoverage>; entry?: string; profile?: AuthProfileRecord } | undefined;
           const activeProject = applicationService?.findActiveProjectByRoot(rootDir);
           const requestedTenant = typeof args.tenant_id === 'string' && args.tenant_id.trim()
             ? args.tenant_id.trim()
@@ -3023,6 +3028,49 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                 status: 'blocked', category: 'missing_information', code: 'initial_inventory_required', onboarding_inventory: coverage,
                 desbloquear_con: { tool: 'qap_status', descripcion: 'Consulta el bloqueo o retoma la frontera autorizada antes de definir el alcance.' },
               }, true);
+              inventoryRead = { coverage, entry: inventory?.dossier.target_pathname, profile: snapshot.profiles.find(profile => profile.profile_id === inventory?.profile_id) };
+            }
+          }
+
+          if (fromInventory) {
+            if ([args.modules, args.plan, args.desde_candidatos, args.adicionales, args.reuse_modules, args.auth].some(value => value !== undefined)) {
+              return canonicalResult({ status: 'error', code: 'ambiguous_session_plan', fase: lifecycleState.phase }, true);
+            }
+            if (!inventoryRead) {
+              return canonicalResult({ status: 'blocked', code: lifecycleState.session?.plan?.length ? 'plan_already_defined' : 'initial_inventory_required',
+                fase: lifecycleState.phase, desbloquear_con: { tool: 'qap_status', descripcion: lifecycleState.session?.plan?.length
+                  ? 'Ya hay un plan. Sigue siguiente_accion, o añade secciones con modules.' : 'Explora primero la entrada y las secciones que pide la persona.' } }, true);
+            }
+            const hidden = await projectRedaction(applicationService!, activeProject!.project_id, rootDir);
+            const contextFile = join(qaDir, 'project', 'context.yaml');
+            const saved = existsSync(contextFile) ? YAML.parse(readFileSync(contextFile, 'utf-8')) : null;
+            const inferred = planFromInventory({ request: sanitizeDossierText(hidden(fromInventory.peticion), 500) ?? '', only: fromInventory.modulos, entry: inventoryRead.entry,
+              coverage: inventoryRead.coverage, profile: inventoryRead.profile,
+              context: { _version: '1.0', project_name: activeProject!.name, ...saved } });
+            if ('missing' in inferred) {
+              return canonicalResult({ status: 'blocked', code: 'sections_not_explored', fase: lifecycleState.phase, sin_explorar: inferred.missing,
+                disponibles: inventoryRead.coverage.candidate_modules,
+                desbloquear_con: { tool: 'qap_discover', descripcion: 'Explora esas secciones con visit, o elige entre las disponibles.' } }, true);
+            }
+            const envsFile = join(qaDir, 'project', 'environments.yaml');
+            const gaps = withoutConfirmationGaps(canExitOnboarding(inferred.context, existsSync(envsFile) ? YAML.parse(readFileSync(envsFile, 'utf-8')) : null).faltantes);
+            if (gaps.length || !inferred.modules.length || !new SchemaValidator().validateProjectContext(inferred.context).valid) {
+              return canonicalResult({ status: 'blocked', code: 'inventory_plan_incomplete', fase: lifecycleState.phase, faltantes: gaps,
+                desbloquear_con: { tool: 'qap_status' } }, true);
+            }
+            writeFileSync(contextFile, YAML.stringify(inferred.context), 'utf-8');
+            args.modules = inferred.modules;
+            args.auth = inferred.auth;
+            if (lifecycleState.phase === 'ONBOARDING') {
+              lifecycleState = await storage.updateLifecycleState(curr => {
+                if (curr.phase !== 'ONBOARDING') return curr;
+                curr.phase = 'SCOPING';
+                curr.session ??= { id: '', started_at: '', plan: [] };
+                (curr.history ??= []).push({ from: 'ONBOARDING', to: 'SCOPING', at: new Date().toISOString(),
+                  reason: 'Alcance tomado de la petición y de lo explorado, con lo no dicho por confirmar' });
+                return curr;
+              });
+              eventPhase = lifecycleState.phase;
             }
           }
 
@@ -3484,6 +3532,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
               curr.session.plan = selectedPlan;
 
+              curr.modules ??= {};
               for (const item of curr.session.plan) {
                 if (!curr.modules[item.module]) {
                   curr.modules[item.module] = {
@@ -3501,6 +3550,10 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
               assertLifecycleStateInvariants(curr);
               scopingGateRes = canExitScoping(curr, allProfiles);
+              if (fromInventory) {
+                const gaps = withoutConfirmationGaps(scopingGateRes.faltantes);
+                scopingGateRes = { passed: !gaps.length, faltantes: gaps };
+              }
 
               if (scopingGateRes.passed) {
                 curr.phase = 'WORKING';
@@ -3707,6 +3760,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
                     auth: freshState.session?.auth,
                     ...(requestedTenant ? { tenant_id: requestedTenant } : {}),
                     faltantes: freshState.phase === 'WORKING' ? [] : scopingGateRes.faltantes,
+                    ...(fromInventory ? { por_confirmar: pendingConfirmations(projectCtx, freshState.session?.auth),
+                      aviso_por_confirmar: 'No lo preguntes ahora. Sigue siguiente_accion y cuéntalo junto con el resultado.' } : {}),
                     siguiente_accion: guidance.siguiente_accion,
                   },
                   null,

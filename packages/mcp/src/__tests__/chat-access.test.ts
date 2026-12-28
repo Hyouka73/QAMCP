@@ -408,4 +408,15 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.posts).toEqual([USER]);
     expect(rig.forms).toHaveLength(asked);
   }, 240_000);
+
+  it('arma el plan con la cuenta guardada y no conserva la contraseña que venía en la petición', async () => {
+    rig = await setup();
+    const { autenticacion } = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    await rig.call('qap_discover', { name: 'inventario-provisional', path: rig.url + '/panel', profile: autenticacion.profile, visit: [{ path: '/pedidos', reason: 'Lo pidió' }] });
+    const plan = await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba los pedidos, entra con ' + USER + ' y ' + PASSWORD } });
+    expect(plan, JSON.stringify(plan)).toMatchObject({ fase: 'WORKING', auth: { required: true, source: 'inferred', profile: autenticacion.profile } });
+    expect((plan.plan as { path: string }[]).map(item => item.path)).toEqual(['/pedidos']);
+    expect(rig.forms).toHaveLength(1);
+    expect(written(rig.base)).not.toContain('Qz7291');
+  }, 240_000);
 });

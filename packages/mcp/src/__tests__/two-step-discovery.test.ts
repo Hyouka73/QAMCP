@@ -212,4 +212,33 @@ describe('exploración en dos pasos', () => {
       expect(stored).toContain('## Datos que QAP no dej');
     } finally { other.closeAllConnections(); other.close(); }
   }, 240_000);
+
+  it('arma el plan con una sola petición, sin preguntar, y deja las dudas para el final', async () => {
+    const rig = await setup({
+      '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a><a href="/informes">Informes</a></nav><h1>Inicio</h1>',
+      '/pedidos': '<h1>Pedidos</h1><button>Nuevo</button>', '/clientes': '<h1>Clientes</h1><button>Alta</button>', '/informes': '<h1>Informes</h1>',
+    });
+    const plan = (extra: Answer = {}) => rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba los pedidos', ...extra } });
+    const next = async () => (await rig.call('qap_status')) as { fase: string; siguiente_accion: Answer; por_confirmar?: Answer[] };
+    await rig.call('qap_start', { base_url: rig.url });
+    // The sections are not chosen yet.
+    expect(await plan()).toMatchObject({ status: 'blocked', code: 'initial_inventory_required' });
+    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]);
+    expect((await next()).siguiente_accion).toMatchObject({ tipo: 'trabajo', tool: 'qap_session_plan', parametros: { desde_inventario: {} } });
+    expect(await plan({ modulos: ['informes'] })).toMatchObject({ status: 'blocked', code: 'sections_not_explored', sin_explorar: ['informes'] });
+    expect((await next()).fase).toBe('ONBOARDING');
+    const done = await plan({ modulos: ['pedidos'] });
+    expect(done, JSON.stringify(done)).toMatchObject({ status: 'success', fase: 'WORKING', auth: { required: false, source: 'inferred' }, siguiente_accion: { tipo: 'trabajo' } });
+    expect((done.plan as Answer[]).map(item => item.path)).toEqual(['/pedidos']);
+    // Nothing that the person did not say counts as confirmed.
+    const themes = (done.por_confirmar as Answer[]).map(item => item.tema);
+    expect(themes).toEqual(['objetivo', 'roles', 'flujos importantes', 'reglas del negocio', 'acceso']);
+    const context = readFileSync(join(rig.workspace, '.qa/project/context.yaml'), 'utf8');
+    expect(context).toContain('Prueba los pedidos');
+    expect(context).not.toMatch(/source: (?:user|prd)|declared: true/);
+    const after = await next();
+    expect(after).toMatchObject({ fase: 'WORKING', siguiente_accion: { tipo: 'trabajo' } });
+    expect(after.por_confirmar).toHaveLength(5);
+    expect(await plan()).toMatchObject({ status: 'blocked', code: 'plan_already_defined' });
+  }, 240_000);
 });

@@ -199,6 +199,9 @@ describe('real MCP client/server via linked transports', () => {
       const target = (tool.inputSchema.properties as Properties).targetPath;
       if (target) target.description = 'Ruta absoluta del workspace del proyecto objetivo. Requerida cuando el host no anuncia una única raíz o al iniciar/cambiar de proyecto explícitamente.';
     }
+    const init = evolved.find(tool => tool.name === 'qap_init')!;
+    init.description = init.description!.replace("ejecuta 'npx playwright install chromium' como paso de trabajo autónomo",
+      'díselo a la persona e instálalo con el comando de preflight.comando_instalacion');
     properties('qap_context_set').source_of_truth.description =
       'Objeto con type y notes o ref igual al doc_id ya ingerido en este proyecto. Nunca envíes rutas. La declaración no acredita reglas.';
     const candidate = properties('qap_session_plan').desde_candidatos.items as { oneOf: Array<{ type: string; properties?: Properties }> };
@@ -211,6 +214,19 @@ describe('real MCP client/server via linked transports', () => {
     properties('qap_discover').restart_inventory = { type: 'boolean',
       description: 'Inicia una nueva captura del inventario inicial en el mismo alcance cuando se solicita actualizarlo explícitamente.' };
     properties('qap_test').module.description = 'Módulo del plan vigente';
+    properties('qap_test').headed.description =
+      'Si es true, abre una ventana del navegador durante la ejecución. Úsalo solo si la persona pidió verla: QAP le pregunta antes, porque en Windows puede contar como un fallo de contraseña';
+    // One request is enough: the plan comes from what the person asked for and what was already explored.
+    properties('qap_session_plan').desde_inventario = {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Arma el plan con lo que pidió la persona y lo ya explorado, sin preguntar. Lo que la persona no dijo queda por confirmar y se cuenta al final. No se combina con modules ni auth.',
+      properties: {
+        peticion: { type: 'string', minLength: 3, maxLength: 1000, description: 'Lo que pidió la persona, con sus palabras y sin cuentas ni contraseñas' },
+        modulos: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1 }, description: 'Secciones de candidate_modules que pide. Sin esto, todas las exploradas' },
+      },
+      required: ['peticion'],
+    };
     // qap_prune took over what `qap prune` did by itself; the new options are off unless requested.
     properties('qap_prune').olderThanDays.description =
       'Días de antigüedad máxima antes de podar corridas (por defecto: 30). 0 poda todas las corridas sin fijar. Las ejecuciones solo se podan por antigüedad si se indica';
