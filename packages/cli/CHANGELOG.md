@@ -32,6 +32,7 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Seguridad
 
+- Al explorar una aplicación, `qap_discover` y `qap_start` abrían enlaces de acción en español, como `/borrar-todo`, `/correo/enviar` o `/salir`. Ahora revisan la dirección, el texto, `title`, `aria-label` y los iconos, en español y en inglés, y ante la duda no abren el enlace: lo anotan sin visitar con su motivo. Un enlace que actúa al abrirse y tiene un nombre neutro no se puede reconocer.
 - Una autorización de sesión revocada en un servidor podía seguir valiendo en otro. Ahora la revocación vale en todos los servidores de esta versión que estén abiertos. Al actualizar, cierra todos los servidores QAP abiertos antes de usar la nueva versión. Un servidor de una versión anterior que siga abierto puede volver a activar una autorización de sesión ya revocada.
 
 ### Correcciones

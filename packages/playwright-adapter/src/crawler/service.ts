@@ -12,6 +12,7 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
+import { assetNameAllowed, linkRisk, textRisk } from './link-safety.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView } from './types.js';
 
@@ -32,20 +33,23 @@ function limitsFor(input: BlackBoxCrawlerInput): CrawlerLimits {
   return limits;
 }
 
-/** Conservative denylist supplements explicit read-only consent; it cannot prove GET semantics. */
-function inventoryPath(url: URL): boolean {
-  // Publish only simple navigation paths. Avoid parameters, opaque IDs and session identifiers.
+/** Publish only simple navigation paths. Avoid parameters, opaque IDs and session identifiers. */
+function publicPath(url: URL): boolean {
   return (url.pathname === '/' || /^(?:\/[a-z][a-z0-9_-]{0,48}(?:\.(?:html?|php|aspx?|jsp))?)+\/?$/i.test(url.pathname)) &&
     url.pathname.length <= 200 && !url.search &&
-    !/(?:\d{5,}|[a-f\d]{16,})/i.test(url.pathname) && safeNavigation(url);
+    !/(?:\d{5,}|[a-f\d]{16,})/i.test(url.pathname);
 }
 
-function safeNavigation(url: URL): boolean {
+function inventoryPath(url: URL): boolean {
+  return publicPath(url) && safeNavigation(url) && !textRisk(url.pathname);
+}
+
+/** Conservative denylist supplements explicit read-only consent; it cannot prove GET semantics. */
+function safeNavigation(url: URL, allowed = (path: string) => textRisk(path) !== 'ACTION_LINK_NOT_VISITED'): boolean {
   let path = url.pathname;
   try { for (let i = 0; i < 4 && path.includes('%'); i++) path = decodeURIComponent(path); }
   catch { return false; }
-  return !url.search && !path.includes('%') &&
-    !/logout|logoff|signout|sign-out|delete|remove|revoke|reset|destroy|unsubscribe|purchase|checkout|submit|activate|deactivate|approve|reject|execute|truncate|cancel|confirm/i.test(path.normalize('NFKC'));
+  return !url.search && !path.includes('%') && allowed(path);
 }
 
 /** Static, anonymous observation only. Chromium never performs the application's HTTP transport. */
@@ -119,7 +123,10 @@ export class BlackBoxCrawler {
     const inventory = this.dependencies.inventory;
     const discoveredNavigation = new Set<string>();
     const entryRedirects = new Set<string>();
+    const unsafeLinks = new Set<string>();
+    const linkKey = (url: URL) => url.pathname.replace(/(?<=.)\/+$/, '').toLowerCase();
     const authorize = (url: URL) => {
+      if (url.href !== target.href && unsafeLinks.has(linkKey(url))) throw new ReconnaissanceError('SCOPE_BLOCKED');
       if (!entryRedirects.has(url.href) && !discoveredNavigation.has(url.href)) scope.authorize(url);
       if ((input.authenticated_session && url.origin !== input.authenticated_session.origin) || !safeNavigation(url)) {
         throw new ReconnaissanceError('SCOPE_BLOCKED');
@@ -136,7 +143,7 @@ export class BlackBoxCrawler {
     const attempted = new Set((inventory?.inspectedPathnames ?? []).map(path => new URL(path, target.origin).href));
     const recordNavigation = (url: URL, depth: number) => {
       const route = record(url.href, depth);
-      if (inventory && url.origin === target.origin && inventoryPath(url)) route.observed_public_pathname = url.pathname;
+      if (inventory && url.origin === target.origin && publicPath(url)) route.observed_public_pathname = url.pathname;
       return route;
     };
     for (const item of queue) {
@@ -215,7 +222,9 @@ export class BlackBoxCrawler {
           if (spaMode && req.method() === 'GET' && !req.isNavigationRequest()) {
             try {
               const reqUrl = parseUrl(req.url());
-              if (reqUrl.origin === target.origin && safeNavigation(reqUrl)) {
+              // A background request may act as well: only page assets keep the narrower filter.
+              const asset = ['script', 'stylesheet'].includes(req.resourceType()) && /\.(?:js|mjs|css)$/i.test(reqUrl.pathname);
+              if (reqUrl.origin === target.origin && safeNavigation(reqUrl, asset ? assetNameAllowed : path => !textRisk(path))) {
                 const subCapture = await acquire(
                   reqUrl,
                   scope,
@@ -255,7 +264,7 @@ export class BlackBoxCrawler {
         const item = queue.shift()!;
         let current = parseUrl(item.url);
         let route = recordNavigation(current, item.depth);
-        if (attempted.has(current.href)) continue;
+        if (attempted.has(current.href) || route.state === 'blocked') continue;
         if (result.budget.pages >= limits.max_pages || result.budget.requests >= limits.max_requests) {
           route.reason = result.budget.pages >= limits.max_pages ? 'PAGE_LIMIT' : 'REQUEST_LIMIT';
           break;
@@ -285,7 +294,7 @@ export class BlackBoxCrawler {
             if (allowEntryRedirect) {
               // Servlet containers may include a session ID before the client has cookies.
               next.pathname = next.pathname.replace(/;jsessionid=[a-z\d._-]+(?=\/|$)/gi, '');
-              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next)) entryRedirects.add(next.href);
+              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !textRisk(path))) entryRedirects.add(next.href);
             }
             const destination = recordNavigation(next, item.depth);
             if (entryRedirects.has(next.href) && destination.authorized_index === undefined) {
@@ -357,6 +366,23 @@ export class BlackBoxCrawler {
             headings: dom.headings, forms: dom.forms, truncated: dom.truncated };
           route.state = 'visited'; route.view_id = view.id; result.views.push(view);
           const candidates = new Map<string, number>();
+          // One risky name is enough, even if another link to the same address looks harmless.
+          const risks = new Map<string, NonNullable<ReturnType<typeof linkRisk>>>();
+          for (const link of dom.links) {
+            let url: URL;
+            try { url = new URL(link.href); url.hash = ''; url = parseUrl(url.href); } catch { continue; }
+            // Links with parameters are never opened, and "#" controls stay on the current page.
+            if (url.origin !== target.origin || url.search || url.href === current.href) continue;
+            let path = url.pathname;
+            try { path = decodeURIComponent(path); } catch { /* safeNavigation rejects it. */ }
+            const risk = linkRisk(path, link.name);
+            if (!risk) continue;
+            // An address the host listed one by one is opened unless it suggests an action.
+            if (allowed.includes(url.href) && risk !== 'ACTION_LINK_NOT_VISITED') continue;
+            const key = linkKey(url);
+            if (risks.get(key) !== 'ACTION_LINK_NOT_VISITED') risks.set(key, risk);
+            unsafeLinks.add(key);
+          }
           for (const link of dom.links) {
             let linked: URL;
             try { linked = new URL(link.href); linked.hash = ''; linked = parseUrl(linked.href); }
@@ -370,7 +396,11 @@ export class BlackBoxCrawler {
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const candidate = recordNavigation(linked, item.depth + 1);
             if (inventory?.followObservedNavigation && link.navigation && !link.download &&
-              linked.origin === target.origin && inventoryPath(linked)) discoveredNavigation.add(linked.href);
+              linked.origin === target.origin && inventoryPath(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
+            const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
+            if (risk && candidate.state === 'candidate') {
+              candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;
+            }
             let permitted = true;
             try { authorize(linked); if (link.download) throw new ReconnaissanceError('SCOPE_BLOCKED'); }
             catch {

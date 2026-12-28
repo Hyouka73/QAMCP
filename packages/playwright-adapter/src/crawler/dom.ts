@@ -1,8 +1,12 @@
 import type { Page } from 'playwright-core';
 
+import type { ObservedLinkName } from './link-safety.js';
 import type { ObservedControl, ObservedView } from './types.js';
 
-/** No input values, text blobs, names, IDs, HTML, data attributes or user labels leave the DOM. */
+/**
+ * No input values, text blobs, names, IDs, HTML, data attributes or user labels leave the DOM.
+ * The one exception is `links[].name`: the crawler reads it in memory to decide whether to open the link and never stores it.
+ */
 export async function extractDom(page: Page, limit: number) {
   return page.evaluate((limit: number) => {
     const roles = new Set(['button', 'link', 'checkbox', 'radio', 'textbox', 'combobox', 'listbox',
@@ -14,7 +18,7 @@ export async function extractDom(page: Page, limit: number) {
     const forms = Array.from(document.forms).slice(0, limit);
     const nodes = document.querySelectorAll('a[href],button,input,select,textarea,form,[role],dialog');
     const controls: ObservedControl[] = [];
-    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number }> = [];
+    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; name: ObservedLinkName }> = [];
     for (const el of Array.from(nodes).slice(0, limit)) {
       const tag = el.tagName.toLowerCase();
       const role = el.getAttribute('role') ?? '';
@@ -54,6 +58,17 @@ export async function extractDom(page: Page, limit: number) {
       controls.push(control);
       if (el instanceof HTMLAnchorElement) links.push({ href: el.href, control_index: control.index,
         download: el.hasAttribute('download'),
+        name: {
+          names: [el, ...Array.from(el.querySelectorAll('[aria-label],[title],[alt]'))].flatMap(node =>
+            [node.getAttribute('aria-label'), node.getAttribute('title'), node.getAttribute('alt')])
+            .concat(el.textContent, (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+              .map(id => document.getElementById(id)?.textContent ?? '').join(' '))
+            .map(text => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 600)).filter(Boolean),
+          icons: Array.from(el.querySelectorAll('i,svg,[class*="icon" i]')).map(node => node.getAttribute('class') ?? '').join(' ').slice(0, 600),
+          unclear: /(?:^|[-_\s])(?:danger|destructive)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '') || role === 'button' ||
+            el.getAttributeNames().some(attribute =>
+              /^(?:on|hx-|ng-click|x-on|v-on|@|jsaction|data-(?:method|confirm|remote|action|ajax|dismiss|turbo-(?:method|confirm|stream)))/i.test(attribute)),
+        },
         navigation: visibility !== 'visible' || control.disabled || el.closest('form,[hidden],[inert],[aria-hidden="true"]') ||
           role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ? 0
           : el.closest('nav,[role="navigation"],[role="menu"],[role="menubar"]') ? 2

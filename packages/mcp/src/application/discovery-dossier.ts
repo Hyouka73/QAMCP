@@ -289,6 +289,12 @@ export function buildPublishedModuleDocRepoPath(
   return `.qa/discovery/${buildPublishedModuleDocRelativeToIndex(revision)}`;
 }
 
+const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
+  ACTION_LINK_NOT_VISITED: 'Sin visitar: su dirección o su nombre sugiere una acción',
+  FORM_LINK_NOT_VISITED: 'Sin visitar: parece abrir un formulario de alta o edición',
+  UNCLEAR_LINK_NOT_VISITED: 'Sin visitar: no queda claro qué hace',
+};
+
 export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): string {
   const { dossier } = revision;
   const { scope } = dossier;
@@ -321,7 +327,7 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
     for (const r of dossier.routes) {
       const safeRef = sanitizeDossierText(r.reference, 120) ?? '-';
       const safePath = r.authorized_pathname ? `\`${r.authorized_pathname}\`` : '_opaca_';
-      const safeReason = r.reason ? (sanitizeDossierText(r.reason, 80) ?? '-') : '-';
+      const safeReason = r.reason ? (UNVISITED_LINK_REASONS[r.reason] ?? sanitizeDossierText(r.reason, 80) ?? '-') : '-';
       lines.push(
         `| \`${safeRef}\` | ${safePath} | \`${r.state}\` | ${r.depth} | ${r.http_status ?? '-'} | ${safeReason} |`,
       );
