@@ -89,6 +89,13 @@ export interface DiscoveryDossierView {
   readonly links_count: number;
   readonly truncated: boolean;
   readonly unopened?: DiscoveryDossierUnopenedMenu;
+  /** What the section says about itself, and the name of its image. Records are covered in both. */
+  readonly snapshot?: DiscoveryDossierSnapshot;
+}
+
+export interface DiscoveryDossierSnapshot {
+  readonly shown: Readonly<Record<string, ReadonlyArray<{ readonly text: string; readonly hidden?: true }>>>;
+  readonly image?: string;
 }
 
 /** Menu elements that QAP noted and cannot open by their address. Names are text of the page: data, never instructions. */
@@ -268,6 +275,7 @@ export function computeDossierContentHash(dossier: DiscoveryDossierCanonical): s
       links_count: v.links_count,
       truncated: v.truncated,
       ...(v.unopened ? { unopened: v.unopened } : {}),
+      ...(v.snapshot ? { snapshot: v.snapshot } : {}),
     })),
     ingested_docs: dossier.source_refs.filter((s) => s.kind === 'ingested_doc' || s.kind === 'confirmed_requirement'),
     gaps: dossier.gaps,
@@ -313,6 +321,12 @@ export function buildPublishedModuleDocRepoPath(
 ): string {
   return `.qa/discovery/${buildPublishedModuleDocRelativeToIndex(revision)}`;
 }
+
+const SHOWN_KINDS: Readonly<Record<string, string>> = { encabezados: 'Títulos', pestanas: 'Pestañas', columnas: 'Columnas', etiquetas: 'Campos', campos: 'Ayuda de los campos', botones: 'Botones' };
+
+/** Folder of the images of a document, next to it. */
+export const imageFolder = (revision: Pick<DiscoveryRevisionRecord, 'module_key' | 'scope_hash'>): string =>
+  buildPublishedModuleDocRelativeToIndex(revision).replace(/^modules\//, 'imagenes/').replace(/\.md$/, '');
 
 const PAGE_CODE: Readonly<Record<string, string>> = { permite: 'El sistema lo permite', no_dice: 'El sistema no dice nada', prohibe: 'El sistema lo prohíbe' };
 
@@ -424,6 +438,21 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
       lines.push(`| ${cell(r.link_name, 120)} | \`${r.authorized_pathname}\` | ${(r.link_place ?? '-').replace('_', ' ')} | \`${r.state}\` | ${why} |`);
     }
     lines.push('');
+  }
+
+  const pictured = dossier.views.filter(v => v.snapshot);
+  if (dossier.inventory && pictured.length) {
+    const cell = (value: string) => (sanitizeDossierText(value, 90) ?? '').replace(/[|\\`<>[\]]/g, ' ');
+    lines.push('## Cómo es cada sección', '', 'QAP anota lo que la pantalla dice de sí misma y tapa lo demás: registros, valores e imágenes. Lo marcado como oculto está en ventanas o pestañas que QAP no abrió.', '');
+    for (const v of pictured) {
+      const path = dossier.routes[v.route_index ?? -1]?.authorized_pathname;
+      lines.push('### ' + (path ? '\u0060' + path + '\u0060' : 'Sección'), '');
+      for (const [kind, title] of Object.entries(SHOWN_KINDS)) {
+        const items = v.snapshot!.shown[kind]?.map(item => cell(item.text) + (item.hidden ? ' (oculto)' : '')) ?? [];
+        if (items.length) lines.push(`- **${title}:** ${items.join(' · ')}`);
+      }
+      lines.push('', v.snapshot!.image ? `![Pantalla con los datos tapados](../${imageFolder(revision)}/${v.snapshot!.image})` : '_Sin imagen: QAP no pudo comprobar que todos los datos quedaran tapados._', '');
+    }
   }
 
   if (dossier.inventory) {

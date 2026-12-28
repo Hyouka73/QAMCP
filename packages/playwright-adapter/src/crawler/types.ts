@@ -4,6 +4,7 @@ import type { ReconBudget, ReconResolver } from '../reconnaissance/types.js';
 
 import type { PageCodePolicy } from './page-policy.js';
 import type { BlockedPageRequest } from './page-requests.js';
+import type { PageSnapshot } from './page-snapshot.js';
 
 export interface CrawlerLimits {
   max_pages: number;
@@ -143,6 +144,8 @@ export interface BlackBoxCrawlerResult {
   warnings: string[];
   /** Only for an inventory: what the pages asked for and did not get. */
   blocked_requests?: { total: number; items: BlockedPageRequest[] };
+  /** Only for an inventory: what each section says about itself and its image, with the records covered. Not part of the evidence. */
+  snapshots?: Array<PageSnapshot & { view_id: string }>;
   derived_entities_deferred: true;
   budget: ReconBudget & { pages: number; blocked_browser_requests: number; deny_proxy_connections: number };
   limits: CrawlerLimits;

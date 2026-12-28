@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 
 import { SessionStore, readProfile } from '@qap/auth';
 import { FileSystemStorage } from '@qap/knowledge';
 import { addressKey, isAuthPath, normalizeSlug, type AuthProfileRecord } from '@qap/shared';
+import { atomicWritePrivateFile, resolveContainedPath } from '../application/safe-storage.js';
 import { BlackBoxCrawler, BlackBoxCrawlerError, type BlackBoxCrawlerInput, type CrawlerDependencies } from '@qap/playwright-adapter';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { McpToolError, type IMcpToolHandler, type McpInvocationContext } from '../dispatcher.js';
 import {
+  imageFolder,
   sanitizeDossierText,
   sanitizeTargetPathname,
   writeDiscoveryMarkdownFiles,
@@ -879,6 +882,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           .filter((rel) => rel.from_route_index >= 0 && rel.to_route_index >= 0);
 
         const dossierViews: DiscoveryDossierView[] = [];
+        const pictures = new Map<string, Buffer>();
         for (const v of output.views) {
           let headings: string[] = [];
           try {
@@ -893,6 +897,12 @@ export class DiscoveryHandler implements IMcpToolHandler {
             // Best-effort heading enrichment from Knowledge evidence
           }
           const viewRouteIndex = routeIndexMap.get(v.route);
+          const snapshot = initialInventory ? output.snapshots?.find(item => item.view_id === v.id) : undefined;
+          // One name for each address, so a later visit replaces the image.
+          const picturePath = dossierRoutes[viewRouteIndex ?? -1]?.authorized_pathname;
+          const picture = snapshot?.image && picturePath
+            ? `${normalizeSlug(picturePath).slice(0, 60) || 'inicio'}-${createHash('sha256').update(picturePath).digest('hex').slice(0, 8)}.png` : undefined;
+          if (picture) pictures.set(picture, snapshot!.image!);
           dossierViews.push({
             view_id: v.id,
             route: v.route,
@@ -933,6 +943,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
               const name = sanitizeDossierText(item.name, 120);
               return { kind: item.kind, ...(name ? { name } : {}), ...(item.action ? { action: true } : {}) };
             }) } } : {}),
+            ...(snapshot ? { snapshot: { shown: snapshot.shown, ...(picture ? { image: picture } : {}) } } : {}),
           });
         }
 
@@ -1100,6 +1111,8 @@ export class DiscoveryHandler implements IMcpToolHandler {
               executionId: output.execution_id,
               inventoryId: inv.inventory_id,
             });
+            // The images first: the document links to them.
+            for (const [name, image] of pictures) atomicWritePrivateFile(resolveContainedPath(root, `.qa/discovery/${imageFolder(savedRevision.revision)}/${name}`), image);
             const latestByScope = appService.listLatestDiscoveryRevisionsByScope(appProject.project_id);
             const mdFiles = writeDiscoveryMarkdownFiles(root, appProject.project_id, latestByScope,
               { updatedPublishedRevision: savedRevision.revision });

@@ -13,6 +13,7 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
+import { PageData, takeSnapshot } from './page-snapshot.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -171,6 +172,7 @@ export class BlackBoxCrawler {
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
     const refused = new BlockedPageRequests(target.origin, redact);
+    const pageData = new PageData();
     const assetBudget = emptyBudget();
     const dataBudget = emptyBudget();
     let browser: Browser | undefined;
@@ -277,6 +279,7 @@ export class BlackBoxCrawler {
               if (data.status === 401) spaAuthFailed = true;
               // One forbidden list is a missing permission, not a lost session.
               if (data.status === 403) refused.add(req.method(), req.url(), 'sin_permiso');
+              if (req.method() === 'GET' && !['script', 'stylesheet'].includes(resource)) pageData.add(data.body.toString());
               await route.fulfill({ status: data.status, body: data.body,
                 headers: { 'content-type': data.headers['content-type'] ?? 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
               return;
@@ -418,6 +421,7 @@ export class BlackBoxCrawler {
           if (spaMode) route.page_code = pageCodePolicy(capture.headers);
           refused.page = current.href;
           codeStopped = spaMode && unreadablePolicy(capture.headers);
+          pageData.unknown = false;
           spaAuthFailed = false;
           result.budget.pages++;
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
@@ -568,6 +572,11 @@ export class BlackBoxCrawler {
             if (item.depth > 0 || inventory.frontier) { route.state = 'inconclusive'; route.reason = 'PAGE_CODE_FORBIDDEN'; }
           }
           this.observe(input, result, view, evidenceId);
+          // Last, because it leaves the page covered.
+          if (inventory && route.state === 'visited' && !navigationSignal.aborted) {
+            const snapshot = await takeSnapshot(page, pageData, redact, Math.min(5000, limits.navigation_timeout_ms)).catch(() => undefined);
+            if (snapshot) (result.snapshots ??= []).push({ view_id: view.id, ...snapshot });
+          }
         } catch (error) {
           route.state = 'inconclusive';
           route.reason = error instanceof ReconnaissanceError ? error.code : navigationSignal.aborted ? 'TIMEOUT'

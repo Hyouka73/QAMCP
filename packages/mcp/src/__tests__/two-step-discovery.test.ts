@@ -333,4 +333,24 @@ describe('exploración en dos pasos', () => {
     const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
     expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(answers)).not.toMatch(/girasolina|anabel/i);
   }, 240_000);
+
+  it('guarda cómo es cada sección, con los registros tapados, y cambia la imagen al volver', async () => {
+    const pages: Record<string, string> = {
+      '/': '<nav><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>',
+      '/clientes': '<h1>Clientes activos</h1><h2 id="t"></h2><table><thead><tr><th>Nombre</th></tr></thead><tbody id="f"></tbody></table><button>Nuevo cliente</button><script src="/lista.js"></script>',
+      '/lista.js': "fetch('/api/clientes').then(r => r.json()).then(([c]) => { t.textContent = c.nombre; f.innerHTML = '<tr><td>' + c.nombre + '</td></tr>'; });",
+      '/api/clientes': '[{"nombre":"Persona Inventada"}]',
+    };
+    const rig = await setup(pages);
+    const first = await rig.call('qap_start', { base_url: rig.url });
+    const second = await rig.visit([{ path: '/clientes', reason: 'Lo pidió' }]);
+    expect((second.onboarding_inventory as Answer).secciones_vistas).toEqual([{ direccion: '/', imagen: true }, { direccion: '/clientes', imagen: true }]);
+    const docs = join(rig.workspace, '.qa/discovery');
+    const text = readdirSync(join(docs, 'modules')).map(name => readFileSync(join(docs, 'modules', name), 'utf8')).join('\n');
+    expect(text).toContain('- **Títulos:** Clientes activos\n- **Columnas:** Nombre\n- **Botones:** Nuevo cliente');
+    expect(text + JSON.stringify([first, second])).not.toContain('Persona Inventada');
+    const links = [...text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map(match => join(docs, 'modules', match[1]));
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(readFileSync(link).subarray(1, 4).toString()).toBe('PNG');
+  });
 });

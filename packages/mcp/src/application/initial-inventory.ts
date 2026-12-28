@@ -141,6 +141,8 @@ export function initialInventoryCoverage(dossier?: DiscoveryDossierCanonical) {
     ...(dossier?.inventory?.blocked_requests ? { peticiones_sin_datos: dossier.inventory.blocked_requests.items.slice(0, 40).map(item => ({
       tipo: item.method, direccion: item.address, motivo: item.reason, veces: item.count,
       ...(item.page ? { seccion: item.page } : {}), ...(item.shape ? { forma: item.shape } : {}) })), peticiones_sin_datos_total: dossier.inventory.blocked_requests.total } : {}),
+    ...(dossier?.views.some(view => view.snapshot) ? { secciones_vistas: dossier.views.filter(view => view.snapshot).map(view => ({
+      direccion: routes[view.route_index ?? -1]?.authorized_pathname, imagen: Boolean(view.snapshot?.image) })) } : {}),
     ...(unopened?.notice ? { aviso_cobertura: unopened.notice } : {}),
     auth_required: authRequired,
     resumable_routes: pending,
