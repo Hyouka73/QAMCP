@@ -193,6 +193,7 @@ export async function authenticateScopedPassword(
     if (!captured.state || !captured.verificationPath) {
       return blocked(captured.code ?? 'authentication_required', {
       ...(captured.failureReason ? { login_result: captured.failureReason } : {}),
+      ...(captured.sessionCheck ? { session_check: captured.sessionCheck } : {}),
       ...(captured.notice ? { login_notice: [password, ...(previous.username_in_vault ? [loginName] : [])].reduce(withoutPassword, captured.notice) } : {}),
       ...(submitted && captured.failureReason !== 'credentials_rejected' ? { login_unconfirmed: true } : {}),
       perfil: id, secretSaved: false, downgraded_to_anonymous: false,

@@ -92,7 +92,7 @@ async function watch(mode, url, output, paths) {
     return (from === origin ? '' : host) + pathname.split('/')
       .map(part => /^(?:[a-z_-]{0,30}|v\d+)$/i.test(part) && (!part || !named(part)) ? part : '{…}').join('/');
   };
-  const { NOTICE_WAIT_MS, findSignInButton, hasLoginChallenge, singlePasswordSend, waitForClearForm } =
+  const { NOTICE_WAIT_MS, SIGN_IN_BROWSER_ARGS, findSignInButton, hasLoginChallenge, singlePasswordSend, waitForClearForm } =
     await import(new URL('../packages/auth/dist/index.js', import.meta.url).href).catch(() => { throw new Stop('falta_compilar_auth'); });
   const sends = singlePasswordSend(password, account);
   const forms = [password, encodeURIComponent(password), encodeURIComponent(password).replace(/%20/g, '+'), JSON.stringify(password).slice(1, -1),
@@ -112,7 +112,7 @@ async function watch(mode, url, output, paths) {
 
   // Playwright belongs to this package, not to the root.
   const { chromium } = createRequire(new URL('../packages/playwright-adapter/', import.meta.url))('playwright-core');
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: [...SIGN_IN_BROWSER_ARGS] });
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
     const page = await context.newPage();
@@ -144,7 +144,10 @@ async function watch(mode, url, output, paths) {
       const repeated = !away && ['antes_de_entrar', 'al_entrar'].includes(phase) &&
         sends.refuses({ url: request.url, method: request.method, body: request.postData, document: event.resourceType === 'Document' });
       if (repeated) note(blocked, `segundo_envio ${request.method} ${clean(request.url)}`);
-      (away || repeated ? hops.send('Fetch.failRequest', { requestId, errorReason: away ? 'BlockedByClient' : 'Aborted' }) : hops.send('Fetch.continueRequest', { requestId }))
+      // A reused connection that is cut makes Chromium send the request again by itself.
+      const alone = ['antes_de_entrar', 'al_entrar'].includes(phase)
+        ? { headers: [...Object.entries(request.headers).map(([name, value]) => ({ name, value })), { name: 'Connection', value: 'close' }] } : {};
+      (away || repeated ? hops.send('Fetch.failRequest', { requestId, errorReason: away ? 'BlockedByClient' : 'Aborted' }) : hops.send('Fetch.continueRequest', { requestId, ...alone }))
         .catch(() => undefined);
     });
     await hops.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });

@@ -14,6 +14,8 @@ export interface StorageState {
   origins: Array<{
     origin: string;
     localStorage: Array<{ name: string; value: string }>;
+    /** What the system kept only in the tab that signed in. */
+    sessionStorage?: Array<{ name: string; value: string }>;
   }>;
 }
 

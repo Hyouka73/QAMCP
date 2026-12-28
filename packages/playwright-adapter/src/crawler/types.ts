@@ -38,7 +38,7 @@ export interface BlackBoxCrawlerInput {
     role_id?: string;
     origin: string;
     cookies: import('playwright-core').Cookie[];
-    origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+    origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }>; sessionStorage?: Array<{ name: string; value: string }> }>;
     validation_selector?: string;
   };
   limits?: Partial<CrawlerLimits>;
