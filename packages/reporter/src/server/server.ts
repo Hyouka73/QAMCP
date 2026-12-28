@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 
 import type { IStorage } from '@qap/engine';
 import { validateDefinitions } from '@qap/knowledge';
+import { redactSensitiveTexts } from '@qap/shared';
 
 import { buildKnowledgeGraph } from '../graph/graph-builder.js';
 import { getTemplateHtml } from '../template/index.js';
@@ -164,7 +165,7 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
     }
     if (pathname === '/api/graph') {
       for (const dir of ['project', 'modules', 'flows', 'executions']) assertViewerTree(projectRoot, ['.qa', dir]);
-      json(res, await buildKnowledgeGraph(storage), head);
+      json(res, redactSensitiveTexts(await buildKnowledgeGraph(storage)), head);
       return;
     }
     if (pathname === '/api/runs') {

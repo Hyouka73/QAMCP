@@ -1,4 +1,4 @@
-import type { ExecutionResult, ExecutedCase } from '@qap/shared';
+import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase } from '@qap/shared';
 
 /**
  * Generador de reporte JUnit XML para integración con pipelines CI/CD (S5-004).
@@ -44,7 +44,8 @@ function renderTestCase(caseItem: ExecutedCase, module: string): string {
   return `    <testcase ${attrs}></testcase>`;
 }
 
-export function generateJunitReport(result: ExecutionResult): string {
+export function generateJunitReport(source: ExecutionResult): string {
+  const result = redactSensitiveTexts(source);
   const { summary } = result;
   const startedMs = Date.parse(result.started_at);
   const finishedMs = Date.parse(result.finished_at);

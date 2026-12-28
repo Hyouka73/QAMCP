@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, readSync, realpathSync } from 'node:fs';
-import type { ExecutionResult, ExecutedCase, ExecutedStep } from '@qap/shared';
+import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
 import type { IStorage } from '@qap/engine';
 
 import { openViewerFile } from '../server/viewer-files.js';
@@ -241,9 +241,10 @@ export interface HtmlReportOptions {
  * Devuelve el HTML como string; quien llame decide dónde escribirlo (vía IStorage).
  */
 export async function generateHtmlReport(
-  result: ExecutionResult,
+  source: ExecutionResult,
   options: HtmlReportOptions,
 ): Promise<string> {
+  const result = redactSensitiveTexts(source);
   const { storage } = options;
 
   const casesHtml = (

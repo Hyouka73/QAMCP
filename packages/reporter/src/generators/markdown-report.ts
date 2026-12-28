@@ -1,4 +1,4 @@
-import type { ExecutionResult, ExecutedCase, ExecutedStep } from '@qap/shared';
+import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
 
 /**
  * Generador de reporte Markdown (logs en texto) para S5-004.
@@ -52,7 +52,8 @@ function renderCase(caseItem: ExecutedCase): string {
   return `${header}${failureInfo}${notRunInfo}\n\n${stepsMd}`;
 }
 
-export function generateMarkdownReport(result: ExecutionResult): string {
+export function generateMarkdownReport(source: ExecutionResult): string {
+  const result = redactSensitiveTexts(source);
   const { summary } = result;
 
   const summaryTable = [
