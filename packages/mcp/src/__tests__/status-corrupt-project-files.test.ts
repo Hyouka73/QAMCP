@@ -16,6 +16,7 @@ import { OutOfTimeError, ParseBudget, StatusHandler, watchdog } from '../handler
 import { acquireProjectOperation, ProjectOperationError } from '../project-reset.js';
 
 import { createAuthorizedMcpServer, testHost } from './fixtures/authorized-host.js';
+import { answersDeletion } from './helpers/deletion-answer.js';
 
 /**
  * Trabajo de cada consulta que no depende del contenido de los archivos de `.qa/`: lanzar git, inspeccionar el resto del
@@ -106,6 +107,7 @@ describe('qap_status con archivos de proyecto corruptos', () => {
     put(ENVIRONMENTS, "_version: '1'\ndefault: local\nenvironments: {}\n");
     const server = createAuthorizedMcpServer({ projectRoots: [root], managed: true, provisionalInventory: true });
     client = new Client({ name: 'corrupt-files-test', version: '1' });
+    answersDeletion(client);
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b);
     await client.connect(a);
@@ -473,6 +475,7 @@ async function openProject(managed: boolean) {
   put('.qa/modules/checkout/context.yaml', 'objective: pagar\nroutes:\n  - /checkout\n');
   const server = createAuthorizedMcpServer({ projectRoots: [root], managed, provisionalInventory: managed });
   const client = new Client({ name: 'corrupt-files-spec', version: '1' });
+  answersDeletion(client);
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b);
   await client.connect(a);

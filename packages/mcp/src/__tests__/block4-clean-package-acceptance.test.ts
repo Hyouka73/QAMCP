@@ -33,6 +33,7 @@ import { type IWorkspaceAuthorizer, WindowsInteractiveWorkspaceAuthorizer } from
 import { startProtectedSpaStaging } from './fixtures/protected-spa-staging.js';
 import { toolText } from './helpers/tool-result.js';
 import { runUserJourney, startPublicOrdersPage } from './helpers/user-journey.js';
+import { answersDeletion } from './helpers/deletion-answer.js';
 
 class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
@@ -468,7 +469,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
 
     const stages: Array<Record<string, unknown>> = [];
 
-    const connectServer = async () => {
+    const connectServer = async (deletes = false) => {
       const server = createMcpServer({
         workspaceBootstrap: env.bootstrap,
         multiProjectRuntime: true,
@@ -485,6 +486,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         applicationService: env.service,
       });
       const client = new Client({ name: 'qap-b4-matrix', version: '1.0.0' });
+      if (deletes) answersDeletion(client);
       const [cTrans, sTrans] = InMemoryTransport.createLinkedPair();
       await Promise.all([client.connect(cTrans), server.connect(sTrans)]);
       return {
@@ -969,6 +971,11 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         const crossDelete = await callJson(mcp.client, 'qap_project', { action: 'delete_preview', project_id: projAId });
         expect(crossDelete.data.status).toBe('blocked');
         expect((await callJson(mcp.client, 'qap_project', { action: 'select', project_id: projAId })).isError).toBe(false);
+        // Borrar exige un cliente que pueda preguntar a la persona.
+        await mcp.close();
+        mcp = await connectServer(true);
+        const selected = await callJson(mcp.client, 'qap_project', { action: 'select', project_id: projAId, targetPath: wsA });
+        expect(selected.isError, JSON.stringify(selected.data)).toBe(false);
         const previewDel = await callJson(mcp.client, 'qap_project', {
           action: 'delete_preview',
           project_id: projAId,
