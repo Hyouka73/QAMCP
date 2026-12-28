@@ -1,5 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -43,7 +43,7 @@ function createTempDir(prefix = 'qap-test-handler-'): string {
 }
 
 function fs_mkdtemp(prefix: string): string {
-  return os.tmpdir() + '/' + prefix + Math.random().toString(36).substring(2, 9);
+  return mkdtempSync(join(os.tmpdir(), prefix));
 }
 
 function initProject(targetUrl = 'http://127.0.0.1:8080'): string {
@@ -106,7 +106,7 @@ function seedTestCase(
     name: `Test Case ${caseId}`,
     depends_on: overrides?.depends_on ?? [],
     steps: overrides?.steps ?? [
-      { type: 'navigate', url: `${localServerUrl || 'http://127.0.0.1:8080'}/approved` },
+      { type: 'navigate', url: `${localServerUrl || 'http://127.0.0.1:8080'}/articles` },
       { type: 'assert', selector: '#title', assertion_type: 'visible', timeout: 2000 },
     ],
     ...overrides,
@@ -132,13 +132,13 @@ async function startLocalHttpServer(): Promise<{ server: HttpServer; port: numbe
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const url = req.url || '/';
-      if (url === '/approved') {
+      if (url === '/articles') {
         const respond = () => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!DOCTYPE html><html><body><h1 id="title">Approved Page</h1></body></html>');
         const barrier = navigationBarrier;
         if (barrier) { barrier.arrived(); void barrier.released.then(respond); } else respond();
       } else if (url === '/technical') {
         res.writeHead(500).end('Approved Page');
-      } else if (url === '/js-removes') {
+      } else if (url === '/js-hides') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<h1 id="title">Approved Page</h1><script>document.querySelector("h1").remove()</script>');
       } else if (url === '/js-required') {
@@ -239,7 +239,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     seedModule(root, 'checkout');
     seedTestCase(root, 'checkout', 'TC-001', {
       steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         { type: 'assert', selector: '#title', assertion_type: 'visible', timeout: 2000 },
       ],
     });
@@ -376,7 +376,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     seedModule(root, 'orders');
     seedTestCase(root, 'orders', 'TC-ORIGINAL', {
       steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         { type: 'assert', selector: '#title', assertion_type: 'visible', timeout: 2000 },
       ],
     });
@@ -573,7 +573,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     seedModule(root, 'functional-mod');
     seedTestCase(root, 'functional-mod', 'TC-FAIL', {
       steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         // Assertion on element with non-matching text -> fails immediately in <50ms
         { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'ThisTextIsNotInTitle', timeout: 500 },
       ],
@@ -670,7 +670,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     seedModule(root, 'persist-mod');
     seedTestCase(root, 'persist-mod', 'TC-001', {
       steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         { type: 'assert', selector: '#title', assertion_type: 'visible', timeout: 2000 },
       ],
     });
@@ -722,7 +722,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const proposed = service.proposeModuleCases({ projectId: project.project_id, moduleKey: 'mcp-mod', proposals: [{
       case_id: 'TC-001', title: 'Test Case TC-001', expected_outcome: 'Approved Page', oracle_source: 'user',
       expectation_metadata: { decision_status: 'accredited' },
-      steps: [{ type: 'navigate', url: `${localServerUrl}/approved` }, { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'Approved Page' }],
+      steps: [{ type: 'navigate', url: `${localServerUrl}/articles` }, { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'Approved Page' }],
     }] });
     expect(proposed.proposed).toHaveLength(1);
     expect(service.approveCaseBatch({ projectId: project.project_id, moduleKey: 'mcp-mod', caseIds: ['TC-001'], approvedBy: 'test' }).status).toBe('approved');
@@ -730,7 +730,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     await new FileSystemStorage({ rootDir: root }).saveTestCase('mcp-mod', materializeReviewedCase(approvedCase, 'mcp-mod'));
     await generateLegitimatePlan(root, 'mcp-mod', 'local');
     const syntheticFixture = { projectId: project.project_id, confirmationDigest: approvedCase.confirmation_digest!,
-      url: localServerUrl + '/approved' };
+      url: localServerUrl + '/articles' };
     const server = createMcpServer({
       syntheticFixture,
       projectRoots: [root],
@@ -841,7 +841,7 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const prepared = await runner.prepare({ modules: ['mcp-mod'], cases: ['TC-CRASH'], environment: 'local' }, {
       attemptId: 'interrupted-host-recovery', allowImplicitAuth: false, lock_owned_by_caller: true,
       storageResolver: async () => ({ _version: '1', id: 'TC-CRASH', name: 'Crash', steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         { type: 'assert', selector: '#title', assertion_type: 'visible' },
         { type: 'screenshot', filename: 'crash.png' },
       ] }) as any,
@@ -935,10 +935,10 @@ describe('TestHandler & PlaywrightRunner Verification Suite — VNEXT-014-C2 (R4
     const root = initProject(localServerUrl);
     seedModule(root, 'physical-mod');
 
-    // Case 1: Real PASS against /approved
+    // Case 1: Real PASS against /articles
     seedTestCase(root, 'physical-mod', 'TC-PASS', {
       steps: [
-        { type: 'navigate', url: `${localServerUrl}/approved` },
+        { type: 'navigate', url: `${localServerUrl}/articles` },
         { type: 'assert', selector: '#title', assertion_type: 'visible', timeout: 2000 },
       ],
     });
@@ -1190,7 +1190,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
           oracle_source: 'user',
           expectation_metadata: { decision_status: 'accredited' },
           steps: steps ?? [
-            { type: 'navigate', url: `${localServerUrl}/approved` },
+            { type: 'navigate', url: `${localServerUrl}/articles` },
             { type: 'assert', selector: '#title', assertion_type: 'contains', expected: 'Approved Page' },
           ],
         },
@@ -1230,12 +1230,13 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
     ['asercion fallida', 'visible', '#missing', 'failed'],
     ['aparente exito sin oraculo de efecto', 'contains', '#title', 'blocked'],
     ['mutacion sin permiso', 'click', '#title', 'blocked'],
-  ] as const)('OP-01 aplica la politica del servidor a %s', async (_name: string, type: 'visible' | 'contains' | 'click', selector: string,
+    ['caso confirmado que abre una accion', 'action', '#title', 'blocked'],
+  ] as const)('OP-01 aplica la politica del servidor a %s', async (_name: string, type: 'visible' | 'contains' | 'click' | 'action', selector: string,
     outcome: 'passed' | 'failed' | 'blocked') => {
     const { root, host, appDir, workspaceDir } = await setupAuthorizedMcpWorkspace([
-      { type: 'navigate', url: localServerUrl + '/approved' },
+      { type: 'navigate', url: localServerUrl + (type === 'action' ? '/borrar-todo' : '/articles') },
       type === 'click' ? { type: 'click', selector } :
-        { type: 'assert', selector, assertion_type: type, expected: 'Approved Page', timeout: 500 },
+        { type: 'assert', selector, assertion_type: type === 'action' ? 'visible' : type, expected: 'Approved Page', timeout: 500 },
       ...(type === 'visible' ? [{ type: 'screenshot' as const, filename: 'suppressed.png' }] : []),
     ]);
     const tmp = join(host, 'tmp');
@@ -1264,7 +1265,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const data = JSON.parse((reply.content as Array<{ text: string }>)[0].text);
       if (outcome === 'blocked') {
         expect(data, JSON.stringify(data)).toMatchObject({ status: 'blocked',
-          code: type === 'click' ? 'mutation_scope_unavailable' : 'structural_case_required' });
+          code: type === 'click' ? 'mutation_scope_unavailable' : type === 'action' ? 'action_address_not_opened' : 'structural_case_required' });
         expect(data.functional_verdict).toBe('blocked');
         expect(requests).toBe(0);
       } else {
@@ -1298,10 +1299,30 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
         expect(missingSession.isError).toBe(true);
         expect(requests).toBe(beforeBlocked);
       }
-      expect(data).not.toHaveProperty('execution_id');
       expect(data).not.toHaveProperty('result');
-      expect(snapshotTree(join(root, '.qa', 'executions'))).toEqual([]);
-      expect(existsSync(join(root, '.qa', 'runtime', 'qap.sqlite'))).toBe(false);
+      if (outcome === 'blocked') {
+        expect(data).not.toHaveProperty('execution_id');
+        expect(snapshotTree(join(root, '.qa', 'executions'))).toEqual([]);
+        expect(existsSync(join(root, '.qa', 'runtime', 'qap.sqlite'))).toBe(false);
+      } else {
+        const saved = JSON.parse(readFileSync(join(root, '.qa', 'executions', `${data.execution_id}.json`), 'utf8'));
+        expect(saved).toMatchObject({ scope: 'structural', result: outcome, attempt_id: data.attempt_id,
+          artifacts: { video_path: null, trace_zip_path: null, screenshots: [] } });
+        // Page text is never stored, only the state of the element that was checked.
+        expect(JSON.stringify(saved)).not.toContain('Approved Page');
+        const { DatabaseSync } = await import('node:sqlite');
+        const runtime = new DatabaseSync(join(root, '.qa', 'runtime', 'qap.sqlite'), { readOnly: true });
+        try {
+          expect(runtime.prepare('SELECT overall_status, scope FROM runs WHERE run_id = ?').get(data.attempt_id))
+            .toEqual({ overall_status: outcome, scope: 'structural' });
+        } finally { runtime.close(); }
+        const report = await client.callTool({ name: 'qap_report', arguments: {
+          targetPath: root, executionId: data.execution_id, format: 'junit' } });
+        const published = JSON.parse((report.content as Array<{ text: string }>)[0].text);
+        expect(published, JSON.stringify(published)).toMatchObject({ status: 'success', scope: 'structural', functional_verdict: 'indeterminate',
+          canonical_execution_summary: { counts: { pass: 0, fail: 0, not_run: 1 } } });
+        expect(readFileSync(published.reports.junit, 'utf8')).toContain(outcome === 'passed' ? 'STRUCTURAL_ONLY' : '<failure');
+      }
       expect([...files, ...readdirSync(tmp, { recursive: true }).map(String)].filter(
         path => /(?:video-tmp|\.qap-provisional|screen.?shot|\.png$|\.webm$|\.zip$|\.har$|\.trace$)/i.test(path),
       )).toEqual([]);
@@ -1314,7 +1335,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
   }, 45000);
 
   it.each([
-    ['/js-removes', 'indeterminate'], ['/js-required', 'indeterminate'], ['/failed', 'fail'], ['/technical', 'error'], ['/approved', 'pass'],
+    ['/js-hides', 'indeterminate'], ['/js-required', 'indeterminate'], ['/failed', 'fail'], ['/technical', 'error'], ['/articles', 'pass'],
   ])('R1 fixture %s has a distinct verdict %s and rejects a stale pin', async (path: string, verdict: string) => {
     const url = localServerUrl + path;
     const { root, host, projectId, confirmationDigest } = await setupAuthorizedMcpWorkspace([
@@ -1394,7 +1415,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const server = createMcpServer({
         projectRoots: [root],
         fixtureVideo: true, // C/E also verifies the recovered video path.
-        syntheticFixture: { projectId, confirmationDigest, url: url + '/approved' },
+        syntheticFixture: { projectId, confirmationDigest, url: url + '/articles' },
         testAuthorizations: [{ projectRoot: root, allowedOrigins: [url] }],
         applicationService: service,
         workspaceBootstrap: bootstrap,
@@ -1547,7 +1568,7 @@ describe('Post-commit consistency & MCP crash recovery acceptance (C, D, E, F)',
       const confirmationDigest = service.listServiceCases(projectId, 'mcp-mod')[0].confirmation_digest;
       const server = createMcpServer({
         projectRoots: [root],
-        syntheticFixture: { projectId, confirmationDigest, url: url + '/approved' },
+        syntheticFixture: { projectId, confirmationDigest, url: url + '/articles' },
         testAuthorizations: [{ projectRoot: root, allowedOrigins: [url] }],
         applicationService: service,
         workspaceBootstrap: bootstrap,

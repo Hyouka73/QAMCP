@@ -21,21 +21,31 @@ export interface TestCommandOptions {
 
 // AR-52 v2.0, restricted to terminal responses supported by this synchronous client.
 // A successful transport, a legacy result alone or an empty selection never authorize zero.
+// 16 is accredited structure: it is not a residual risk next to a failure (10), but it never becomes zero.
 export function executionExitCode(codes: number[]): number {
   if (codes.includes(18)) return 18;
-  if (codes.includes(10)) return codes.some(code => code !== 0 && code !== 10) ? 11 : 10;
+  if (codes.includes(11)) return 11;
+  if (codes.includes(10)) return codes.some(code => ![0, 10, 16].includes(code)) ? 11 : 10;
   for (const veto of [12, 13, 14, 15]) if (codes.includes(veto)) return veto;
   if (codes.includes(0)) return codes.every(code => code === 0) ? 0 : 15;
   return codes.includes(16) ? 16 : 17;
 }
 
-function outcome(payload: Record<string, unknown>, isError: boolean): number {
+// AR-52 S requires an accredited structural check, so a failed one is a failure and not a 16.
+function structuralOutcome(payload: Record<string, unknown>): number {
+  const cases = Array.isArray(payload.cases) ? payload.cases as Array<{ structural_result?: unknown }> : [];
+  const results = cases.length ? cases.map(item => item.structural_result) : [payload.structural_result];
+  const unresolved = results.some(value => value !== 'passed' && value !== 'failed');
+  if (results.includes('failed')) return unresolved ? 11 : 10;
+  return unresolved || payload.structural_result !== 'passed' ? 14 : 16;
+}
+
+export function outcome(payload: Record<string, unknown>, isError: boolean): number {
   if (payload.code === 'execution_digest_mismatch') return 18;
   if (payload.status === 'blocked' || payload.functional_verdict === 'blocked') return 14;
   if (isError || payload.status === 'error' || payload.status === 'partial') return 12;
   if (payload.status === 'completed' && payload.code === 'structural_observation' &&
-      payload.functional_verdict === 'indeterminate' &&
-      ['passed', 'failed'].includes(String(payload.structural_result))) return 16;
+      payload.functional_verdict === 'indeterminate') return structuralOutcome(payload);
   if (payload.functional_verdict === 'indeterminate') return 14;
   if (payload.scope === 'functional_effect' && payload.execution_id && payload.attempt_id) {
     if (payload.functional_verdict === 'fail' && payload.result === 'failed' && payload.status === 'completed') return 10;

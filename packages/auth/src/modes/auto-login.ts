@@ -26,6 +26,7 @@ export type AutoLoginFailureReason =
   | 'login_form_not_found'
   | 'submit_button_disabled'
   | 'credentials_rejected'
+  | 'login_outcome_unknown'
   | 'post_login_verification_failed';
 
 export class InteractiveLoginRequired extends Error {
@@ -124,6 +125,46 @@ export async function fillLoginInput(
 }
 
 /**
+ * Follows what the system answers to the password. 401 and 403 are a refusal. An error of the server, a limit of attempts
+ * or a cut connection say nothing about the password.
+ */
+function watchLoginAnswer(page: import('playwright-core').Page, origin: string, password: string) {
+  const forms = [password, encodeURIComponent(password), new URLSearchParams({ p: password }).toString().slice(2), JSON.stringify(password).slice(1, -1)];
+  let received = false;
+  let trouble = false;
+  let refuse: (error: InteractiveLoginRequired) => void = () => {};
+  const failed = new Promise<never>((_resolve, reject) => { refuse = reject; });
+  failed.catch(() => undefined);
+  const sentTo = (request: import('playwright-core').Request) => {
+    try { if (new URL(request.url()).origin !== origin) return undefined; } catch { return undefined; }
+    const text = request.url() + '\n' + (request.postData() ?? '');
+    const carries = forms.some(form => text.includes(form)) || (request.method() !== 'GET' && request.isNavigationRequest());
+    return carries ? 'password' : request.method() !== 'GET' ? 'other' : undefined;
+  };
+  const unknown = () => refuse(new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.'));
+  page.on('response', response => {
+    const kind = sentTo(response.request());
+    if (!kind) return;
+    const status = response.status();
+    if (status >= 500 || [408, 423, 429].includes(status)) { trouble = true; if (kind === 'password') unknown(); }
+    else {
+      received = true;
+      if (kind === 'password' && (status === 401 || status === 403)) {
+        refuse(new InteractiveLoginRequired('credentials_rejected', 'El sistema rechazó la cuenta o la contraseña.'));
+      }
+    }
+  });
+  page.on('requestfailed', request => {
+    const kind = sentTo(request);
+    // A page that moves on cancels its own pending requests.
+    if (!kind || request.failure()?.errorText === 'net::ERR_ABORTED') return;
+    trouble = true;
+    if (kind === 'password') unknown();
+  });
+  return { failed, received: () => received, trouble: () => trouble };
+}
+
+/**
  * Ejecuta un login automatico (sin intervencion del usuario) navegando
  * a profile.login_route, completando credenciales con selectores estandar,
  * y esperando la post_login_condition configurada.
@@ -134,7 +175,9 @@ export async function executeAutoLogin(
   profile: AuthProfile,
   credentials: AuthCredentials,
   browserContext: BrowserContext,
-  options?: { origin: string; timeoutMs: number; onLanding?: (url: string) => void },
+  options?: { origin: string; timeoutMs: number; onLanding?: (url: string) => void;
+    /** Runs right before the password leaves. If it throws, nothing is sent. */
+    onSubmit?: () => void },
 ): Promise<Awaited<ReturnType<BrowserContext['storageState']>>> {
   if (!profile.login_route) {
     throw new Error(`El perfil '${profile.id}' no define login_route`);
@@ -172,7 +215,8 @@ export async function executeAutoLogin(
   const errorAlert = page.locator(LOGIN_ERROR_SELECTORS).filter({ visible: true }).first();
   try {
     if (!credentials.password) throw new InteractiveLoginRequired('credentials_rejected');
-    await restrictChromiumPage(page, origin);
+    // A password is sent once: the browser must not repeat it when the connection drops.
+    await restrictChromiumPage(page, origin, false, undefined, undefined, true);
     try {
       await page.goto(profile.login_route, { waitUntil: 'domcontentloaded', timeout });
     } catch {
@@ -233,9 +277,13 @@ export async function executeAutoLogin(
       throw new InteractiveLoginRequired('submit_button_disabled', 'El botón de inicio de sesión permaneció deshabilitado tras completar el formulario.');
     }
 
-    await submit.click({ timeout: Math.min(timeout, 10_000) });
+    options?.onSubmit?.();
+    const answer = watchLoginAnswer(page, origin, credentials.password);
+    const unknown = () => new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.');
     try {
+      await submit.click({ timeout: Math.min(timeout, 10_000) });
       await Promise.race([
+        answer.failed,
         ...(profile.post_login_condition ? [waitForPostLoginCondition(page, profile, timeout)] : []),
         ...(options?.onLanding ? [page.waitForURL(url => url.origin === origin &&
           !isAuthPath(url.pathname.split(';')[0]) &&
@@ -249,6 +297,7 @@ export async function executeAutoLogin(
           // Give a brief grace window in case error container is transient before navigation
           await page.waitForTimeout(250);
           if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+          if (answer.trouble()) throw unknown();
           if (await password.isVisible().catch(() => false)) {
             throw new InteractiveLoginRequired('credentials_rejected', 'El formulario mostró una alerta de error de autenticación.');
           }
@@ -257,12 +306,22 @@ export async function executeAutoLogin(
     } catch (err) {
       if (err instanceof InteractiveLoginRequired) throw err;
       if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+      // Without an answer to the password, a form still on screen proves nothing about it.
+      if (answer.trouble() || !answer.received()) throw unknown();
       if (await errorAlert.isVisible().catch(() => false) || await password.isVisible().catch(() => false)) {
         throw new InteractiveLoginRequired('credentials_rejected', 'Las credenciales fueron rechazadas o el formulario permaneció en login.');
       }
       throw new InteractiveLoginRequired('post_login_verification_failed', 'No se alcanzó la condición post-login tras enviar el formulario.');
     }
     if (await challenge.isVisible()) throw new InteractiveLoginRequired('challenge_detected');
+    // Many forms answer a wrong password from another address that shows the form again. That is not a landing.
+    if (options?.onLanding && !profile.post_login_condition) {
+      try { await password.waitFor({ state: 'hidden', timeout: Math.min(timeout, 3_000) }); }
+      catch {
+        if (answer.trouble() || !answer.received()) throw unknown();
+        throw new InteractiveLoginRequired('credentials_rejected', 'El sistema volvió a mostrar el formulario de acceso.');
+      }
+    }
     options?.onLanding?.(page.url());
     return await browserContext.storageState();
   } finally {

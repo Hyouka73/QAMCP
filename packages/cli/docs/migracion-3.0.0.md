@@ -86,17 +86,19 @@ Si QAP avisa de que `qa-session-authorizations.enc` no se puede leer, cierra tod
 
 | Código | Significado |
 |---|---|
-| 0 | Todas las pruebas pasaron |
-| 10 | Hay pruebas fallidas y ningún otro problema |
-| 11 | Hay pruebas fallidas y, además, módulos con otro resultado |
+| 0 | Todas las pruebas pasaron con veredicto funcional |
+| 10 | Hay pruebas fallidas, funcionales o de estructura, y ningún otro problema |
+| 11 | Hay pruebas fallidas y, además, otras bloqueadas, sin ejecutar o con error |
 | 12 | Error técnico o ejecución parcial |
 | 14 | Bloqueado, por ejemplo por falta de autorización o de plan, o sin veredicto |
 | 15 | Unos módulos pasaron y otros solo se observaron |
-| 16 | Solo se observó la estructura; no hay veredicto funcional |
+| 16 | Todas las comprobaciones de estructura pasaron; no hay veredicto funcional |
 | 17 | No había nada que ejecutar |
 | 18 | La huella de la ejecución no coincide |
 
-El 13 está reservado: ningún resultado lo produce hoy. Un fallo anterior a la ejecución termina con código 1, y `--tags`, `--shard`, `--retries`, `--fail-fast` y `--force-unlock`, que `test` rechaza por ahora, con 65. Un script que solo distinga 0 del resto sigue funcionando.
+El 13 está reservado: ningún resultado lo produce hoy. Un fallo anterior a la ejecución termina con código 1, y `--tags`, `--shard`, `--retries`, `--fail-fast` y `--force-unlock`, que `test` rechaza por ahora, con 65.
+
+Las comprobaciones que hoy se pueden ejecutar con el paquete instalado son de estructura: si pasan, el código es **16, no 0**, porque ver un elemento en la página no demuestra que la función cumpla su regla de negocio. Un script de CI que acepte ese alcance debe admitir el 16 de forma explícita y tratar cualquier otro código distinto de 0 como fallo. En las versiones preliminares de la 3.0.0, una comprobación de estructura fallida también terminaba con 16; ahora termina con 10.
 
 ## `serve` y `report --serve`
 
@@ -160,9 +162,10 @@ No se pueden cambiar desde el CLI. Todos los detalles están en [Unificación de
 - `qap_auth_add` ya no acepta `secret`. Con él, o con cualquier argumento que no esté en su esquema, responde `invalid_auth_arguments` y no guarda ni el perfil ni la contraseña. Quita `secret` de la llamada y sigue estos pasos:
   1. Crea el perfil con `action: "create"` y `username`. Sin `action`, la herramienta ya no registra el perfil: intenta iniciar sesión.
   2. Guarda la contraseña con `qap_auth_provision` (`targetPath`, `env` y `profile`) o con `qap auth set-secret <perfil>`. En los dos casos se escribe en un diálogo de Windows.
+     Otra opción es darla en el chat: el agente llama a `qap_start` con `base_url`, `username` y `password`, y QAP pregunta en el chat si puede entrar. En ese caso no hace falta crear el perfil antes.
   3. Si la contraseña estaba escrita en un script o en las instrucciones de un agente, bórrala de ahí y cámbiala.
 
-  En Linux y macOS, o con `QAP_DISABLE_INTERACTIVE_AUTH=1`, `qap_auth_add` responde `legacy_auth_operation_disabled`: crea el perfil con `qap auth add`. La contraseña no se puede guardar sin ese diálogo.
+  En Linux y macOS, o con `QAP_DISABLE_INTERACTIVE_AUTH=1`, `qap_auth_add` responde `legacy_auth_operation_disabled`: crea el perfil con `qap auth add`. Sin ese diálogo, la contraseña solo se puede guardar dándola en el chat con `qap_start`.
 - `qap_validate` está deshabilitada: ya no aparece en el catálogo y responde `operation_disabled`, con o sin `path`. Usa el comando `qap validate [ruta]`. Sin ruta revisa `.qa/definitions`, termina con 0 si las definiciones son válidas y con 65 si no lo son o si la carpeta no existe.
 - `qap_server` también está deshabilitada y responde `operation_disabled`. Para abrir el visor usa `qap serve --port <puerto>`, con los requisitos de [`serve` y `report --serve`](#serve-y-report---serve).
 - `qap mcp register`, nuevo en la 3.0.0, crea la entrada del cliente con el nombre `qap:<proyecto>` y la versión exacta del CLI que lo ejecuta (`npx -y @hyouka73/qap-cli@3.0.0 mcp --project <carpeta>`). Al actualizar el CLI, vuelve a ejecutarlo en cada proyecto: hasta entonces, el cliente sigue abriendo la versión anterior.

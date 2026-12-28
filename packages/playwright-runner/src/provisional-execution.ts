@@ -113,9 +113,11 @@ export async function prepareProvisionalExecution(
   const operationId = path.basename(provisionalRoot);
   let bundle: EvidenceBundle | undefined;
   try {
-    const result = await runner.executeInternal(plan, { ...options, projectRoot }, {
+    const executed = await runner.executeInternal(plan, { ...options, projectRoot }, {
       root: provisionalRoot, operationId, saveBundle: value => { bundle = value; },
     });
+    const result: ExecutionResult = options.structuralScope ? { ...executed, scope: 'structural' } : executed;
+    if (bundle && options.structuralScope) bundle = { ...bundle, scope: 'structural' };
     if (!bundle && (result.artifacts || result.summary.passed > 0)) throw new Error('La ejecución no produjo un paquete de evidencias publicable.');
     const reference = { operationId, projectRoot, provisionalRoot, result };
     fs.writeFileSync(path.join(provisionalRoot, 'manifest.json'), JSON.stringify({ reference, bundle }), { mode: 0o600, flag: 'wx' });
@@ -458,6 +460,7 @@ function repairExecutionFilesFromMarker(root: string, info: PendingPublicationMa
         timestamp: executionToPersist.finished_at,
         result: executionToPersist.result,
         summary: executionToPersist.summary,
+        ...(executionToPersist.scope ? { scope: executionToPersist.scope } : {}),
       };
       fs.appendFileSync(historyAbs, `${JSON.stringify(historyEntry)}\n`, { encoding: 'utf8', mode: 0o600 });
     }

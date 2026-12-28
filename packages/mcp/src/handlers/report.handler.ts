@@ -447,6 +447,7 @@ export class ReportHandler implements IMcpToolHandler {
       executionId,
       module: evidence.module,
       result: evidence.result,
+      ...(evidence.scope ? { scope: evidence.scope, functional_verdict: 'indeterminate' } : {}),
       summary: evidence.summary,
       ...(resolvedAttemptId ? { attempt_id: resolvedAttemptId } : {}),
       ...(resolvedArtifacts ? { artifacts: resolvedArtifacts } : {}),

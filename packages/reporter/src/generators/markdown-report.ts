@@ -1,5 +1,8 @@
 import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
 
+/** Shown wherever a stored result could be read as a functional verdict. */
+export const STRUCTURAL_SCOPE_NOTE = 'Solo se comprobó la estructura de la página. El resultado no es un veredicto funcional.';
+
 /**
  * Generador de reporte Markdown (logs en texto) para S5-004.
  * Tabla de resumen + lista de casos con su desglose de pasos.
@@ -89,6 +92,7 @@ export function generateMarkdownReport(source: ExecutionResult): string {
     '',
     `Entorno: **${escapeMd(result.env)}** · Resultado global: **${statusLabel(result.result)}**`,
     '',
+    ...(result.scope === 'structural' ? [`**Alcance:** ${STRUCTURAL_SCOPE_NOTE}`, ''] : []),
     summaryTable,
     '',
     ...artifactsSection,

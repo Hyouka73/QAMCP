@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import YAML from 'yaml';
 
-import { executionExitCode, handleTest } from '../commands/test.js';
+import { executionExitCode, handleTest, outcome } from '../commands/test.js';
 
 const mcp = vi.hoisted(() => ({ call: vi.fn(), connect: vi.fn() }));
 vi.mock('@qap/mcp', () => ({
@@ -130,4 +130,30 @@ it('AR-52 conserva vetos, errores y selección vacía', () => {
   expect(executionExitCode([0, 16])).toBe(15);
   expect(executionExitCode([0, 0])).toBe(0);
   expect(executionExitCode([])).toBe(17);
+});
+
+describe('códigos de una comprobación estructural', () => {
+  const observation = (structural_result: string, ...cases: string[]) => ({
+    status: 'completed', code: 'structural_observation', functional_verdict: 'indeterminate', structural_result,
+    cases: cases.map((value, index) => ({ id: `TC-${index}`, structural_result: value })),
+  });
+
+  it('pasar, fallar y quedar bloqueado dan códigos distintos y ninguno es 0', () => {
+    expect(outcome(observation('passed', 'passed'), false)).toBe(16);
+    expect(outcome(observation('failed', 'failed'), false)).toBe(10);
+    expect(outcome({ status: 'blocked', code: 'structural_case_required' }, true)).toBe(14);
+  });
+
+  it('un fallo no se oculta entre casos que pasaron o no se ejecutaron', () => {
+    expect(outcome(observation('partial', 'passed', 'failed'), false)).toBe(10);
+    expect(outcome(observation('partial', 'passed', 'failed', 'not_run'), false)).toBe(11);
+    expect(outcome(observation('partial', 'passed', 'not_run'), false)).toBe(14);
+  });
+
+  it('agrega módulos sin perder el fallo ni convertir la estructura en éxito', () => {
+    expect(executionExitCode([16, 10])).toBe(10);
+    expect(executionExitCode([11, 0])).toBe(11);
+    expect(executionExitCode([16, 14])).toBe(14);
+    expect(executionExitCode([16, 16])).toBe(16);
+  });
 });

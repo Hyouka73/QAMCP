@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS runs (
   git_branch TEXT,
   total_disk_usage_bytes INTEGER NOT NULL DEFAULT 0,
   pinned INTEGER NOT NULL DEFAULT 0,
-  expires_at TEXT
+  expires_at TEXT,
+  scope TEXT DEFAULT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_flow ON runs(flow_id);
@@ -73,6 +74,7 @@ const ALLOWED_RUN_KEYS = new Set([
   'finishedAt',
   'totalDurationMs',
   'overallStatus',
+  'scope',
   'terminalStatus',
   'caseClassification',
   'caseSummary',
@@ -146,6 +148,7 @@ function isValidRunRecordStructure(
     return false;
   }
   if (typeof raw.overallStatus !== 'string' || !VALID_OVERALL_STATUS.has(raw.overallStatus)) return false;
+  if (raw.scope !== undefined && raw.scope !== 'structural') return false;
   if (raw.terminalStatus !== undefined && (typeof raw.terminalStatus !== 'string' || !VALID_OVERALL_STATUS.has(raw.terminalStatus))) {
     return false;
   }
@@ -317,6 +320,7 @@ export interface RunRow {
   total_disk_usage_bytes: number;
   pinned: number;
   expires_at: string | null;
+  scope?: 'structural' | null;
 }
 
 
@@ -386,6 +390,7 @@ export class QapDatabase {
     }
     this.ensureColumn('runs', 'terminal_status', 'TEXT DEFAULT NULL');
     this.ensureColumn('runs', 'case_classification', 'TEXT DEFAULT NULL');
+    this.ensureColumn('runs', 'scope', 'TEXT DEFAULT NULL');
     this.ensureColumn('step_results', 'error_message', 'TEXT DEFAULT NULL');
   }
 
@@ -435,8 +440,8 @@ export class QapDatabase {
           run_id, flow_id, started_at, finished_at, overall_status,
           terminal_status, case_classification,
           total_duration_ms, git_commit, git_branch,
-          total_disk_usage_bytes, pinned, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          total_disk_usage_bytes, pinned, expires_at, scope
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(run_id) DO UPDATE SET
           flow_id = excluded.flow_id,
           started_at = excluded.started_at,
@@ -449,7 +454,8 @@ export class QapDatabase {
           git_branch = excluded.git_branch,
           total_disk_usage_bytes = excluded.total_disk_usage_bytes,
           pinned = excluded.pinned,
-          expires_at = excluded.expires_at;
+          expires_at = excluded.expires_at,
+          scope = excluded.scope;
       `);
 
       insertRunStmt.run(
@@ -465,7 +471,8 @@ export class QapDatabase {
         run.environment.gitBranch ?? null,
         run.artifacts.totalDiskUsageBytes ?? 0,
         run.lifecycle.pinned ? 1 : 0,
-        run.lifecycle.expiresAt ?? null
+        run.lifecycle.expiresAt ?? null,
+        run.scope ?? null
       );
 
       // Eliminar pasos anteriores si ya existían para re-inserción limpia
@@ -551,6 +558,7 @@ export class QapDatabase {
       finishedAt: row.finished_at,
       totalDurationMs: row.total_duration_ms,
       overallStatus: row.overall_status,
+      ...(row.scope ? { scope: row.scope } : {}),
       ...(row.terminal_status ? { terminalStatus: row.terminal_status } : {}),
       ...(row.case_classification ? { caseClassification: row.case_classification } : {}),
       environment: {

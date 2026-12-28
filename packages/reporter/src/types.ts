@@ -53,6 +53,8 @@ export interface RunRecord {
   finishedAt: string;
   totalDurationMs: number;
   overallStatus: 'passed' | 'failed' | 'partial';
+  /** 'structural': only page structure was checked; the status is not a functional verdict. */
+  scope?: 'structural';
   terminalStatus?: 'passed' | 'failed' | 'partial';
   caseClassification?: 'passed' | 'failed' | 'partial';
   caseSummary?: CaseSummaryTelemetry;

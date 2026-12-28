@@ -130,6 +130,8 @@ import { MODULE_ACTIONS } from './handlers/module-operations.js';
 import { executePrune } from './handlers/prune.handler.js';
 import { ApplicationServiceError } from './application/application-service.js';
 import { authenticateScopedPassword, scopedRoute, usableScopedSession } from './scoped-password.js';
+import { CHAT_HISTORY_NOTICE, chatAccessMessage, requestChatConsent, requestLoginRetry, saveChatAccess, takeChatCredential, type ChatAccessResult } from './chat-access.js';
+import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { existingDiscoveryArtifact, existingDiscoveryDocument, sanitizeTargetPathname } from './application/discovery-dossier.js';
 import { initialInventoryCoverage, initialInventoryTaskId, inventoryName, selectInitialInventory } from './application/initial-inventory.js';
 import { atomicWritePrivateFile, normalizePathKey, resolveContainedPath } from './application/safe-storage.js';
@@ -786,7 +788,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         prompts: {},
       },
       instructions: `DIRECTIVAS DE INTERACCIÓN OBLIGATORIAS (QAP v3.0):
-0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Usa qap_auth_add con un perfil autorizado o el inicio de sesión en el navegador. Los secretos se introducen en el host. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Para «Quiero probar este sistema», cubre todos los módulos autorizados salvo restricción expresa. Investiga acceso en el inventario y documentos. Continúa con los casos independientes, sin confirmar hechos ordinarios ni repetir consultas sin cambios.
+0. Cuando el usuario quiera probar un sistema o iniciar un registro por conversación, si aún no conoces la carpeta/workspace del proyecto o el servidor responde workspace_selection_required/workspace_not_bound, pregunta primero qué workspace desea probar (mostrando available_workspaces si el servidor los devolvió) sin adivinar ni reusar proyectos históricos. Una vez conocido el workspace, invoca qap_start enviando su ruta absoluta en targetPath (y base_url si el usuario la indicó). Si el usuario da en el chat la cuenta y la contraseña, envíalas una sola vez en esa misma llamada (username y password): QAP pide permiso a la persona, las guarda cifradas y las reutiliza en otras conversaciones. No repitas la contraseña en respuestas, archivos ni otras llamadas. Si el resultado trae un aviso, comunícalo una vez. Presenta el resumen y el enlace a discovery_inicial y conserva el conversation_id en las siguientes llamadas. Para cambiar de proyecto explícitamente usa qap_start o qap_project(action="select"|"resume"). Si onboarding_inventory.can_scope es false, continúa por siguiente_accion y desbloquear_con hasta agotar la frontera autorizada. Solicita acceso si el inventario encuentra una barrera de login. Para «Quiero probar este sistema», cubre todos los módulos autorizados salvo restricción expresa. Investiga acceso en el inventario y documentos. Continúa con los casos independientes, sin confirmar hechos ordinarios ni repetir consultas sin cambios.
 1. RUTA OBJETIVO OBLIGATORIA (targetPath): En TODAS las llamadas a herramientas MCP, envía SIEMPRE la ruta absoluta del workspace activo o seleccionado por el usuario en el parámetro 'targetPath'. Nunca lo omitas ni inspecciones rutas globales (~/.qap) para elegir un proyecto.
 2. PROHIBIDO mostrar tablas markdown de estado, resúmenes de archivos o listas de próximos pasos (1, 2, 3...).
 3. Cuando siguiente_accion trae pregunta, presentala con la herramienta ask_question: UNA sola pregunta por llamada, usando texto, formato y opciones tal cual (no inventes, reordenes ni agregues opciones). Deja siempre disponible la respuesta libre. Si formato es abierta, haz esa unica pregunta en texto y espera. Nunca agrupes varias preguntas en un mensaje ni preguntes algo que siguiente_accion no pidio. Si ask_question no existe en tu cliente, haz la misma pregunta en texto con las opciones numeradas, una a la vez.
@@ -838,7 +840,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             role: 'user',
             content: {
               type: 'text',
-              text: 'Invoca qap_start enviando en targetPath la ruta del workspace del proyecto actual (y base_url si ya fue indicada). Si aún no conoces el workspace, pide al usuario seleccionarlo. Para el acceso, usa un perfil aprovisionado en el host o el inicio de sesión en el navegador. Continúa con siguiente_accion y conserva el conversation_id devuelto durante esta conversación. Explora únicamente con QAP.',
+              text: 'Invoca qap_start enviando en targetPath la ruta del workspace del proyecto actual (y base_url si ya fue indicada). Si aún no conoces el workspace, pide al usuario seleccionarlo. Si el usuario dio cuenta y contraseña, envíalas una sola vez en esa llamada (username y password) y no las repitas. Continúa con siguiente_accion y conserva el conversation_id devuelto durante esta conversación. Explora únicamente con QAP.',
             },
           },
         ],
@@ -900,6 +902,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request, sdkContext) => {
     if (closing) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'cancelled' }) }] };
+    // The access given in the chat leaves the arguments here, so no log, check or handler below ever sees it.
+    const chatCredential = request.params.name === 'qap_start' ? takeChatCredential(request.params) : undefined;
+    if (chatCredential === 'invalid') return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);
     if (containsAgentAuthMaterial(request.params.arguments, request.params.name === 'qap_auth_add') ||
         (request.params.name === 'qap_auth_add' && Object.keys(request.params.arguments ?? {}).some(key =>
           key !== 'conversation_id' && !Object.hasOwn(authInputProperties, key)))) {
@@ -915,6 +920,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     let inFlightRootKey: string | undefined;
     let credentialNotice: CredentialNotice | undefined;
     let startEnvironmentConfigured = false;
+    /** The folder and the login were accepted in one question, for this system. */
+    let chatConsentOrigin: string | undefined;
     const eventStartedAt = Date.now();
     let eventPhase: string | undefined;
     let eventStage: string | undefined;
@@ -1239,7 +1246,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       try {
         let reference = applicationService.getRootAuthorizationReference(resolvedWorkspace, dependencies.isRegisteredProjectRoot!);
         if (!reference) {
-          const canRequestInteractiveAuth = Boolean(
+          // The question about chat access needs only the client's own form, not a host dialog.
+          const canRequestInteractiveAuth = Boolean(chatCredential) || Boolean(
             workspaceAuthorizer &&
             (name === 'qap_start' ||
               (name === 'qap_project' && rawArgs?.action === 'create') ||
@@ -1262,7 +1270,20 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             ? rawArgs.canonical_root
             : (typeof rawArgs?.targetPath === 'string' ? rawArgs.targetPath : resolvedWorkspace);
           authorizationDiagnostic('workspace_request', { tool: name, targetPath: resolvedWorkspace, authorizerConfigured: true });
-          const authResult = await workspaceAuthorizer!.requestAuthorization(
+          const chatOrigin = chatCredential && typeof rawArgs?.base_url === 'string' ? new URL(rawArgs.base_url).origin : undefined;
+          if (chatCredential && !chatOrigin) {
+            return canonicalResult({ status: 'blocked', code: 'chat_access_url_required', mensaje: chatAccessMessage('chat_access_url_required') }, true);
+          }
+          const chatConsent = chatOrigin && chatCredential ? await requestChatConsent(server,
+            { root: resolvedWorkspace, origin: chatOrigin, username: chatCredential.username, hidden: accountIsSecret(chatCredential) }, context.signal) : undefined;
+          if (chatConsent === 'approved') chatConsentOrigin = chatOrigin;
+          // Access asked for in the chat is answered in the chat: it never falls back to a window.
+          if (chatConsent && chatConsent !== 'approved') {
+            return canonicalResult({ status: 'blocked', category: 'human_authorization', code: 'chat_access_' + chatConsent,
+              mensaje: chatAccessMessage('chat_access_' + chatConsent) }, true);
+          }
+          const authResult = chatConsent === 'approved' ? { decision: 'approved' as const, root: resolvedWorkspace }
+            : await workspaceAuthorizer!.requestAuthorization(
             { requestedPath: requestedHint, canonicalPath: resolvedWorkspace },
             context.signal,
           ).catch(() => ({ decision: 'unavailable' as const, code: 'workspace_dialog_start_failed' as const, reason: 'Dialog launch failed.' }));
@@ -1657,7 +1678,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       const bound = selectedBinding && { ...selectedBinding, rootAuthorization: selectedBinding.rootAuthorization && { ...selectedBinding.rootAuthorization }, projectAccess: selectedBinding.projectAccess && { ...selectedBinding.projectAccess } };
       const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
       const auth = await authenticateScopedPassword(applicationService, scopedProject.project_id, scopedEnv,
-        eventWorkspace, rawArgs ?? {}, context.signal, authority);
+        eventWorkspace, rawArgs ?? {}, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
       const snapshot = applicationService.resumeProject(scopedProject.project_id);
       const collectingInventory = auth.status === 'success' && snapshot.tasks.some(task =>
         task.task_id === initialInventoryTaskId(scopedProject.project_id, scopedEnv.env_id)) && !snapshot.modules.length;
@@ -1742,13 +1763,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         const bound = eventBinding && { ...eventBinding, rootAuthorization: eventBinding.rootAuthorization && { ...eventBinding.rootAuthorization }, projectAccess: eventBinding.projectAccess && { ...eventBinding.projectAccess } };
         const authority = () => !!bound && bound.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(bound);
         const outcome = await authenticateScopedPassword(applicationService, scopedProject.project_id, environment,
-          eventWorkspace, args, context.signal, authority);
+          eventWorkspace, args, context.signal, authority, request => requestLoginRetry(server, request, context.signal));
         applicationService.withProjectOperation(() => { if (eventBinding && options.workspaceBootstrap?.validateBinding(eventBinding)) qapEventLog.record({ workspace: eventWorkspace, conversationId, requestId: String(context.requestId) + ':auth',
           tool: 'qap_auth_add', args: { profile: label, action: args.action }, result: canonicalResult(outcome, outcome.status !== 'success'),
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
+        const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected'
+          : outcome.login_unconfirmed ? 'login_unconfirmed' : String(outcome.code);
         auth = success ? { status: 'renewed', profile: label, secretSaved: true }
-          : { ...outcome, profile: label };
+          : { ...outcome, profile: label, ...(chatAccessMessage(failure) ? { message: chatAccessMessage(failure) } : {}) };
         status = await dispatcher.dispatch({ name: 'qap_status', arguments: { targetPath: eventWorkspace } }, invocation);
         if (!status.isError && status.content[0]?.type === 'text') state = JSON.parse(status.content[0].text) as Record<string, unknown>;
         snapshot = applicationService.resumeProject(scopedProject.project_id);
@@ -1761,14 +1784,27 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             revision.dossier.scope.inventory_environment_revision === inventoryPolicy?.revision))
         : [];
       let revisions = readRevisions();
+      let chatAccess: ChatAccessResult | undefined;
+      if (chatCredential && scopedProject && environment && eventBinding) {
+        const accessBinding = eventBinding;
+        chatAccess = await saveChatAccess({ service: applicationService, projectId: scopedProject.project_id, environment, root: eventWorkspace,
+          credential: chatCredential, entryUrl: environment.base_url, signal: context.signal,
+          authority: () => accessBinding.projectAccess?.projectId === scopedProject.project_id && !!options.workspaceBootstrap?.validateBinding(accessBinding),
+          approved: chatConsentOrigin === new URL(environment.base_url).origin,
+          consent: question => requestChatConsent(server, question, context.signal) });
+        snapshot = applicationService.resumeProject(scopedProject.project_id);
+      } else if (chatCredential) chatAccess = { ok: false, code: 'workspace_not_bound' };
+      if (chatAccess?.ok === false) auth = { status: 'blocked', code: chatAccess.code, message: chatAccessMessage(chatAccess.code) };
+      const chatProfile = chatAccess?.ok ? chatAccess : undefined;
       const environmentProfiles = snapshot?.profiles.filter(profile => profile.env_id === environment?.env_id) ?? [];
       const needsProfile = environmentProfiles.length > 0 || state.pending_login_access === true;
       const activeProfiles = environmentProfiles.filter(profile => profile.status !== 'revoked');
-      const profile = activeProfiles.length === 1 ? activeProfiles[0] : undefined;
+      const profile = chatProfile ? activeProfiles.find(item => item.label === chatProfile.profile)
+        : activeProfiles.length === 1 && !auth ? activeProfiles[0] : undefined;
       let authenticatedObservation = profile ? revisions.find(revision => revision.profile_id === profile.profile_id &&
         revision.dossier.views.length) : undefined;
       if (scopedProject && environment && applicationService && entryUrl && !environment.is_production && !context.signal.aborted) {
-        if (activeProfiles.length > 1) auth = { status: 'profile_selection_required', profiles: activeProfiles.map(item => item.label) };
+        if (activeProfiles.length > 1 && !profile && !auth) auth = { status: 'profile_selection_required', profiles: activeProfiles.map(item => item.label) };
         if (profile) {
           let localProfile = readProfiles(eventWorkspace).find(item => item.id === profile.label && item.env === environment.name);
           const attempt = async (path: string, selectedProfile?: string) => {
@@ -1788,7 +1824,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             return true;
           };
           const localOrigin = entryUrl.origin;
-          const reusable = usableScopedSession(applicationService, scopedProject.project_id, profile.profile_id, localProfile, localOrigin);
+          const reusable = !chatProfile?.passwordChanged && usableScopedSession(applicationService, scopedProject.project_id, profile.profile_id, localProfile, localOrigin);
           if (reusable) auth = { status: 'reused', profile: profile.label };
           if (reusable || await renew()) {
             const path = scopedRoute(localProfile?.verified_route, localOrigin) ?? entryUrl.href;
@@ -1950,7 +1986,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       return canonicalResult({ ...state, status: discoveryFailed || accessBlocked ? 'partial' : state.status ?? 'success', conversation_id: conversationId,
         ...(accessAction ? { siguiente_accion: accessAction,
           _guidance_for_assistant: `Siguiente acción: ${accessAction.descripcion}` } : {}),
-        ...(auth ? { autenticacion: auth } : {}),
+        ...(auth ? { autenticacion: { ...auth, ...(chatProfile?.passwordChanged && auth.status === 'renewed' ? { aviso: CHAT_HISTORY_NOTICE } : {}) } } : {}),
         ...(discoveryFailed && discoveryAttempt.desbloquear_con ? { desbloquear_con: discoveryAttempt.desbloquear_con } : {}),
         ...(document ? { documentation: document } : {}),
         ...(reduced ? { status: 'partial', code: 'scoped_inventory_required', siguiente_accion: null,
@@ -5586,7 +5622,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       throw error;
     });
     activeCalls.set(controller, operation);
-    try { return await operation; }
+    try {
+      const outcome = await operation;
+      return !chatCredential ? outcome : { ...outcome, content: outcome.content.map(item => item.type === 'text'
+        ? { ...item, text: withoutPassword(accountIsSecret(chatCredential) ? withoutPassword(item.text, chatCredential.username) : item.text, chatCredential.password) } : item) };
+    }
     finally {
       try {
         if (inFlightRootKey) {

@@ -913,6 +913,8 @@ export const TOOLS: Tool[] = [
       properties: {
         targetPath: TARGET_PATH_PROP,
         base_url: { type: 'string', description: 'URL HTTP/HTTPS del sistema indicada por el usuario, sin credenciales.' },
+        username: { type: 'string', description: 'Cuenta que el usuario dio en el chat para entrar en el sistema. Va junto con password y solo la primera vez.' },
+        password: { type: 'string', description: 'Contraseña que el usuario dio en el chat. QAP pide permiso a la persona, la guarda cifrada y la reutiliza en otras conversaciones. No la repitas en respuestas, archivos ni otras llamadas.' },
         modules: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'string' },
           description: 'Restringe el plan y las ejecuciones a estas claves solo si se solicitó un subconjunto.' },
         refresh_discovery: { type: 'boolean', description: 'Vuelve a observar la entrada cuando se solicita una actualización del inventario.' },

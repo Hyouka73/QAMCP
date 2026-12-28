@@ -23,6 +23,19 @@ export interface KeychainBackend {
   deletePassword(service: string, account: string): Promise<boolean>;
 }
 
+/** An account whose name is secret is stored as one value with its password. */
+const ACCOUNT_PREFIX = 'qap-account:';
+function withAccount(value: string): AuthCredentials | undefined {
+  if (!value.startsWith(ACCOUNT_PREFIX)) return undefined;
+  try {
+    const pair = JSON.parse(value.slice(ACCOUNT_PREFIX.length)) as unknown;
+    if (Array.isArray(pair) && pair.length === 2 && pair.every(item => typeof item === 'string' && item)) {
+      return { username: pair[0] as string, password: pair[1] as string };
+    }
+  } catch { /* A plain password that happens to start like this. */ }
+  return undefined;
+}
+
 /** Deferred optional native addon: importing @qap/auth never requires keytar. */
 export class KeychainCredentialProvider implements ICredentialProvider {
   constructor(private readonly load: () => Promise<KeychainBackend> = async () => {
@@ -47,16 +60,17 @@ export class KeychainCredentialProvider implements ICredentialProvider {
     try {
       const value = await backend.getPassword(service, ref.account);
       // The old password-only representation is retained for existing consumers.
-      return value ? { password: value } : null;
+      return value ? withAccount(value) ?? { password: value } : null;
     } catch { throw new CredentialError('UNAVAILABLE'); }
   }
   async set(ref: CredentialReference, value: AuthCredentials): Promise<void> {
     const service = this.service(ref);
     const credentials = validateCredentials(value);
     // Keychain's legacy API stores a password only; tokens belong to another provider.
-    if (!credentials.password || credentials.token || credentials.username) throw new CredentialError('INVALID_INPUT');
+    if (!credentials.password || credentials.token) throw new CredentialError('INVALID_INPUT');
     const backend = await this.backend();
-    try { await backend.setPassword(service, ref.account, credentials.password); }
+    try { await backend.setPassword(service, ref.account, credentials.username
+      ? ACCOUNT_PREFIX + JSON.stringify([credentials.username, credentials.password]) : credentials.password); }
     catch { throw new CredentialError('UNAVAILABLE'); }
   }
   async delete(ref: CredentialReference): Promise<boolean> {

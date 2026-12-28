@@ -228,7 +228,7 @@ describe('Regresión: composición real Stdio/host sin diálogos QAP en flujo lo
             expected_outcome: 'ORD-101',
             oracle_source: 'user',
             steps: [
-              { type: 'navigate', url: `${staging.origin}/app?qap_read_only_probe=1` },
+              { type: 'navigate', url: `${staging.origin}/app?qap_read_only_view=1` },
               { type: 'waitFor', selector: '#spa-shell' },
               { type: 'assert', selector: 'body', assertion_type: 'contains', expected: 'ORD-101' },
             ],
@@ -319,7 +319,7 @@ describe('Regresión: composición real Stdio/host sin diálogos QAP en flujo lo
         attempt_id: expect.any(String), execution_id: expect.any(String),
         siguiente_accion: { tool: 'qap_report' },
       });
-      expect(staging.visitedRequests.some(request => request.url === '/app?qap_read_only_probe=1')).toBe(true);
+      expect(staging.visitedRequests.some(request => request.url === '/app?qap_read_only_view=1')).toBe(true);
       expect(staging.mutatingRequests).toHaveLength(0);
       const executionId = String(testRes.data.execution_id);
       const attemptId = String(testRes.data.attempt_id);

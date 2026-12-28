@@ -5,6 +5,7 @@ import path from 'node:path';
 import { restrictChromiumPage, type StorageState } from '@qap/auth';
 import type { IRunner } from '@qap/engine';
 import { FileSystemStorage, LockManager, DependencyGraphResolver } from '@qap/knowledge';
+import { addressKey, isActionAddress } from '@qap/shared';
 import type {
   TestPlan,
   TestOptions,
@@ -115,9 +116,13 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   /** Trusted MCP host options for a single-origin, read-only execution. */
   interactiveReadOnly?: boolean;
   structuralNavigationUrls?: readonly string[];
+  /** Mark the result as structure only and keep no address the page chose by redirecting. */
+  structuralScope?: boolean;
   onUnevaluatedScript?: () => void;
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
+  /** Pathnames that an exploration noted as actions. Pages with these or other action addresses are never opened. */
+  actionPathnames?: readonly string[];
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
   contextSetup?: (context: BrowserContext) => Promise<void> | void;
   /** Identificador del intento para vincular artefactos físicos (P0.4). */
@@ -152,6 +157,16 @@ export function extractFlowVariables(contextData?: Record<string, unknown>): Rec
     }
   }
   return result;
+}
+
+/** A redirect target may carry a one-time code in its path or query: record only that it happened. */
+function structuralNavigationObserved(current: string, requested: string | undefined): string {
+  try {
+    if (requested && new URL(requested).href === current) return current;
+    return `${new URL(current).origin} (redirigida)`;
+  } catch {
+    return 'navigated';
+  }
 }
 
 export class PlaywrightRunner implements IRunner {
@@ -299,6 +314,10 @@ export class PlaywrightRunner implements IRunner {
           cases: [],
         };
       }
+
+      const noted = new Set((options.actionPathnames ?? []).map(addressKey));
+      const refusesPage = (url: string): boolean => isActionAddress(url) ||
+        noted.has(addressKey(new URL(url, 'http://relative.invalid').pathname));
 
       // Inspect capability blocks before resolving any session or launching a browser.
       for (const caseId of initialCaseIds) {
@@ -553,12 +572,12 @@ export class PlaywrightRunner implements IRunner {
       if (shouldRecordPhysicalArtifacts) {
         await installEvidenceDomSanitizer(context, page);
       }
-      if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true);
+      if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true, undefined, refusesPage);
       if (options.interactiveReadOnly) {
         const [origin] = options.allowedOrigins ?? [];
         if (!origin || options.allowedOrigins?.length !== 1) throw new Error('Falta el origen autorizado.');
         await restrictChromiumPage(page, origin, true,
-          options.structuralNavigationUrls ? new Set(options.structuralNavigationUrls) : undefined);
+          options.structuralNavigationUrls ? new Set(options.structuralNavigationUrls) : undefined, refusesPage);
         if (options.verifiedSession) {
           const { verificationUrl, selector } = options.verifiedSession;
           if (new URL(verificationUrl).origin !== origin) throw new Error('Origen de sesión incompatible.');
@@ -702,6 +721,9 @@ export class PlaywrightRunner implements IRunner {
             activeStepStartedAt = new Date().toISOString();
             activeStepStartMs = Date.now();
 
+            if (step.type === 'navigate' && step.url && refusesPage(step.url)) {
+              throw new Error('La dirección del paso sugiere una acción y no se abre.');
+            }
             if (options.interactiveReadOnly && step.type !== 'navigate' && step.type !== 'assert') {
               throw new Error('Paso fuera de la politica de observacion.');
             }
@@ -738,7 +760,9 @@ export class PlaywrightRunner implements IRunner {
                 ? sanitizeEvidenceText(stepRes.expected, collectedSecrets)
                 : activeStepExpected;
             const stepObserved =
-              stepRes?.observed !== undefined
+              options.structuralScope && step.type === 'navigate'
+                ? structuralNavigationObserved(page.url(), step.url)
+                : stepRes?.observed !== undefined
                 ? sanitizeEvidenceText(stepRes.observed, collectedSecrets)
                 : this.deriveStepObserved(page, step, isSensitive, sanitizedMsg, collectedSecrets);
 

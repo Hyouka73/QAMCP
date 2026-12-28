@@ -1,3 +1,7 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { Command } from 'commander';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as reporterModule from '@qap/reporter';
@@ -71,11 +75,37 @@ describe('CLI report & serve commands (S5-006)', () => {
     expect(mockClose).toHaveBeenCalled();
   });
 
-  it('debe emitir mensaje informativo cuando se pasa un modulo sin --serve', async () => {
-    await handleReport('simulation', {});
-    expect(logSpy).toHaveBeenCalledWith(
-      expect.stringContaining("Generando reporte para el módulo 'simulation'...")
-    );
+  describe('con el nombre de un módulo', () => {
+    let root: string;
+    const execution = (id: string, finished: string, result: 'passed' | 'failed') => ({
+      _version: '1', execution_id: id, module: 'pedidos', env: 'local', started_at: finished, finished_at: finished,
+      result, timed_out: false, scope: 'structural',
+      summary: { total: 1, passed: result === 'passed' ? 1 : 0, failed: result === 'failed' ? 1 : 0, skipped: 0, not_run: 0 },
+      cases: [{ id: 'TC-001', title: 'Ver el botón', result }],
+    });
+
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'qap-report-'));
+      mkdirSync(join(root, '.qa', 'executions'), { recursive: true });
+      mkdirSync(join(root, '.qa', 'modules', 'pedidos'), { recursive: true });
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('genera el reporte de su última ejecución, con el alcance a la vista', async () => {
+      for (const item of [execution('run-2', '2026-12-28T10:00:00.000Z', 'failed'), execution('run-1', '2026-12-28T09:00:00.000Z', 'passed')])
+        writeFileSync(join(root, '.qa', 'executions', `${item.execution_id}.json`), JSON.stringify(item));
+      await handleReport('pedidos', { cwd: root });
+      const html = readFileSync(join(root, '.qa', 'executions', 'run-2.report.html'), 'utf8');
+      expect(html).toContain('no es un veredicto funcional');
+      expect(html).toContain('data-case-status="failed"');
+      expect(existsSync(join(root, '.qa', 'executions', 'pedidos.report.html'))).toBe(false);
+    });
+
+    it('sin ejecuciones lo dice y no afirma que generó un reporte', async () => {
+      await expect(handleReport('pedidos', { cwd: root })).rejects.toThrow('no tiene ejecuciones guardadas');
+      await expect(handleReport('pedidos', { cwd: root, format: 'pdf' })).rejects.toThrow('Formato no admitido');
+      expect(logSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('debe generar un reporte sintético [execution purged] cuando la ejecución no existe (AC-004)', async () => {

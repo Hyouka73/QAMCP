@@ -13,19 +13,20 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 - Las contraseñas guardadas con la 2.1.2 no se encuentran: hay que volver a guardarlas.
 - `auth add` exige `--username` en los perfiles nuevos. Antes ponía `user`.
 - `discover --phase navigate` está deshabilitado. `--phase repo-map` y `--amend` exigen un módulo descubierto con la herramienta MCP `qap_discover`.
-- `run` ejecuta el plan vigente mediante el servidor MCP, imprime una línea JSON por módulo y termina con los códigos 0 y 10 a 18.
+- `run` ejecuta el plan vigente mediante el servidor MCP, imprime una línea JSON por módulo y termina con los códigos 0 y 10 a 18. Una comprobación de estructura termina con 16 si pasa y con 10 si falla; el 0 queda reservado a un veredicto funcional.
 - `serve` y `report --serve` exigen `QAP_VIEWER_ACCESS_TOKEN`, escuchan en `127.0.0.1` y son de solo lectura.
 - `prune --older-than-days` también elimina ejecuciones de `.qa/executions/`. `0` ya no equivale a 30 días y un valor no válido es un error.
 - `prune --max-bytes` solo elimina videos y trazas. `0` ya no equivale a no indicar cuota.
 - Los archivos del proyecto y su procesamiento tienen topes de tamaño, tiempo y memoria.
 - La herramienta MCP `qap_clean` ya no está en el catálogo. La sustituye `qap_project_reset`.
-- La herramienta MCP `qap_auth_add` ya no acepta `secret`: responde `invalid_auth_arguments` y no guarda nada. La contraseña se escribe en un diálogo de Windows, con `qap_auth_provision` o `qap auth set-secret`.
+- La herramienta MCP `qap_auth_add` ya no acepta `secret`: responde `invalid_auth_arguments` y no guarda nada. La contraseña se da en el chat con `qap_start` o se escribe en un diálogo de Windows, con `qap_auth_provision` o `qap auth set-secret`.
 - Las herramientas MCP `qap_validate`, con su argumento `path`, y `qap_server` están deshabilitadas. Las sustituyen los comandos `qap validate [ruta]` y `qap serve`.
 
 ### Novedades
 
 - El servidor MCP, los reportes y el visor ocultan las frases que llevan un secreto. Los datos guardados en `.qa` no se cifran.
 - En Windows, `mcp`, `run` y `test` avisan por stderr si la versión de Node puede cerrarse de golpe al abrir conexiones de red. Se recomienda la 24.16.0 o posterior.
+- `qap_start` acepta `username` y `password` junto con `base_url`. QAP pregunta en el chat, una sola vez, si puede entrar en ese sistema con esa cuenta desde esa carpeta; guarda la contraseña cifrada en el equipo y la reutiliza en otras conversaciones y al caducar la sesión. No abre ventanas. Si el cliente MCP no puede mostrar la pregunta, no guarda nada. La contraseña también queda en el historial del chat.
 - `plan`, `test`, `update` y `context`, que en la 2.1.2 respondían que no estaban implementados.
 - `search`, `rollback`, `mcp register`, `mcp --project`, `status <módulo>`, `auth import` y `auth token-variable`.
 - `flow list`, `flow validate` y `flow debug`. La ejecución de flujos está deshabilitada.
@@ -34,10 +35,19 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Seguridad
 
+- Al explorar una aplicación, `qap_discover` y `qap_start` abrían enlaces de acción en español, como `/borrar-todo`, `/correo/enviar` o `/salir`. Ahora revisan la dirección, el texto, `title`, `aria-label` y los iconos, en español y en inglés, y ante la duda no abren el enlace: lo anotan sin visitar con su motivo. Pedir una de esas direcciones a `qap_discover` o abrirla desde un caso confirmado se niega con `action_address_not_opened`. Un enlace que actúa al abrirse y tiene un nombre neutro no se puede reconocer.
+- La exploración reconoce las acciones por reglas generales y no solo por una lista: cualquier infinitivo en español, los verbos ingleses por su terminación y lo masivo, automático o recordatorio quedan sin abrir. "Cuentas por cobrar" y "Cuentas por pagar" se abren cuando el nombre completo y la dirección son esa sección.
 - Una autorización de sesión revocada en un servidor podía seguir valiendo en otro. Ahora la revocación vale en todos los servidores de esta versión que estén abiertos. Al actualizar, cierra todos los servidores QAP abiertos antes de usar la nueva versión. Un servidor de una versión anterior que siga abierto puede volver a activar una autorización de sesión ya revocada.
 
 ### Correcciones
 
+- Una contraseña que el sistema rechaza se borra del equipo y no se vuelve a probar. El rechazo se reconoce también cuando el sistema responde 401 o 403 con una página simple, o muestra otra vez el formulario en otra dirección.
+- Si QAP envía la contraseña y no sabe si entró (error del sistema, corte de red o una página inesperada), la conserva y no la repite: solo la envía otra vez si la persona lo acepta en el chat o da una contraseña distinta. El navegador tampoco la repite por su cuenta cuando se corta la conexión.
+- Cuando la cuenta es igual a la contraseña, el nombre de la cuenta también se guarda cifrado y no aparece en respuestas, preguntas ni documentos. Lo que una página muestre de una contraseña guardada se oculta antes de escribirlo.
+- Las preguntas de permiso en el chat esperan 30 minutos. Antes caducaban al minuto.
+- Al cambiar el elemento o el resultado esperado de un caso, la comprobación nueva sustituye a la anterior. Antes se conservaba la primera y el caso ya no se podía aprobar.
+- El resultado de `qap_test` y `run` ya se guarda en `.qa/executions/` y aparece en `report` y en el visor. Se marca como comprobación de estructura, sin veredicto funcional y sin imágenes, video ni texto de la página. En JUnit, una comprobación que pasa figura como omitida (`STRUCTURAL_ONLY`).
+- `report <módulo>` genera el reporte HTML de su última ejecución. Antes decía que lo había generado sin crear ningún archivo.
 - El servidor MCP ya no se cae al arrancar si otro proceso de QAP termina de golpe en ese instante, ni cuando dos se abren a la vez por primera vez.
 - La base de conocimiento ya se abre en esas mismas situaciones. Antes la operación fallaba con `UNAVAILABLE`.
 - Dos primeros arranques simultáneos ya no crean claves de sesión distintas, lo que podía dejar ilegibles las autorizaciones guardadas. Ahora comparten la misma clave, y las que ya existían se conservan.

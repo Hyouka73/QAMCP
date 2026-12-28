@@ -10,6 +10,9 @@ export const DEFAULT_AUTH_PATH_PATTERNS = [
   '/auth',
   '/acceso',
   '/ingresar',
+  '/entrar',
+  '/acceder',
+  '/iniciar-sesion',
   '/sso',
 ] as const;
 

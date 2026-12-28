@@ -256,10 +256,10 @@ export function registerCommands(program: Command): void {
   // 4. Subcomandos 'report' y 'serve'
   program
     .command('report [module]')
-    .description('Genera el reporte de resultados de un módulo o levanta el visor interactivo con --serve')
+    .description('Genera el reporte de una ejecución, o de la última de un módulo, o levanta el visor interactivo con --serve')
     .option('-s, --serve', 'Inicia el servidor web interactivo del Knowledge Graph y visor de memoria')
     .option('-p, --port <port>', 'Puerto en el que escuchará el servidor web (por defecto: 9280)', '9280')
-    .option('-f, --format <format>', 'Formato de reporte estático: html')
+    .option('-f, --format <format>', 'Formato de reporte estático: html, json, markdown o junit (por defecto: html)')
     .action(async (moduleArg?: string, options?: { serve?: boolean; port?: string | number; format?: string }) => {
       await handleReport(moduleArg, options);
     });

@@ -18,6 +18,7 @@ import {
   type DiscoveryDossierSourceRef,
   type DiscoveryDossierView,
 } from '../application/discovery-dossier.js';
+import { ACTION_ADDRESS_MESSAGE, notedActionPathnames, refusesAddress } from '../application/action-addresses.js';
 import { inventoryName, initialInventoryCoverage, initialInventoryTaskId, mergeInitialInventory, selectInitialInventory } from '../application/initial-inventory.js';
 import { resolveScopedBusinessRules } from '../application/scoped-rule-resolver.js';
 import {
@@ -25,6 +26,7 @@ import {
   syncDiscoveryAuthorizationsFromDisk,
   atomicRecordDiscoveryAuthorization,
 } from '../discovery-authorizer.js';
+import { projectRedaction } from '../chat-access.js';
 import type { InteractiveAccess } from '../interactive-access.js';
 
 import { binding, definition, isObject, projectRoot, result, validateBase, type StateDependencies } from './state-services.js';
@@ -185,6 +187,13 @@ export class DiscoveryHandler implements IMcpToolHandler {
       const initialProjectSnap = appService && appProject ? appService.resumeProject(appProject.project_id) : null;
       const effectiveActiveEnv = initialProjectSnap?.environment ?? null;
       const effectiveActiveEnvId = effectiveActiveEnv?.env_id ?? appProject?.active_env_id ?? undefined;
+      const actionPathnames = appService && appProject
+        ? notedActionPathnames(appService, appProject.project_id, effectiveActiveEnvId, env.entity.base_url) : [];
+      // Refuse before any permission window: asking for the address directly does not make it harmless.
+      if (refusesAddress(target, actionPathnames)) {
+        return blocked('action_address_not_opened', `${ACTION_ADDRESS_MESSAGE}. Elige otra pantalla o revísala a mano.`,
+          { reason: 'ACTION_LINK_NOT_VISITED' });
+      }
       if (requestedEnvironment) {
         const activeEnvName = effectiveActiveEnv?.name ?? env.entity.name;
         const activeEnvKey = effectiveActiveEnv?.env_id ?? env.entity.environment_id;
@@ -654,12 +663,15 @@ export class DiscoveryHandler implements IMcpToolHandler {
         navigation_timeout_ms: Math.min(baseLimits?.navigation_timeout_ms ?? 6000, 6000),
         total_timeout_ms: Math.min(baseLimits?.total_timeout_ms ?? 16000, 16000),
       } : baseLimits;
+      // A page may print the password, or the account name when both are the same.
+      const redact = appService && appProject ? await projectRedaction(appService, appProject.project_id, root) : undefined;
       const originInventory = initialInventory && config.navigationOrigin === baseOrigin;
-      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap,
+      const output = await new BlackBoxCrawler(guardedStore, { ...config.dependencies, allowCanonicalOrigin: bootstrap, ...(redact ? { redact } : {}),
         followEntryRedirects: Boolean((entryInventory || initialInventory) && config.navigationOrigin === baseOrigin &&
           env.entity.is_production !== true),
         ...(initialInventory ? { inventory: {
           followObservedNavigation: originInventory,
+          actionPathnames,
           frontier: verifyEntry ? undefined : pendingRoutes,
           inspectedPathnames: previous?.routes.flatMap(route => route.state !== 'candidate' && route.authorized_pathname &&
             (!verifyEntry || route.authorized_pathname !== inventoryEntryPath)
