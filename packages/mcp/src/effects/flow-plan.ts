@@ -110,7 +110,7 @@ const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_erro
 /** De más a menos delicado. Cada patrón se busca en la etiqueta y en la dirección, sin acentos. */
 const KINDS: readonly (readonly [Effect, RegExp])[] = [
   ['dispersar', /dispers|payout|masiv|nomina|payroll/],
-  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge|acredita(?!d[oa])/],
+  ['pagar', /\bpag(?:a|o|u)|cobr|abon|liquid|deposit|transf|retir|\bpay|charge|[a-z]pagos?\b|payments?\b|acredit(?!ad[oa])|creditar(?!ch)|debitar/],
   ['revertir', /revers|revert|reembols|devol|devuel|refund|\banul|chargeback|\bvoid/],
   ['borrar', /elimin|borr|suprim|\bquitar|delet|remov|\bcancel|dar de baja/],
   ['enviar', /envi|mandar|notific|\bsend|\bemail|correo/],
@@ -319,7 +319,7 @@ export function saysNoPayments(text: string): boolean {
   return NONE.test(said) || (ZERO.test(said) && !/[-−]/.test(text));
 }
 /** «Pagado: $10,000.00» dice lo contrario de un saldo pendiente. */
-const ALREADY_PAID = /pagad|pagos?\b|abonad|abonos?\b|liquidad|cobrad|cobros?\b|cubiert|recibid|\bpaid|payment|settled/;
+const ALREADY_PAID = /pagad|pagos?\b|abonad|abonos?\b|liquidad|cobrad|cobros?\b|cubiert|recibid|saldad|amortizad|finiquit|cancelad|satisfech|\bpaid|payment|settled/;
 /** Importe de un texto fijo del caso, con la moneda que diga su signo. */
 const writtenAmount = (text: string) => readAmount(text, /\b[A-Z]{3}\b/.exec(text)?.[0] ?? (text.includes('€') ? 'EUR' : text.includes('£') ? 'GBP' : 'MXN'));
 
@@ -456,8 +456,9 @@ function parseEffect(reader: Reader, origin: string, effects: readonly Effect[])
   if (step.creates?.record.balance) {
     const { value } = step.creates.record.balance;
     const owed = ALREADY_PAID.test(plain(value)) ? undefined : writtenAmount(value);
-    const asked = [...(step.amount ? [step.amount.value] : []), ...Object.entries(step.requests[0].fields ?? {}).filter(isMoneyField).map(([, item]) => item)].map(item => writtenAmount(item) ?? 0n);
-    if (!owed || asked.reduce((most, item) => (item > most ? item : most), 0n) !== owed) throw new FlowPlanError('created_payments_unknown', 'El saldo de la ficha solo prueba que no hay pagos si es igual al importe principal del alta y no habla de algo ya pagado. Si no, usa «payments».');
+    const asked = [...(step.amount ? [step.amount.value] : []), ...Object.entries(step.requests[0].fields ?? {}).filter(isMoneyField).map(([, item]) => item)].map(writtenAmount);
+    // Si no se entiende uno de los importes, podría ser el principal.
+    if (!owed || asked.includes(undefined) || asked.some(item => item! > owed) || !asked.includes(owed)) throw new FlowPlanError('created_payments_unknown', 'El saldo de la ficha solo prueba que no hay pagos si es igual al importe principal del alta, se entienden todos sus importes y no habla de algo ya pagado. Si no, usa «payments».');
   }
   if (created) {
     const paying = step.requests.filter(item => item.destinationField);

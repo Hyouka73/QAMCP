@@ -173,15 +173,21 @@ describe('pagar algo creado en la misma prueba', { timeout: 90_000 }, () => {
   it.each<[string, string, boolean]>([
     ['la comisión', '$500.00', false], ['el importe principal', '$10,000.00', true], ['el saldo por pagar', 'Por pagar: $10,000.00', true],
     ['lo pagado', 'Pagado: $10,000.00', false], ['lo abonado', '$10,000.00 abonado', false], ['lo liquidado', 'Liquidado $10,000.00', false], ['el último pago', 'Último pago: $10,000.00', false],
+    ['lo saldado', 'Saldado: $10,000.00', false], ['lo amortizado', 'Amortizado $10,000.00', false], ['lo finiquitado', 'Finiquitado: $10,000.00', false], ['lo cancelado', 'Cancelado $10,000.00', false],
   ])('como saldo, %s', async (_name, value, good) => {
     cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, comision: '500.00', monto: '10000.00' } }] }), ...CAJA, pay()] };
     expect(await ask()).toMatchObject(good ? { status: 'ok' } : { code: 'created_payments_unknown' });
   });
 
-  it.each(['acreditarPago', 'acreditarSaldo', 'acreditaSaldo', 'acreditarpago', 'hacerPago', 'nuevoAbono'])('«%s» es un pago, aunque el botón diga crear', async name => {
+  it.each(['diez mil', '10000.005', '10,000', ''])('el saldo no vale si no se entiende uno de los importes («%s»)', async monto => {
+    cases = { alta: [ALTA, create({ record: { ...RECORD, payments: undefined, balance: { selector: '#saldo', value: '$500.00' } } }, { requests: [{ ...ASK, fields: { ...ASK.fields, comision: '500.00', monto } }] }), ...CAJA, pay()] };
+    expect(await ask()).toMatchObject({ code: 'created_payments_unknown' });
+  });
+
+  it.each(['registrarpago', 'nuevopago', 'newpayment', 'crearpagos', 'creditarCuenta', 'creditarcuenta', 'acreditSaldo', 'acreditsaldo', 'acreditarPago', 'acreditarSaldo', 'acreditaSaldo', 'acreditarpago', 'hacerPago', 'nuevoAbono'])('«%s» es un pago, aunque el botón diga crear', async name => {
     cases = { alta: [ALTA, create({}, { requests: [{ ...ASK, path: `/api/creditos/7/${name}`, fields: { ...ASK.fields, monto: '500.00' } }] })] };
     expect(await ask()).toMatchObject({ code: 'effect_kind_mismatch' });
-    expect(classifyEffect('Crear acreditado', '/api/acreditados')).toBe('crear');
+    for (const noun of ['acreditado', 'acreditada', 'crédito', 'solicitud']) expect(classifyEffect(`Crear ${noun}`, `/api/${noun}s`, '/api/creditType', '/api/credits'), noun).toBe('crear');
   });
 
   const SEND = { method: 'POST', path: '/api/creditos/{{credito}}/enviar' };
