@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+
+import { reviewQuery, sameQuery, type PageWrite, type QueryOffer, type QueryScope } from '../queries/review.js';
+
+const key = new Uint8Array(32).fill(7);
+const scope: QueryScope = { project: 'p1', origin: 'http://127.0.0.1:4000', account: 'consulta' };
+const token = 'Zk39dLmQ02xYtR7bWc81';
+const json = (path: string, body: unknown, headers: Record<string, string> = {}): PageWrite => ({ method: 'POST', url: scope.origin + path, resource: 'fetch',
+  headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const form = (path: string, body: string): PageWrite => ({ ...json(path, body), headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8' } });
+const review = (write: PageWrite, at = scope, secret?: (text: string) => boolean) => reviewQuery(write, at, key, secret);
+const offer = (write: PageWrite, at = scope): QueryOffer => {
+  const result = review(write, at);
+  if (!('offer' in result)) throw new Error(`no se ofrece: ${result.problem}`);
+  return result.offer;
+};
+const problem = (write: PageWrite) => { const result = review(write); return 'problem' in result ? result.problem : 'se ofrece'; };
+/** Con `accepted` aceptado, ¿pasa `write`? */
+const passes = (accepted: PageWrite, write: PageWrite, at = scope) => sameQuery(offer(accepted), review(write, at));
+
+const list = { page: 1, per_page: 25, filtros: { estado: 'vigente', sucursal: 3 }, desde: '2026-01-01' };
+
+describe('envíos que parecen consultas', () => {
+  it('ofrece un listado sin enseñar valores', () => {
+    const found = offer(json('/contratos/lista', { ...list, _token: token }));
+    expect(found).toMatchObject({ address: '/contratos/lista', fields: ['page', 'per_page', 'filtros.estado', 'filtros.sucursal', 'desde'], operations: [], dates: ['desde'], sizes: { per_page: 25 } });
+    expect(JSON.stringify(found)).not.toMatch(/vigente|2026-01-01|Zk39/);
+    expect(found.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it.each([
+    ['tabla con filtros', form('/creditos/buscar', 'draw=1&start=0&length=10&order%5B0%5D%5Bcolumn%5D=2&order%5B0%5D%5Bdir%5D=asc&columns%5B0%5D%5Bdata%5D=fecha_pago&search%5Bvalue%5D=')],
+    ['sin contenido', { ...json('/contratos/lista', ''), headers: {}, body: null }],
+    ['consulta con paginación', json('/pagos/consulta', { page: 2 })],
+    ['catálogo con filtros', json('/catalogos/estados', { filtro: 'activo' })],
+    ['operación de lectura', json('/ajax.php', { accion: 'listar_contratos' })],
+    ['filtros escritos como texto', form('/contratos/lista', 'filtros=' + encodeURIComponent('{"estado":"vigente"}'))],
+  ])('ofrece: %s', (_name, write) => { expect(problem(write)).toBe('se ofrece'); });
+});
+
+describe('lo que nunca se ofrece', () => {
+  it.each(['PUT', 'PATCH', 'DELETE', 'GET'])('método %s', method => { expect(problem({ ...json('/contratos/lista', {}), method })).toBe('metodo'); });
+
+  it.each(['/clientes/upsert', '/ticket/next', '/folio/siguiente', '/api/rpc', '/data/model/ticket', '/contratos', '/listas/upsert', '/clientes/borrar', '/lista/eliminar',
+    '/buro/consulta', '/folios/get', '/token/get', '/contratos/lista/7', '/contratos/lista%2Fborrar', '/contratos//lista', '/usuarios/123-abc/lista', '/lista/nueva', '/listo', '/listeners'])('dirección %s', path => {
+    expect(problem(json(path, { page: 1 }))).not.toBe('se ofrece');
+  });
+
+  it('pide una señal de lectura, y a un nombre que también sirve para crear le pide campos de búsqueda', () => {
+    expect(problem(json('/contratos', { page: 1 }))).toBe('sin_senal_de_lectura');
+    expect(problem(json('/consultas', { paciente: 4 }))).toBe('sin_senal_de_lectura');
+    expect(problem(json('/catalogos/estados', { nombre: 'Jalisco' }))).toBe('sin_senal_de_lectura');
+    expect(problem(json('/lista/clientes', { nombre: 'Ana' }))).toBe('sin_senal_de_lectura');
+  });
+
+  it.each(['_method', 'x-http-method-override'])('campo %s', name => { expect(problem(json('/contratos/lista', { [name]: 'DELETE' }))).toBe('cambia_el_metodo'); });
+  it.each(['X-HTTP-Method-Override', 'x-http-method', 'x-method-override', 'x-original-url', 'x-rewrite-url', 'x-action'])('cabecera %s', name => {
+    expect(problem(json('/contratos/lista', {}, { [name]: 'x' }))).toBe('cambia_el_metodo');
+  });
+  it.each(['document', 'ping', 'beacon', 'other'])('petición de tipo %s', resource => { expect(problem({ ...json('/contratos/lista', {}), resource })).toBe('no_es_de_la_pagina'); });
+  it('otro dominio, otro puerto o una dirección con cuenta', () => {
+    for (const url of ['http://otro.test/contratos/lista', 'http://127.0.0.1:4001/contratos/lista', 'http://ana:x@127.0.0.1:4000/contratos/lista']) expect(problem({ ...json('/', {}), url })).toBe('otro_dominio');
+  });
+
+  it.each(['accion', 'action', 'method', 'tipo', 'op', 'operacion', 'cmd', 'evento', 'miAccion', 'type', 'modo'])('operación sin aclarar en «%s»', name => {
+    for (const value of ['borrar', 'x', '3', 'guardar', 'nomina', 'listarYBorrar', 'getNextFolio', 'upsert', '']) expect(problem(json('/contratos/lista', { [name]: value }))).toBe('operacion_no_clara');
+    for (const value of [3, true, null, [], {}]) expect(problem(json('/contratos/lista', { [name]: value }))).toBe('operacion_no_clara');
+    expect(problem(json('/contratos/lista', { [name]: { nombre: 'borrar' } }))).toBe('operacion_no_clara');
+    expect(offer(json('/contratos/lista', { [name]: 'listar' })).operations).toEqual([{ field: name, value: 'listar' }]);
+  });
+
+  it.each([
+    ['campo que ordena algo', { eliminar: [1, 2] }], ['valor que ordena algo', { x: 'delete' }], ['marca de guardado', { guardar: true }],
+    ['texto con otra petición dentro', { filtros: '{"eliminar":1}' }], ['mensaje', { mensaje: 'hola' }], ['valor en una lista', { x: ['ver', 'borrar'] }],
+  ])('%s', (_name, body) => { expect(problem(json('/contratos/lista', body))).toBe('parece_accion'); });
+
+  it('contraseñas, dinero en movimiento y contenido que no se ve', () => {
+    for (const name of ['password', 'contraseña', 'userPassword', 'api_key', 'nip', 'token']) expect(problem(json('/contratos/lista', { [name]: 'algo' }))).not.toBe('se ofrece');
+    expect(review(json('/contratos/lista', { nota: 'hola S3creta!' }), scope, text => text.includes('S3creta!'))).toEqual({ problem: 'dato_secreto' });
+    expect(problem(json('/contratos/lista', { monto: 500, cuenta_destino: '12' }))).toBe('mueve_dinero');
+    expect(problem(json('/contratos/lista', { x: 'QUJD'.repeat(30) }))).toBe('contenido_ilegible');
+    expect(problem(json('/contratos/lista', { x: 'a '.repeat(40_000) }))).toBe('demasiado_grande');
+    expect(problem({ ...json('/contratos/lista', {}), headers: { 'content-type': 'multipart/form-data; boundary=x' } })).toBe('contenido_ilegible');
+    expect(problem({ ...json('/contratos/lista', {}), headers: { 'content-type': 'text/plain' } })).toBe('contenido_ilegible');
+    expect(problem(json('/contratos/lista', {}, { 'content-encoding': 'gzip' }))).toBe('contenido_ilegible');
+  });
+});
+
+describe('campos repetidos', () => {
+  it.each(['{"a":1,"a":2}', '{"a":1,"\\u0061":2}', '{"a":1,"A":2}', '{"x":{"a":1,"b":2,"\\u0061":3}}', '{"x":[{"a":1,"a":2}]}', '{"filtros":"{\\"a\\":1,\\"a\\":2}"}'])('JSON %s', body => {
+    expect(problem(json('/contratos/lista', body))).toBe('campos_repetidos');
+  });
+  it.each(['a=1&a=2', 'a=1&%61=2', 'a=1&A=2', 'a[b]=1&a[b]=2', 'a=1&a[b]=2', 'a[b]=1&a=2', 'a[]=1&a[]=2'])('formulario %s', body => { expect(problem(form('/contratos/lista', body))).toBe('campos_repetidos'); });
+  it('el mismo campo en la dirección y en el contenido', () => {
+    expect(problem(json('/contratos/lista?estado=1', { estado: 2 }))).toBe('campos_repetidos');
+    expect(problem(json('/contratos/lista?accion=borrar', {}))).toBe('operacion_no_clara');
+  });
+  it.each(['{"a":1', '{"a":1}{"b":2}', "{'a':1}", '{"a":01}', '{"a":1,}', '{"a":NaN}', '\uFEFF{"a":1}', '"a"', '{"a\u0000":1}', '{"a":1}//x'])('JSON que no se lee entero: %j', body => {
+    expect(problem(json('/contratos/lista', body))).toBe('contenido_ilegible');
+  });
+  it.each(['{"__proto__":{"a":1}}', '{"a b":1}', '{"nómbre":1}', '{"cliente_12345":1}', '{"":1}'])('nombre raro: %s', body => { expect(problem(json('/contratos/lista', body))).toBe('nombre_raro'); });
+  it('varias operaciones juntas', () => {
+    expect(problem(json('/contratos/lista', '[{"a":1}]'))).toBe('varias_operaciones');
+    for (const name of ['calls', 'batch', 'operations']) {
+      expect(problem(json('/contratos/lista', { [name]: [{ x: 1 }] }))).toBe('varias_operaciones');
+      expect(problem(json('/contratos/lista', { components: [{ [name]: [] }] }))).toBe('varias_operaciones');
+    }
+  });
+});
+
+describe('una sola huella de toda la petición', () => {
+  const base = json('/contratos/lista', { ...list, _token: token }, { 'x-csrf-token': token, 'x-sucursal': '3' });
+  const changed = (extra: object, headers: Record<string, string> = {}) => json('/contratos/lista', { ...list, _token: token, ...extra }, { 'x-csrf-token': token, 'x-sucursal': '3', ...headers });
+
+  it('deja variar la página, un tamaño menor, el testigo y las fechas', () => {
+    expect(passes(base, base)).toBe(true);
+    expect(passes(base, changed({ page: 9 }))).toBe(true);
+    expect(passes(base, changed({ per_page: 10 }))).toBe(true);
+    expect(passes(base, changed({ desde: '2025-12-31' }))).toBe(true);
+    expect(passes(base, changed({ _token: 'otroTestigo0123456789' }, { 'x-csrf-token': 'otroTestigo0123456789' }))).toBe(true);
+  });
+
+  it.each<[string, object, Record<string, string>?]>([
+    ['un tamaño mayor', { per_page: 26 }], ['una página que no es un entero', { page: '1 OR 1' }], ['otro tipo de página', { page: '1' }], ['página negativa', { page: -1 }],
+    ['otro filtro', { filtros: { estado: 'cancelable', sucursal: 3 } }], ['otra sucursal', { filtros: { estado: 'vigente', sucursal: 4 } }], ['otro tipo', { filtros: { estado: 'vigente', sucursal: '3' } }],
+    ['un campo más', { cliente: 1 }], ['una fecha imposible', { desde: '2026-02-31' }], ['otra forma de fecha', { desde: '01/01/2026' }], ['una fecha con algo detrás', { desde: '2026-01-01; borrar' }],
+    ['un testigo sin su forma', { _token: 'borrar' }], ['una cabecera distinta', {}, { 'x-sucursal': '4' }], ['una cabecera más', {}, { 'x-otra': '1' }],
+  ])('bloquea %s', (_name, extra, headers) => { expect(passes(base, changed(extra, headers))).toBe(false); });
+
+  it('bloquea otra dirección, otra cuenta, otro proyecto y otro formato', () => {
+    expect(passes(base, { ...base, url: scope.origin + '/pagos/lista' })).toBe(false);
+    expect(passes(base, { ...base, url: scope.origin + '/contratos/lista?x=1' })).toBe(false);
+    expect(passes(base, base, { ...scope, account: 'otra' })).toBe(false);
+    expect(passes(base, base, { ...scope, project: 'p2' })).toBe(false);
+    expect(passes(json('/contratos/lista', { a: 'b' }), form('/contratos/lista', 'a=b'))).toBe(false);
+    expect(sameQuery(offer(base), reviewQuery(base, scope, new Uint8Array(32).fill(8)))).toBe(false);
+  });
+
+  it('un límite dentro de otro grupo no es el tamaño de la página', () => {
+    const credit = (limite: number) => json('/creditos/lista', { credito: { limite } });
+    expect(offer(credit(50)).sizes).toEqual({});
+    expect(passes(credit(50), credit(40))).toBe(false);
+  });
+
+  it('un campo no se hace pasar por otro', () => {
+    expect(passes(json('/contratos/lista', { a: 'x', b: 'y' }), json('/contratos/lista', { a: 'y', b: 'x' }))).toBe(false);
+    expect(passes(json('/contratos/lista', { a: ['x', 'y'] }), json('/contratos/lista', { a: ['y', 'x'] }))).toBe(false);
+    expect(passes(json('/contratos/lista', { desde: '2026-01-01' }), json('/contratos/lista', { hasta: '2026-01-01' }))).toBe(false);
+    expect(passes(json('/contratos/lista?a=1', { b: 1 }), json('/contratos/lista?b=1', { a: 1 }))).toBe(false);
+  });
+});
+
+describe('GraphQL', () => {
+  const query = (source: string, extra: object = {}) => json('/graphql', { query: source, ...extra });
+  it('ofrece una única consulta y enseña qué pide', () => {
+    expect(offer(query('query Contratos($page: Int) { contratos(page: $page) { id pagos { total } } }', { operationName: 'Contratos', variables: { page: 1 } }))).toMatchObject({ graphql: ['contratos'] });
+    expect(passes(query('{ contratos { id } }', { variables: { page: 1 } }), query('{ contratos { id } }', { variables: { page: 2 } }))).toBe(true);
+    expect(passes(query('{ contratos { id } }'), query('{ contratos { id saldo } }'))).toBe(false);
+  });
+  it.each([
+    ['mutation { borrar(id: 1) { id } }', 'graphql_no_es_consulta'], ['subscription { pagos { id } }', 'graphql_no_es_consulta'],
+    ['# query\nmutation { x }', 'graphql_no_es_consulta'], ['query A { a } mutation B { b }', 'varias_operaciones'], ['query A { a } query B { b }', 'varias_operaciones'],
+    ['{ eliminarCliente(id: 1) { id } }', 'parece_accion'], ['{ lista: enviarCorreo { id } }', 'parece_accion'], ['{ siguienteFolio }', 'parece_accion'], ['{ contratos { id } nextTicket }', 'parece_accion'],
+    ['{ contratos(accion: "borrar") { id } }', 'parece_accion'], ['{ contratos(accion: BORRAR) { id } }', 'parece_accion'], ['{ contratos(filtro: { eliminar: 1 }) { id } }', 'parece_accion'],
+    ['{ batch { a } }', 'varias_operaciones'], ['{ ...F } fragment F on Query { borrar }', 'graphql_ilegible'], ['{ ... on Query { borrar } }', 'graphql_ilegible'],
+    ['{ contratos @ejecuta { id } }', 'graphql_ilegible'], ['{ contratos { id }', 'graphql_ilegible'], ['{ __schema { types { name } } }', 'graphql_ilegible'], ['type A { a: Int }', 'graphql_ilegible'],
+  ])('no ofrece %s', (source, expected) => { expect(problem(query(source))).toBe(expected); });
+  it('ni consultas guardadas, ni por lotes, ni con otro nombre, ni fuera de JSON', () => {
+    for (const body of [{ id: 'abc' }, { extensions: { persistedQuery: { sha256Hash: 'ab' } } }, { query: '{ a }', extensions: {} }, { query: null }, { operationName: 'A', variables: {} }]) expect(problem(json('/graphql', body))).toBe('graphql_ilegible');
+    expect(problem(json('/graphql', [{ query: '{ a }' }]))).toBe('varias_operaciones');
+    expect(problem(query('query A { a }', { operationName: 'B' }))).toBe('graphql_ilegible');
+    expect(problem(form('/contratos/lista', 'query=' + encodeURIComponent('mutation { x }')))).toBe('graphql_ilegible');
+    expect(problem(json('/contratos/lista', { query: 'mutation { x }' }))).toBe('graphql_no_es_consulta');
+    expect(problem(query('{ a }', { variables: { accion: 'borrar' } }))).toBe('operacion_no_clara');
+  });
+  it('aguanta consultas hechas para agotarlo', () => {
+    expect(problem(query('{ a '.repeat(12_000)))).toBe('graphql_ilegible');
+    expect(problem(json('/contratos/lista', '{"a":'.repeat(9_000) + '1' + '}'.repeat(9_000)))).toBe('demasiado_grande');
+  });
+});

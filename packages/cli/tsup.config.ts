@@ -21,7 +21,7 @@ export default defineConfig({
 import { createRequire as __qapCreateRequire } from 'node:module';
 const require = __qapCreateRequire(import.meta.url);`,
   },
-  noExternal: [/@qap\/.*/, 'ajv', 'ajv-formats'],
+  noExternal: [/@qap\/.*/, 'ajv', 'ajv-formats', 'graphql'],
   onSuccess: async () => {
     copyPackagedAssets(resolve('dist'), { includeReporterTemplate: true });
   },

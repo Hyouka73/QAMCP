@@ -1,0 +1,184 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { addressRisk, isActionAddress } from '@qap/shared';
+
+import { movesMoney } from '../effects/read-guard.js';
+
+import { readGraphql, type GraphqlProblem } from './graphql.js';
+import { addressSignal, changesMethod, choosesOperation, dateForm, groupsOperations, isDatePath, isOperationName, isPagePath, isReadingField, isReadOperation, isSecretName,
+  isSizePath, isSmallInteger, isTokenHeader, isTokenPath, isTokenValue, looksHarmful, writesMessage } from './names.js';
+import { readForm, readJson, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
+
+/** Un envío que la propia página intentó hacer mientras QAP exploraba. */
+export interface PageWrite {
+  readonly method: string;
+  readonly url: string;
+  /** Para qué lo pidió el navegador. */
+  readonly resource: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | null;
+}
+/** Para quién vale: el mismo envío con otra cuenta o en otro proyecto es otro. */
+export interface QueryScope { readonly project: string; readonly origin: string; readonly account: string }
+
+export type QueryProblem = UnreadableBody['code'] | GraphqlProblem | 'metodo' | 'no_es_de_la_pagina' | 'otro_dominio' | 'cambia_el_metodo' | 'direccion_no_clara' | 'parece_accion' |
+  'sin_senal_de_lectura' | 'operacion_no_clara' | 'dato_secreto' | 'mueve_dinero' | 'valor_no_valido';
+
+/** Lo que se enseña a la persona y lo que hace falta para reconocer el mismo envío. */
+export interface QueryOffer {
+  readonly address: string;
+  /** Nombres de campo, sin valores. */
+  readonly fields: readonly string[];
+  /** Único valor que se enseña: el que elige la operación. */
+  readonly operations: readonly { readonly field: string; readonly value: string }[];
+  /** Datos principales que pide una consulta GraphQL. */
+  readonly graphql: readonly string[];
+  readonly dates: readonly string[];
+  /** Tamaño de página de cada campo: después no puede ser mayor. */
+  readonly sizes: Readonly<Record<string, number>>;
+  readonly fingerprint: string;
+}
+export type QueryReview = { readonly offer: QueryOffer } | { readonly problem: QueryProblem };
+
+const MAX_BYTES = 65_536;
+const SEGMENT = /^(?:[a-z][a-z_-]{0,40}(?:\.(?:php|json|aspx|jsp|do))?|v\d{1,2})$/i;
+/** Un texto largo y seguido puede llevar cualquier cosa dentro. */
+const OPAQUE = /^[\w+/=.:-]{80,}$/;
+const no = (problem: QueryProblem): never => { throw new Refused(problem); };
+class Refused extends Error { constructor(readonly problem: QueryProblem) { super(problem); } }
+
+/** Un campo de texto puede llevar otra petición escrita dentro: también se lee. */
+function unfold(leaves: readonly Leaf[], depth = 0): Leaf[] {
+  return leaves.flatMap(leaf => {
+    if (leaf.kind !== 'texto' || !/^\s*[[{]/.test(leaf.text)) return [leaf];
+    if (depth === 2) return no('contenido_ilegible');
+    return [leaf, ...unfold(readJson(leaf.text).map(item => ({ ...item, path: [...leaf.path, '(texto)', ...item.path] })), depth + 1)];
+  });
+}
+
+function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret: (text: string) => boolean): QueryOffer {
+  if (write.method !== 'POST') no('metodo');
+  if (write.resource !== 'fetch' && write.resource !== 'xhr') no('no_es_de_la_pagina');
+  const url = new URL(write.url);
+  if (url.origin !== scope.origin || url.username || url.password) no('otro_dominio');
+
+  const headers = Object.entries(write.headers).map(([name, value]) => [name.toLowerCase(), value] as const);
+  if (new Set(headers.map(([name]) => name)).size !== headers.length) no('campos_repetidos');
+  if (headers.some(([name]) => changesMethod(name) || /^x-.*(?:method|action|forward|original|rewrite|host)/.test(name))) no('cambia_el_metodo');
+  if (headers.some(([name]) => name === 'content-encoding')) no('contenido_ilegible');
+  if (headers.some(([name, value]) => isTokenHeader(name) ? !isTokenValue(value) : name.startsWith('x-') && /^[\w.-]+$/.test(value) && value.length < 80 && looksHarmful(value))) no('valor_no_valido');
+
+  const segments = url.pathname.split('/').filter(Boolean);
+  // Con códigos, una parte que no sea una palabra o barras de más, la dirección podría ser otra para el sistema.
+  if (!segments.length || segments.length > 9 || url.pathname.replace(/\/$/, '') !== '/' + segments.join('/') || !segments.every(part => SEGMENT.test(part))) no('direccion_no_clara');
+  if (addressRisk(url.pathname) || isActionAddress(url.origin + url.pathname) || looksHarmful(url.pathname)) no('parece_accion');
+
+  const body = write.body ?? '';
+  if (Buffer.byteLength(body) > MAX_BYTES) no('demasiado_grande');
+  if (body.includes('\uFFFD')) no('contenido_ilegible');
+  const type = headers.find(([name]) => name === 'content-type')?.[1] ?? '';
+  const format = /^application\/json(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'json'
+    : /^application\/x-www-form-urlencoded(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'formulario' : body === '' && !type ? 'vacio' : no('contenido_ilegible');
+  const sent = body === '' ? [] : format === 'json' ? readJson(body) : readForm(body);
+  const leaves = [...readForm(url.search.slice(1)), ...sent];
+  // El mismo campo en la dirección y en el contenido: no se sabe cuál lee el sistema.
+  rejectRepeated(leaves);
+
+  let graphql: string[] = [];
+  const source = sent.find(({ path }) => path.length === 1 && path[0].toLowerCase() === 'query');
+  const isGraphql = /^(?:graphql|gql)$/i.test(segments.at(-1)!) || (source !== undefined && /[{}]/.test(source.text)) || sent.some(({ path }) => /^(?:operationname|variables|extensions)$/i.test(path[0]));
+  let checked = unfold(leaves.filter(leaf => !(isGraphql && leaf === source)));
+  if (isGraphql) {
+    // Con solo un identificador o con datos de más, no se ve qué hará.
+    if (format !== 'json' || source?.kind !== 'texto' || source.path[0] !== 'query' || sent.some(({ path }) => !['query', 'variables', 'operationName'].includes(path[0]))) return no('graphql_ilegible');
+    const name = sent.find(({ path }) => path[0] === 'operationName');
+    if (name && (name.path.length > 1 || !['texto', 'nulo'].includes(name.kind))) no('graphql_ilegible');
+    const read = readGraphql(source.text, name?.kind === 'texto' ? name.text : undefined);
+    if ('problem' in read) return no(read.problem);
+    graphql = read.fields;
+    checked = checked.filter(leaf => leaf !== name);
+  }
+
+  const operations: { field: string; value: string }[] = [];
+  const sizes: Record<string, number> = {};
+  const dates: string[] = [];
+  const free = new Map<Leaf, string>();
+  let searching = false;
+  let chosen = false;
+  for (const leaf of checked) {
+    const { path, kind, text } = leaf;
+    const names = path.filter(part => !/^\d+$/.test(part) && part !== '(texto)');
+    const field = names.join('.');
+    if (isTokenPath(path)) {
+      if (kind !== 'texto' || !isTokenValue(text)) no('valor_no_valido');
+      free.set(leaf, '(testigo)');
+      continue;
+    }
+    if (names.some(changesMethod)) no('cambia_el_metodo');
+    if (names.some(groupsOperations)) no('varias_operaciones');
+    if (names.some(isSecretName) || isSecret(text)) no('dato_secreto');
+    if (names.some(writesMessage) || names.some(part => !isReadingField(part) && !isPagePath([part]) && !isSizePath([part]) && !isDatePath([part]) && !choosesOperation(part) && looksHarmful(part))) no('parece_accion');
+    // «tipo» también elige cuando es un grupo: «accion[nombre]=borrar».
+    const selector = names.find(choosesOperation);
+    if (selector) {
+      if (kind !== 'texto' || !isReadOperation(text)) no('operacion_no_clara');
+      operations.push({ field, value: text });
+      chosen ||= isOperationName(selector);
+      continue;
+    }
+    if (isPagePath(path) || isSizePath(path)) {
+      if (!['número', 'texto'].includes(kind) || !isSmallInteger(text)) no('valor_no_valido');
+      if (isSizePath(path)) sizes[path.join('.')] = Number(text);
+      free.set(leaf, isSizePath(path) ? '(tamaño)' : '(página)');
+      searching = true;
+      continue;
+    }
+    if (isDatePath(path)) {
+      searching = true;
+      const form = kind === 'texto' ? dateForm(text) : undefined;
+      if (form) { dates.push(field); free.set(leaf, `(fecha ${form})`); continue; }
+      if (text !== '' && kind !== 'nulo') no('valor_no_valido');
+    }
+    if (names.some(isReadingField)) searching = true;
+    if (kind === 'texto' && !/^\s*[[{]/.test(text)) {
+      if (OPAQUE.test(text)) no('contenido_ilegible');
+      if (/^[\w.-]+$/.test(text) && looksHarmful(text)) no('parece_accion');
+    }
+  }
+  if (movesMoney(checked.filter(leaf => leaf.text !== '' && leaf.kind !== 'nulo' && !free.has(leaf)).map(({ path, text }) => [path.join(' '), text] as const))) no('mueve_dinero');
+
+  const signal = addressSignal(url.pathname);
+  if (!isGraphql && !chosen && signal !== 'clara' && !(signal === 'dudosa' && searching)) no('sin_senal_de_lectura');
+
+  // Una sola huella de todo. Lo que puede variar entra por su forma, nunca por su valor.
+  const text = (leaf: Leaf) => [leaf.path, leaf.kind, free.get(leaf) ?? `=${leaf.text}`] as const;
+  const order = (a: unknown, b: unknown) => { const [x, y] = [JSON.stringify(a), JSON.stringify(b)]; return x < y ? -1 : x > y ? 1 : 0; };
+  const inAddress = leaves.length - sent.length;
+  const whole = JSON.stringify(['consulta-1', scope.project, scope.origin, scope.account, write.method, url.pathname, format,
+    headers.filter(([name]) => name.startsWith('x-')).map(([name, value]) => [name, isTokenHeader(name) ? '(testigo)' : `=${value}`]).sort(order),
+    leaves.slice(0, inAddress).map(text).sort(order), leaves.slice(inAddress).map(text).sort(order)]);
+  const shown = [...new Set(leaves.filter(leaf => !isTokenPath(leaf.path)).map(({ path }) => path.filter(part => !/^\d+$/.test(part)).join('.')))];
+  return { address: url.pathname, fields: shown, operations, graphql, dates: [...new Set(dates)], sizes, fingerprint: createHmac('sha256', key).update(whole).digest('hex') };
+}
+
+/**
+ * Decide si un envío se puede ofrecer a la persona como consulta. Ante la duda, no. Que se ofrezca no prueba que sea
+ * inofensivo: solo que nada lo desmiente y que algo dice que lee.
+ */
+export function reviewQuery(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret: (text: string) => boolean = () => false): QueryReview {
+  if (key.length < 32) throw new Error('query_key_too_short');
+  try { return { offer: reviewed(write, scope, key, isSecret) }; } catch (error) {
+    if (error instanceof Refused) return { problem: error.problem };
+    if (error instanceof UnreadableBody) return { problem: error.code };
+    return { problem: 'contenido_ilegible' };
+  }
+}
+
+/** ¿Es el envío que la persona aceptó? Se revisa entero otra vez: una regla más estricta también vale para lo ya aceptado. */
+export function sameQuery(accepted: Pick<QueryOffer, 'fingerprint' | 'sizes'>, review: QueryReview): boolean {
+  if (!('offer' in review)) return false;
+  const [a, b] = [Buffer.from(accepted.fingerprint, 'hex'), Buffer.from(review.offer.fingerprint, 'hex')];
+  return a.length === 32 && b.length === 32 && timingSafeEqual(a, b) &&
+    Object.entries(review.offer.sizes).every(([field, size]) => Object.hasOwn(accepted.sizes, field) && size <= accepted.sizes[field]);
+}
+
