@@ -1085,6 +1085,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           source_refs: sourceRefs,
           gaps,
           limitations: sanitizedLimitations,
+          ...(initialInventory && output.blocked_requests ? { inventory: { truncated: false, restricted_routes: 0, blocked_requests: output.blocked_requests } } : {}),
           rule_resolution: ruleResolution,
         };
 

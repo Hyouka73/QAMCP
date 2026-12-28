@@ -20,7 +20,7 @@ export async function extractDom(page: Page, limit: number) {
     const forms = Array.from(document.forms).slice(0, limit);
     const nodes = document.querySelectorAll('a[href],button,input,select,textarea,form,[role],dialog');
     const controls: ObservedControl[] = [];
-    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; menu: boolean; hash: string; text: string; name: ObservedLinkName }> = [];
+    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; menu: boolean; row: boolean; hash: string; text: string; name: ObservedLinkName }> = [];
     const MENU = 'nav,aside,[role="navigation"],[role="menu"],[role="menubar"],[role="tree"]';
     // Many systems build the menu with plain blocks and only its class tells.
     const named = Array.from(document.querySelectorAll('div,ul,ol,section,header')).filter(node =>
@@ -69,10 +69,12 @@ export async function extractDom(page: Page, limit: number) {
       const acts = control.disabled || role === 'button' || el.hasAttribute('onclick') || el.hasAttribute('ping') || el.hasAttribute('target') ||
         el.closest('form,[inert]') !== null;
       // A folded submenu hides its sections, and they can still be chosen.
-      const place: ObservedLinkPlace | undefined = acts ? undefined : visibility !== 'visible' ? inMenu ? 'menu_plegado' : undefined
+      // The rows of a data table lead to records, and their text may be the name of a person.
+      const row = !inMenu && !menuOf(el) && el.closest('table:has(th),[role="table"],[role="grid"],[role="row"]') !== null;
+      const place: ObservedLinkPlace | undefined = acts || row ? undefined : visibility !== 'visible' ? inMenu ? 'menu_plegado' : undefined
         : inMenu ? 'menu' : el.closest('main,[role="main"]') ? 'contenido' : 'pagina';
       const hash = el.getAttribute('href')?.includes('#') ? el.hash : '';
-      links.push({ href: el.href, control_index: control.index, menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,
+      links.push({ href: el.href, control_index: control.index, row, menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,
         // A link to a part of this same page leads nowhere new.
         hash: hash.length > 1 && document.getElementById(hash.slice(1)) ? '' : el.getAttribute('href')?.trim() === '#' ? '#' : hash,
         download: el.hasAttribute('download'),

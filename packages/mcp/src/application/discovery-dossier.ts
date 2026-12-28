@@ -132,6 +132,8 @@ export interface DiscoveryDossierCanonical {
     readonly restricted_routes: number;
     /** The sections to open were already chosen, even if the choice was none. */
     readonly selection_done?: boolean;
+    /** Requests of the pages that got no data. Addresses have no parameters. */
+    readonly blocked_requests?: { readonly total: number; readonly items: ReadonlyArray<{ readonly method: string; readonly address: string; readonly reason: string; readonly count: number }> };
     readonly modules?: readonly { readonly key: string; readonly paths: readonly string[]; readonly status: 'inferred' }[];
   };
 }
@@ -316,6 +318,17 @@ const UNVISITED_LINK_REASONS: Readonly<Record<string, string>> = {
   OBSERVED_LINK_NOT_VISITED: 'Anotado sin visitar',
 };
 
+export const BLOCKED_REASONS: Readonly<Record<string, string>> = {
+  puede_cambiar_datos: 'Puede cambiar datos',
+  otro_dominio: 'Va a otro dominio',
+  parece_accion: 'Su dirección sugiere una acción',
+  conexion_permanente: 'Es una conexión permanente',
+  redireccion: 'El sistema la envió a otra dirección',
+  sin_permiso: 'La cuenta no tiene permiso',
+  limite: 'Superó el límite de tamaño o de cantidad',
+  sin_respuesta: 'El sistema no respondió bien',
+};
+
 export const UNOPENED_KINDS: Readonly<Record<string, string>> = {
   sin_direccion: 'Solo funciona con JavaScript',
   desplegable: 'Despliega un submenú con JavaScript',
@@ -348,7 +361,7 @@ export function unopenedMenu(dossier: DiscoveryDossierCanonical) {
     total ? `La exploración no está completa: ${total === 1 ? 'hay 1 elemento del menú que QAP no pudo' : `hay ${total} elementos del menú que QAP no pudo`} abrir.` : '',
     !menuFound ? 'QAP no reconoció ningún menú en las páginas que leyó.' : '',
     outside ? `Fuera del menú, una misma página llega a tener ${outside} ${outside === 1 ? 'botón o elemento parecido' : 'botones o elementos parecidos'} que QAP no pulsó.` : '',
-    dataBlocked ? 'Alguna página pidió datos que QAP no dejó pasar, así que puede faltar parte de su menú o de su contenido.' : '',
+    dataBlocked ? `Las páginas pidieron datos que no llegaron${dossier.inventory?.blocked_requests ? ` (${dossier.inventory.blocked_requests.total} peticiones)` : ''}, así que puede faltar parte de su menú o de su contenido.` : '',
   ].filter(Boolean).join(' ');
   return { items: [...items.values()], total, unnamed: unnamed + uncounted, outside, menuFound, dataBlocked, notice };
 }
@@ -412,6 +425,12 @@ export function renderModuleDossierMarkdown(revision: DiscoveryRevisionRecord): 
       lines.push('## Lo que no se pudo abrir', '', unopened.notice, '');
       if (unopened.items.length) lines.push('| Elemento del menú | Por qué |', '| --- | --- |',
         ...unopened.items.map(item => `| ${cell(item.name)} | ${UNOPENED_KINDS[item.kind] ?? '-'}${item.action ? '. Parece una acción' : ''} |`), '');
+    }
+    const requests = dossier.inventory.blocked_requests;
+    if (requests) {
+      lines.push('## Datos que QAP no dejó pasar', '', `Las páginas hicieron ${requests.total} peticiones que no recibieron datos, así que parte de su contenido puede faltar.`, '',
+        '| Tipo | Dirección | Por qué | Veces |', '| --- | --- | --- | --- |',
+        ...requests.items.map(item => `| ${item.method === '?' ? '-' : item.method} | \`${item.address.replace(/[|`]/g, '')}\` | ${BLOCKED_REASONS[item.reason] ?? '-'} | ${item.count} |`), '');
     }
     lines.push('## Agrupaciones funcionales candidatas', '');
     for (const module of dossier.inventory.modules ?? []) {

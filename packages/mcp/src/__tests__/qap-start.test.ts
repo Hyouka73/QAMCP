@@ -273,7 +273,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
       const menu = ['/', '/billing', '/missing', '/restricted', ...(role === 'operator' ? ['/feature', '/login'] : []), ...departments];
       const controls = '<form action="/write" method="post"><input required><button>Guardar</button></form>' +
         '<a href="/neutral">Borrar todo</a><a href="/delete-record">Remove</a><a href="/hidden-write" hidden>Hidden</a>' +
-        (req.headers['user-agent'] === 'QAP-Recon/1' ? '<script>fetch("/script-get").catch(() => {})</script><img src="/image-get">' : '');
+        (req.headers['user-agent'] === 'QAP-Recon/1' ? '<script>fetch("/script-get", { method: "POST" }).catch(() => {})</script><img src="/image-get">' : '');
       const shell = role === 'operator' ? '<main><nav>' + menu.map(link).join('') + '</nav>' + controls + '</main>'
         : '<div role="main"><section role="navigation">' + menu.slice(0, 4).map(link).join('') + '</section>' + controls + '</div>';
       return send(200, shell);
