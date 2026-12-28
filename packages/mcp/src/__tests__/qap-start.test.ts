@@ -297,7 +297,7 @@ it.runIf(process.platform === 'win32')('checkpoints broad authorized discovery b
   try {
     await connect();
     const publicStart = await call('qap_start', { base_url: origin });
-    expect(publicStart).toMatchObject({ siguiente_accion: { tool: 'qap_auth_add' },
+    expect(publicStart).toMatchObject({ siguiente_accion: { tool: 'qap_start' },
       onboarding_inventory: { state: 'BLOCKED', can_scope: false, auth_required: true, candidate_modules: [] } });
     await call('qap_context_set', { objective: 'Inventariar el fixture local', roles: [{ name: 'operator' }],
       critical_flows: [{ name: 'Consultar el portal', path: '/portal' }],
