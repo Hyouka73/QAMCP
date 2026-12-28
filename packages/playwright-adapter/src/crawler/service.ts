@@ -12,6 +12,7 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
+import { activePagePolicy, pageCodePolicy } from './page-policy.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -206,7 +207,8 @@ export class BlackBoxCrawler {
       signal.addEventListener('abort', closeOnAbort, { once: true });
       if (signal.aborted) closeOnAbort();
       await context.routeWebSocket('**/*', socket => { if (inventory) refused.add('GET', socket.url(), 'conexion_permanente'); return socket.close(); });
-      let document: { url: string; body: string; status: number } | undefined;
+      let document: { url: string; body: string; status: number; policy: string } | undefined;
+      let codeStopped = false;
       let spaAuthFailed = false;
       const page = await context.newPage();
       if (inventory && spaMode) {
@@ -214,8 +216,8 @@ export class BlackBoxCrawler {
         const audits = await context.newCDPSession(page);
         audits.on('Audits.issueAdded', ({ issue }) => {
           const detail = issue.details.contentSecurityPolicyIssueDetails;
-          // The policy stays as it is. Without this the page looks empty and nothing says why.
-          if (detail?.contentSecurityPolicyViolationType === 'kEvalViolation' && !detail.isReportOnly && !result.warnings.includes('INVENTORY_PAGE_CODE_NOT_RUN')) result.warnings.push('INVENTORY_PAGE_CODE_NOT_RUN');
+          // The system forbids it. Without this the page looks empty and nothing says why.
+          if (detail?.contentSecurityPolicyViolationType === 'kEvalViolation' && !detail.isReportOnly) codeStopped = true;
           if (!detail?.blockedURL || detail.isReportOnly || !/^(?:connect|script|style|frame|worker)-src/.test(detail.violatedDirective)) return;
           let address: URL;
           try { address = new URL(detail.blockedURL); } catch { return; }
@@ -235,7 +237,7 @@ export class BlackBoxCrawler {
             await route.fulfill({ status: response.status, body: response.body,
               headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
                 ...(spaMode
-                  ? { 'content-security-policy': `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-src 'none'; base-uri 'none'` }
+                  ? { 'content-security-policy': response.policy }
                   : { 'content-security-policy': "sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'" }) } });
             return;
           }
@@ -249,7 +251,7 @@ export class BlackBoxCrawler {
               const refuse = async (reason: Parameters<typeof refused.add>[2]) => {
                 // Images and fonts do not hold data, so leaving them out is not worth a notice.
                 if (!['image', 'font', 'media'].includes(resource) || req.method() !== 'GET') {
-                  refused.add(req.method(), req.url(), reason);
+                  refused.add(req.method(), req.url(), reason, req.method() === 'GET' || req.method() === 'HEAD' ? undefined : { data: req.postData(), type: req.headers()['content-type'] });
                   if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
                 }
                 result.budget.blocked_browser_requests++;
@@ -411,7 +413,10 @@ export class BlackBoxCrawler {
           if (capture.headers['content-disposition'] || !/^text\/html(?:\s*;|$)/i.test(capture.headers['content-type'] ?? '')) {
             route.state = 'blocked'; route.reason = 'NON_HTML_OR_DOWNLOAD'; continue;
           }
-          document = { url: current.href, body: capture.body, status: capture.status };
+          document = { url: current.href, body: capture.body, status: capture.status, policy: activePagePolicy(capture.headers) };
+          if (spaMode) route.page_code = pageCodePolicy(capture.headers);
+          refused.page = current.href;
+          codeStopped = false;
           spaAuthFailed = false;
           result.budget.pages++;
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
@@ -553,6 +558,12 @@ export class BlackBoxCrawler {
               if (inventory) candidate.resumable = true;
               queue.push({ url: value, depth: item.depth + 1 });
             }
+          }
+          if (inventory && codeStopped) {
+            route.page_code = 'prohibe';
+            if (!result.warnings.includes('INVENTORY_PAGE_CODE_NOT_RUN')) result.warnings.push('INVENTORY_PAGE_CODE_NOT_RUN');
+            // Its links are kept, but the section does not count as seen. The entry page does: without it there is no menu.
+            if (item.depth > 0 || inventory.frontier) { route.state = 'inconclusive'; route.reason = 'PAGE_CODE_FORBIDDEN'; }
           }
           this.observe(input, result, view, evidenceId);
         } catch (error) {

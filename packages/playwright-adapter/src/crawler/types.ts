@@ -2,6 +2,7 @@ import type { ApplicationObservation, EnvironmentPolicy, MultimodalEvidenceRef }
 
 import type { ReconBudget, ReconResolver } from '../reconnaissance/types.js';
 
+import type { PageCodePolicy } from './page-policy.js';
 import type { BlockedPageRequest } from './page-requests.js';
 
 export interface CrawlerLimits {
@@ -110,6 +111,8 @@ export interface CrawlerRoute {
   link_place?: ObservedLinkPlace;
   http_status?: number;
   view_id?: string;
+  /** Whether the system lets its page generate code. Only for a page whose code runs. */
+  page_code?: PageCodePolicy;
 }
 export interface ObservedView {
   id: string;

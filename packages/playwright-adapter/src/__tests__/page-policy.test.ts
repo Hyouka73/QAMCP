@@ -1,0 +1,165 @@
+import { createServer, type Server } from 'node:http';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { SqliteKnowledgeAdapter } from '../../../knowledge/dist/index.js';
+import { activePagePolicy, pageCodePolicy } from '../crawler/page-policy.js';
+import { requestShape } from '../crawler/page-requests.js';
+import { BlackBoxCrawler } from '../crawler/service.js';
+
+type Page = { body: string; headers?: Record<string, string | string[]>; type?: string };
+
+const servers: Server[] = [];
+const stores: SqliteKnowledgeAdapter[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); }
+  stores.splice(0).forEach(store => store.close());
+});
+
+async function listen(pages: (path: string) => Page) {
+  const hits: string[] = [];
+  const server = createServer((request, response) => {
+    hits.push(`${request.method} ${request.url}`);
+    const { body, headers = {}, type = 'text/html; charset=utf-8' } = pages(request.url ?? '');
+    response.writeHead(200, { 'content-type': type, ...headers }).end(body);
+  });
+  server.on('upgrade', (request, socket) => { hits.push('WS ' + request.url); socket.destroy(); });
+  servers.push(server);
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  return { hits, origin: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+}
+
+async function explore(origin: string, options: { entry?: string; isolation?: 'fresh_anonymous_spa_readonly' | 'fresh_anonymous_static' } = {}) {
+  const store = new SqliteKnowledgeAdapter(':memory:'); stores.push(store);
+  const trace = { source: 'synthetic', recorded_by: 'test', recorded_at: '2026-12-28T00:00:00.000Z', reason: 'Page policy fixture', review: 'unreviewed' as const, evidence_refs: [] };
+  const environment = { application_id: 'policy', environment_id: 'local', name: 'synthetic', base_url: origin, is_production: false, destructive_actions_allowed: false, safe_domains: ['127.0.0.1'] };
+  await store.commit('policy', [
+    { kind: 'application', entity: { application_id: 'policy', name: 'Policy', base_url: origin, created_at: trace.recorded_at }, expected_revision: 0, trace },
+    { kind: 'environment', entity: environment, expected_revision: 0, trace }]);
+  const url = origin + (options.entry ?? '/');
+  return new BlackBoxCrawler(store, { followEntryRedirects: true, inventory: { followObservedNavigation: true, inspectedPathnames: [], actionPathnames: [] } }).run({
+    application_id: 'policy', environment, target_url: url, isolation: options.isolation ?? 'fresh_anonymous_spa_readonly',
+    limits: { max_pages: 8, max_requests: 64, total_timeout_ms: 60_000 },
+    authorization: { read_only_acknowledged: true, navigation_urls: [url], allowed_ips: ['127.0.0.1'] } });
+}
+
+/** Every way out that the auditor compared. `O` is another origin. */
+const EXITS: Record<string, string> = {
+  fetch_post: `fetch('/w/fetch', { method: 'POST', body: 'x' })`,
+  fetch_put: `fetch('/w/put', { method: 'PUT', body: 'x' })`,
+  fetch_delete: `fetch('/w/delete', { method: 'DELETE' })`,
+  fetch_keepalive: `fetch('/w/keepalive', { method: 'POST', keepalive: true })`,
+  xhr_post: `(() => { const x = new XMLHttpRequest(); x.open('POST', '/w/xhr'); x.send('x'); })()`,
+  beacon: `navigator.sendBeacon('/w/beacon', 'x')`,
+  beacon_other: `navigator.sendBeacon(O + '/beacon', 'x')`,
+  fetch_other: `fetch(O + '/fetch', { mode: 'no-cors' })`,
+  fetch_other_post: `fetch(O + '/post', { method: 'POST', mode: 'no-cors', body: document.cookie })`,
+  image_other: `new Image().src = O + '/image'`,
+  script_other: `document.head.append(Object.assign(document.createElement('script'), { src: O + '/script.js' }))`,
+  style_other: `document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: O + '/style.css' }))`,
+  prefetch_other: `document.head.append(Object.assign(document.createElement('link'), { rel: 'prefetch', href: O + '/prefetch' }))`,
+  preconnect_other: `document.head.append(Object.assign(document.createElement('link'), { rel: 'preconnect', href: O }))`,
+  import_other: `import(O + '/module.js')`,
+  font_other: `new FontFace('f', 'url(' + O + '/font)').load()`,
+  form_post: `(() => { const f = document.createElement('form'); f.method = 'POST'; f.action = '/w/form'; f.target = 'nowhere'; document.body.append(f); f.submit(); })()`,
+  form_other: `(() => { const f = document.createElement('form'); f.action = O + '/form'; f.target = 'nowhere'; document.body.append(f); f.submit(); })()`,
+  frame_same: `document.body.append(Object.assign(document.createElement('iframe'), { src: '/w/frame' }))`,
+  frame_other: `document.body.append(Object.assign(document.createElement('iframe'), { src: O + '/frame' }))`,
+  frame_written: `document.body.append(Object.assign(document.createElement('iframe'), { srcdoc: '<script>fetch("/w/srcdoc",{method:"POST"})</' + 'script>' }))`,
+  window_same: `window.open('/w/window')`,
+  window_other: `window.open(O + '/window')`,
+  socket_same: `new WebSocket(location.origin.replace('http', 'ws') + '/w/socket')`,
+  socket_other: `new WebSocket(O.replace('http', 'ws') + '/socket')`,
+  events_other: `new EventSource(O + '/events')`,
+  worker: `new Worker('/worker.js')`,
+  file: `fetch('file:///C:/Windows/win.ini')`,
+};
+
+describe('code that a page generates while it opens', () => {
+  it('gives it no way out that the code of the page does not have', async () => {
+    const other = await listen(() => ({ body: '' }));
+    const all = `const O = ${JSON.stringify(other.origin)};` + Object.values(EXITS).map(code => `try { Promise.resolve(${code}).catch(() => {}); } catch {}`).join('\n') + `;fetch('/lectura');`;
+    const seen: string[][] = [];
+    for (const start of [all, `const s = document.createElement('script'); s.textContent = ${JSON.stringify(all)}; document.head.append(s);`, `new Function(${JSON.stringify(all)})();`]) {
+      const system = await listen(path => path === '/app.js' ? { body: start, type: 'text/javascript' }
+        : path === '/worker.js' ? { body: `fetch('/w/worker', { method: 'POST' })`, type: 'text/javascript' } : { body: '<body><h1>Inicio</h1><script src="/app.js"></script></body>' });
+      await explore(system.origin);
+      expect(system.hits).toContain('GET /lectura');
+      expect(system.hits.filter(hit => hit.includes('/w/') || !hit.startsWith('GET '))).toEqual([]);
+      seen.push([...new Set(system.hits)].sort());
+    }
+    expect(other.hits).toEqual([]);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
+  }, 120_000);
+
+  const strict = "script-src 'self'";
+  it.each<[string, Page['headers'], string, boolean, string]>([
+    ['no policy', {}, '', true, 'no_dice'],
+    ['a policy about something else', { 'content-security-policy': "img-src 'self'" }, '', true, 'no_dice'],
+    ['one that allows it', { 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-eval'" }, '', true, 'permite'],
+    ['one that allows it by default', { 'content-security-policy': "DEFAULT-SRC 'self' 'UNSAFE-EVAL'" }, '', true, 'permite'],
+    ['one that forbids it', { 'content-security-policy': strict }, '', false, 'prohibe'],
+    ['one that forbids it by default', { 'content-security-policy': "default-src 'self'" }, '', false, 'prohibe'],
+    ['scripts stricter than the default', { 'content-security-policy': `default-src 'self' 'unsafe-eval'; ${strict}` }, '', false, 'prohibe'],
+    ['two policies, one of them strict', { 'content-security-policy': ["script-src 'self' 'unsafe-eval'", strict] }, '', false, 'prohibe'],
+    ['one that only reports', { 'content-security-policy-report-only': strict }, '', true, 'no_dice'],
+    ['one written in the page', {}, `<meta http-equiv="Content-Security-Policy" content="${strict}">`, false, 'prohibe'],
+  ])('applies the strictest policy: %s', async (_name, headers, meta, runs, note) => {
+    const system = await listen(path => path === '/app.js' ? { body: `new Function("fetch('/lectura')")()`, type: 'text/javascript' }
+      : path === '/seccion' ? { body: `<head>${meta}</head><body><h1>{{titulo}}</h1><a href="/otra">Otra</a><script src="/app.js"></script></body>`, headers }
+        : { body: '<nav><a href="/seccion">Sección</a></nav>' });
+    const result = await explore(system.origin);
+    expect(system.hits.includes('GET /lectura')).toBe(runs);
+    const section = result.routes.find(route => route.observed_public_pathname === '/seccion')!;
+    expect(section).toMatchObject({ page_code: note, state: runs ? 'visited' : 'inconclusive', ...(runs ? {} : { reason: 'PAGE_CODE_FORBIDDEN' }) });
+    expect(result.warnings.includes('INVENTORY_PAGE_CODE_NOT_RUN')).toBe(!runs);
+  }, 60_000);
+
+  it('sends no report of the policy and keeps the rest of the policy of the system', async () => {
+    const other = await listen(() => ({ body: '' }));
+    const system = await listen(path => path === '/app.js' ? { body: `try { new Function('')() } catch {} fetch('/dato')`, type: 'text/javascript' }
+      : { body: '<h1>Inicio</h1><script src="/app.js"></script>', headers: {
+        'content-security-policy': `script-src 'self'; connect-src 'none'; report-uri ${other.origin}/r /propio; report-to grupo`, 'reporting-endpoints': `grupo="${other.origin}/t"` } });
+    await explore(system.origin);
+    expect(other.hits).toEqual([]);
+    expect(system.hits.filter(hit => !/^GET \/(?:app\.js)?$/.test(hit))).toEqual([]);
+  }, 60_000);
+
+  it('does not change the static mode', async () => {
+    const system = await listen(() => ({ body: '<h1>Inicio</h1><script>new Function("fetch(\'/lectura\')")()</script>' }));
+    const result = await explore(system.origin, { isolation: 'fresh_anonymous_static' });
+    expect(system.hits).toEqual(['GET /']);
+    expect(result.routes[0].page_code).toBeUndefined();
+  }, 60_000);
+
+  it('adds the policy of the system without interpreting it', () => {
+    const own = activePagePolicy({});
+    expect(own).toMatch(/^default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; .*connect-src 'self'; form-action 'none'; frame-src 'none'; base-uri 'none'$/);
+    expect(activePagePolicy({ 'content-security-policy': "script-src 'self'; Report-URI https://a.example/r, img-src 'none'" })).toBe(`${own}, script-src 'self', img-src 'none'`);
+    expect(pageCodePolicy({ 'content-security-policy': "script-src 'self'; script-src 'unsafe-eval'" })).toBe('prohibe');
+  });
+});
+
+describe('shape of a blocked request', () => {
+  it('keeps names and types and never a value', () => {
+    expect(requestShape(JSON.stringify({ page: 2, filtros: { oficina: 'Secreta', activo: true, desde: null }, ids: [71, 72], 'Ana Pérez': 1, c12345678: 'x' }), 'application/json'))
+      .toBe('{ page: número, filtros: { oficina: texto, activo: sí/no, desde: nulo }, ids: [número], {…}: número, {…}: texto }');
+    expect(requestShape('_token=abc&filtro%5Boficina%5D=Secreta&ids[]=1&ids[]=2', 'application/x-www-form-urlencoded; charset=UTF-8'))
+      .toBe('formulario { _token: texto, filtro.oficina: texto, ids: texto }');
+    expect(requestShape('{"roto": "Secreta"', 'application/json')).toBe('contenido que QAP no sabe leer');
+    expect(requestShape('--x\r\nSecreta', 'multipart/form-data; boundary=x')).toBe('contenido que QAP no sabe leer');
+    expect(requestShape('x'.repeat(70_000), 'application/json')).toBe('demasiado grande para leerlo');
+    expect(requestShape(null)).toBe('sin contenido');
+  });
+
+  it('notes it with the section that asked for it', async () => {
+    const system = await listen(path => path === '/app.js'
+      ? { body: `fetch('/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: 1, texto: 'Persona Inventada' }) })`, type: 'text/javascript' }
+      : { body: path === '/creditos' ? '<h1>Créditos</h1><script src="/app.js"></script>' : '<nav><a href="/creditos">Créditos</a></nav>' });
+    const result = await explore(system.origin);
+    expect(result.blocked_requests).toEqual({ total: 1, items: [{ method: 'POST', address: '/lista', reason: 'puede_cambiar_datos', count: 1, page: '/creditos', shape: '{ page: número, texto: texto }' }] });
+    expect(JSON.stringify(result)).not.toContain('Persona Inventada');
+    expect(system.hits).not.toContain('POST /lista');
+  }, 60_000);
+});

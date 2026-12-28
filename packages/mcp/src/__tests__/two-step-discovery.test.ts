@@ -178,13 +178,14 @@ describe('exploración en dos pasos', () => {
     expect(new Set(rig.hits)).toEqual(new Set(['/contratos']));
   }, 240_000);
 
-  it('no cuenta como vista una pantalla sin permiso y dice cuándo el código de la página no arrancó', async () => {
+  it('no cuenta como vista una pantalla sin permiso, ni una cuyo código prohíbe el propio sistema', async () => {
     const rig = await setup({
-      '/': '<nav><a href="/clientes">Clientes</a><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a></nav><h1>Inicio</h1>',
+      '/': '<nav><a href="/clientes">Clientes</a><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a><a href="/prestamos">Préstamos</a></nav><h1>Inicio</h1>',
+      '/prestamos': '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'"><h1>{{titulo}}</h1><script src="/plantilla.js"></script>',
       '/clientes': '<h1>Permisos insuficientes</h1><p>¡No tienes permisos suficientes para acceder a esta sección!</p>',
       '/bitacora': '<h1>Accesos denegados por usuario</h1><div style="display:none"><h4>Permisos insuficientes</h4></div>',
       '/creditos': '<h1>{{titulo}}</h1><script src="/plantilla.js"></script>',
-      '/plantilla.js': `document.querySelector('h1').textContent = new Function('return "Créditos"')(); fetch('/lista', { method: 'POST' });`,
+      '/plantilla.js': `document.querySelector('h1').textContent = new Function('return "Créditos"')(); fetch('/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pagina: 1, texto: 'Valor Inventado' }) });`,
     });
     await rig.call('qap_start', { base_url: rig.url });
     const first = await rig.visit(['/clientes', '/bitacora'].map(path => ({ path, reason: 'Lo pidió' })));
@@ -193,11 +194,20 @@ describe('exploración en dos pasos', () => {
     expect(String((first.onboarding_inventory as Answer).aviso_cobertura)).not.toContain('no llegó a mostrarse');
     rig.hits.length = 0;
     const second = await rig.visit([{ path: '/creditos', reason: 'Lo pidió' }]);
-    expect((second.onboarding_inventory as Answer).aviso_cobertura).toContain('su código genera más código al abrirse y QAP no lo permite');
-    // Saying it does not loosen anything: the page still cannot run it.
+    expect(second.onboarding_inventory).toMatchObject({ inspected_routes: 3, peticiones_sin_datos: [
+      { tipo: 'POST', direccion: '/lista', motivo: 'puede_cambiar_datos', veces: 1, seccion: '/creditos', forma: '{ pagina: número, texto: texto }' }] });
+    // The code of the page runs, and what it sends still does not go out.
     expect(new Set(rig.hits)).toEqual(new Set(['/creditos', '/plantilla.js']));
+    const third = await rig.visit([{ path: '/prestamos', reason: 'Lo pidió' }]);
+    expect(third.onboarding_inventory).toMatchObject({ inspected_routes: 3 });
+    expect((third.onboarding_inventory as Answer).aviso_cobertura).toContain('el propio sistema no lo permite');
     const docs = join(rig.workspace, '.qa/discovery/modules');
-    expect(readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n')).toMatch(/\| Clientes \| `\/clientes` \| menu \| `blocked` \|/);
+    const text = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
+    expect(text).toContain('| `/creditos` | POST | `/lista` | `{ pagina: número, texto: texto }` | Puede cambiar datos | 1 |');
+    expect(text).toMatch(/- El sistema no dice nada: .*`\/creditos`/);
+    expect(text).toContain('- El sistema lo prohíbe: `/prestamos`');
+    expect(text + JSON.stringify([first, second, third])).not.toContain('Valor Inventado');
+    expect(text).toMatch(/\| Clientes \| `\/clientes` \| menu \| `blocked` \|/);
   }, 240_000);
 
   it('deja leer a la página los datos de su mismo sistema y bloquea lo demás', async () => {
