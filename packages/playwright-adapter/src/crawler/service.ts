@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { IKnowledgeStore, KnowledgeTrace, KnowledgeWrite } from '@qap/engine';
-import { addressKey, assetNameAllowed, isAuthPath, linkRisk, textRisk, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
+import { addressKey, addressRisk, assetNameAllowed, isAuthPath, linkRisk, type ApplicationObservation, type MultimodalEvidenceRef } from '@qap/shared';
 import type { Browser, BrowserContext } from 'playwright-core';
 
 import { parseUrl, ReconScope } from '../reconnaissance/network.js';
@@ -40,11 +40,11 @@ function publicPath(url: URL): boolean {
 }
 
 function inventoryPath(url: URL): boolean {
-  return publicPath(url) && safeNavigation(url) && !textRisk(url.pathname);
+  return publicPath(url) && safeNavigation(url) && !addressRisk(url.pathname);
 }
 
 /** Conservative denylist supplements explicit read-only consent; it cannot prove GET semantics. */
-function safeNavigation(url: URL, allowed = (path: string) => textRisk(path) !== 'ACTION_LINK_NOT_VISITED'): boolean {
+function safeNavigation(url: URL, allowed = (path: string) => addressRisk(path) !== 'ACTION_LINK_NOT_VISITED'): boolean {
   let path = url.pathname;
   try { for (let i = 0; i < 4 && path.includes('%'); i++) path = decodeURIComponent(path); }
   catch { return false; }
@@ -224,7 +224,7 @@ export class BlackBoxCrawler {
               const reqUrl = parseUrl(req.url());
               // A background request may act as well: only page assets keep the narrower filter.
               const asset = ['script', 'stylesheet'].includes(req.resourceType()) && /\.(?:js|mjs|css)$/i.test(reqUrl.pathname);
-              if (reqUrl.origin === target.origin && safeNavigation(reqUrl, asset ? assetNameAllowed : path => !textRisk(path))) {
+              if (reqUrl.origin === target.origin && safeNavigation(reqUrl, asset ? assetNameAllowed : path => !addressRisk(path))) {
                 const subCapture = await acquire(
                   reqUrl,
                   scope,
@@ -294,7 +294,7 @@ export class BlackBoxCrawler {
             if (allowEntryRedirect) {
               // Servlet containers may include a session ID before the client has cookies.
               next.pathname = next.pathname.replace(/;jsessionid=[a-z\d._-]+(?=\/|$)/gi, '');
-              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !textRisk(path))) entryRedirects.add(next.href);
+              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !addressRisk(path))) entryRedirects.add(next.href);
             }
             const destination = recordNavigation(next, item.depth);
             if (entryRedirects.has(next.href) && destination.authorized_index === undefined) {

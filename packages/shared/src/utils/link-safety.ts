@@ -47,6 +47,10 @@ const ES_VERBS = [
   // People, obligations and other everyday requests
   'echar despedir:despid botar barrer sacar matar extinguir disolver:disuelv perdonar castigar sancionar multar embargar retener:retien dictaminar cortar',
   'empujar pedir:pid ordenar encargar rentar alquilar donar prestar canjear reclamar llamar adjuntar inscribir matricular desafiliar desuscribir desmatricular reabrir',
+  // Postpone, adjust or carry out. Any other infinitive is an action too; a verb is listed so that its orders count ("pausa", "remite").
+  'realizar reintentar pausar remitir desembolsar reestructurar refinanciar completar resolver:resuelv promover:promuev recordar:recuerd posponer:pospong',
+  'aplazar prorrogar diferir:difier extender:extiend ampliar reducir:reduzc aumentar incrementar disminuir:disminuy bonificar compensar amortizar capitalizar',
+  'penalizar adelantar anticipar atender:atiend canalizar turnar delegar ceder presentar someter proponer:propong anexar enlazar retransmitir insistir',
   // Session and identity
   'salir suplantar impersonar',
 ].join(' ').split(' ');
@@ -58,18 +62,19 @@ const ES_NOUNS = new Set(('abono activas activo ajuste ajustes alerta alertas ar
   'proceso programa programas publica publicas publico quito reembolso registro reinicio reparto reserva reservas respaldo retiro sala salas sale salen sales sello ' +
   'adjunta adjuntas adjunto adjuntos bajas bajo bajos bota botas bote botes canje canjes corta corte cortes corto embargo embargos encargo encargos ' +
   'despido despidos escala escalas fuerza fuerzas intercambio intercambios matricula matriculas multa multas ordenes prestamo prestamos barrio echo forces pueblo pueblos reclamo reclamos ' +
+  'adelanto amplia amplias amplio anexa anexas anexo anticipo aumento completa completas completo incremento pausas presente presentes recuerdo turno ' +
   'renta rentas saco sacos timbre timbres tiro tramite tramites traspaso valido validas venda voto').split(' '));
 
 /** Other Spanish forms that name an action, including nouns that name the deed itself. */
-const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracion', 'deten', 'eliminacion', 'formateo', 'parar', 'sal', 'supresion'];
+const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracion', 'deten', 'eliminacion', 'formateo', 'haz', 'parar', 'sal', 'supresion'];
 
-const EN_VERBS = ('abort accept activate allocate apply approve archive assign authorize ban block broadcast buy cancel capture charge clean cleanse clear close commit confirm convert deactivate debit deduct dequeue decline delete deny deploy destroy ' +
-  'detach disable disburse discard disconnect dismiss dispatch distribute donate drop dump eject empty enable end enqueue erase escalate evict execute exit expel expire finish fire flush force follow ' +
-  'forward freeze generate grant halt hire impersonate import install invite invoke kick kill launch leave like lock mark merge migrate move mute notify nuke obliterate ' +
-  'overwrite pause pay process print prune publish pull purge push quit reboot rebuild redeem reject remove reopen reprocess reset revoke submit truncate recalculate reconcile refund regenerate reindex renew replace reply resend ' +
-  'restart restore resume revert rollback rotate run save send settle ship shut shutdown sign start stop subscribe suspend swap sync synchronize terminate thaw toggle ' +
-  'transfer trash trigger unarchive unblock undo unfollow unfreeze uninstall unlink unlock unmute unpublish unshare update upgrade upload verify void vote wipe withdraw').split(' ');
-const EN_FORMS = ['cleanup', 'cron', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset'];
+const EN_VERBS = ('abort accept accrue activate adjust allocate apply approve archive assign authorize ban block broadcast buy cancel capture charge clean cleanse clear close collect commit complete confirm convert deactivate debit deduct dequeue decline delete deny deploy destroy ' +
+  'demote detach disable disburse discard disconnect dismiss dispatch distribute donate drop dump eject empty enable end enqueue erase escalate evict execute exit expel expire finish fire flush force follow ' +
+  'fulfill forward freeze generate grant halt hire impersonate import install invite invoke kick kill launch leave like lock mark merge migrate move mute notify nuke nudge obliterate offboard onboard ' +
+  'overwrite pause pay process print promote prune publish provision pull purge push quit reboot rebuild redeem reject refresh remove reopen reprocess reset resolve retry reverse revoke submit truncate recalculate reconcile refund reimburse remind remit regenerate reindex renew replace reply resend ' +
+  'restart restore resume revert rollback rotate run save seed send settle ship shut shutdown sign snooze start stop subscribe suspend swap sync synchronize terminate thaw toggle ' +
+  'transfer trash trigger unarchive unblock undo unfollow unfreeze uninstall unlink unlock unmute unpublish unshare update upgrade upload verify void vote waive wipe withdraw').split(' ');
+const EN_FORMS = ['cleanup', 'cron', 'dunning', 'elim', 'exec', 'mailto', 'payout', 'ping', 'recalc', 'regen', 'rm', 'sudo', 'takedown', 'teardown', 'unset', 'warmup'];
 const EN_NOUNS = new Set(['ending', 'shipping']);
 /** What English verbs are usually glued to: "closecase", "cacheclear". */
 const EN_OBJECTS = '(?:account|cache|case|cart|data|db|email|file|invoice|item|job|mail|message|order|password|payment|record|server|service|session|task|token|trash|user)s?';
@@ -77,6 +82,44 @@ const EN_OBJECTS = '(?:account|cache|case|cart|data|db|email|file|invoice|item|j
 /** Spanish verbs that mean nothing else, so they count inside a longer word as well ("pedidoeliminar"). */
 const EMBEDDED_VERBS = ('elimin borr suprim purg depur vaci trunc formate desactiv reactiv envi timbr dispers rechaz revoc reinici ejecut notific autoriz ' +
   'desbloque bloque sincroniz finaliz guard cobr factur transfer transfir destru anul aprob restablec').split(' ');
+
+/**
+ * Any Spanish infinitive is an action, listed above or not, alone or closing a longer word, with or without pronouns.
+ * Only reading verbs and everyday nouns with the same ending are left out. An unknown word stays unopened.
+ */
+const READING = 'buscar consultar explorar filtrar listar mostrar regresar ver volver';
+const NOUNS_LIKE_INFINITIVES = new Set((READING + ' ' +
+  'callcenter granular alquiler altar auxiliar ayer azucar bazar calendar celular chofer circular cualquier curricular deber dolar ejemplar elixir escolar familiar haber hogar hospitalar lider ' +
+  'lugar lunar militar molecular mujer muscular nuclear papeler particular placer poder polar popular porvenir preliminar primer ser similar singular solar taller tercer titular ' +
+  'vehicular edgar escobar aguilar esther gaspar javier oscar omar pilar salazar walter ' +
+  'adviser affair barrier beer border borrower broker browser builder buyer career carrier center chair chapter character charter cluster computer consumer container ' +
+  'corner counter courier crawler customer dealer designer developer dinner dollar driver employer engineer ever explorer farmer filter finder folder follower footer freelancer ' +
+  'gender grammar header helper higher holder inner insurer invoicer lawyer layer leader learner ledger lender letter locker lower maker manager manufacturer member ' +
+  'master multiplier never newsletter number offer officer order other outer over owner paper partner passenger payer placeholder planner player poster power premier prayer ' +
+  'printer producer provider quarter radar reader recorder retailer reviewer router scanner scholar seller semester seminar sender server shareholder slider speaker stakeholder ' +
+  'sticker subscriber sugar summer super supplier teacher tender ticker tier tower tracker trader trainer transporter traveler under upper user viewer volunteer ' +
+  'voucher water weather webinar webmaster wholesaler winter worker writer year').split(' '));
+const ANY_INFINITIVE = /^[a-z]*[a-z][^aeiou]?[aei]r$/;
+const INFINITIVE_PRONOUN = /(?<=[aei]r)(?:se|(?:me|te|se|nos)?(?:lo|la|le)s?)$/;
+const PRONOUN_LOOKALIKES = new Set('burla carlos charla charlas charles diverse inverse karla merlo perla perlas sparse universe'.split(' '));
+/** English verbs by their ending: "escalate", "finalize", "certify". Everyday nouns and adjectives are left out. */
+const EN_VERB_ENDING = /(?:..ate|..i[sz]e|..ify)$/;
+const EN_ENDING_NOUNS = new Set(('affiliate aggregate alternate appropriate associate candidate certificate chocolate climate corporate debate delegate estate graduate immediate intermediate late ' +
+  'ultimate plate private rebate remate separate state syndicate tomate template ' +
+  'concise enterprise exercise expertise franchise merchandise noise otherwise paradise precise premise prize promise size wise spotify shopify').split(' '));
+/** "reissue", "unassign": a prefix does not make the verb harmless. */
+const EN_PREFIXED = new RegExp(`^(?:auto|re|un)(?:${EN_VERBS.join('|')}|charge|issue|play|queue|schedule)$`);
+/** Spanish gerunds. */
+const GERUND = /(?:..ando|..[iy]endo)$/;
+const GERUND_NOUNS = new Set('armando bando blando comando contrabando cuando dividendo estupendo fernando hernando orlando rolando tremendo'.split(' '));
+/** In bulk or by itself: whatever follows, it does not just show something. */
+const UNATTENDED = /masiv[ao]|automatic|^(?:bulk|recordatorios?|reminders?)$/;
+/** "Regularízalo", "Avísale", "Regístrate": the accent shows an order with its pronoun, whatever the verb. */
+const ACCENTED_ORDER = /[áéíóú]\p{L}*[ae](?:me|te|se|nos)?(?:lo|la|le)s?(?!\p{L})|[áéíóú]\p{L}*[ae](?:me|te|nos)(?!\p{L})/iu;
+const ACCENTED_NOUNS = /(?<!\p{L})(?:escándalo|óvalo|ángela|pétalo|sándalo|búfalo|vándalo)s?(?!\p{L})/giu;
+
+/** Accounts "por cobrar" and "por pagar" are sections, not orders. Valid only as a whole name or a whole path segment. */
+const RECEIVABLES = /^(?:(?:cuentas?|documentos?|facturas?|saldos?|importes?) )?por (?:cobrar|pagar)$/;
 
 const FORM_PREFIXES = ['agregar', 'anadir', 'cambiar', 'capturar', 'cargar', 'compartir', 'copiar', 'cotizar', 'crear', 'duplicar', 'editar', 'modificar', 'renombrar'];
 const FORM_WORDS = ['add', 'alta', 'change', 'clone', 'copy', 'create', 'duplicate', 'edit', 'modify', 'new', 'nueva', 'nuevo', 'rename'];
@@ -109,7 +152,7 @@ const EMBEDDED = new RegExp(`(?<!pr(?=elimin))(?<!(?:gr|m)(?=anul))(?:${EMBEDDED
 /** "clienteelimina": the same verbs closing a longer word. */
 const EMBEDDED_END = /(?:(?<!pr)elimin[ae]|suprime|purga|depura|desactiva|reenvia|rechaza|revoca|restablece|reinicia|ejecuta|notifica|transfiere|destruye|aprueba|timbra)$/;
 /** Several words that only act together. */
-const PHRASE = /(?:^| )(?:(?:log|power|shut|switch|turn) (?:down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|hacer (?:el )?corte|abrir (?:caja|turno|periodo|mes|ejercicio))(?: |$)/;
+const PHRASE = /(?:^| )(?:(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio))(?: |$)/;
 const CLITIC = /(?:me|se|(?<!n)te)?(?:lo|la|los|las)?$/;
 const EN_SUFFIX = /(?:all|it|me|now)$/;
 
@@ -130,18 +173,41 @@ function words(text: string): string[] {
     .toLowerCase().split(/[^a-z]+/).filter(Boolean);
 }
 
+function isInfinitive(word: string): boolean {
+  if (FORM.test(word) || PRONOUN_LOOKALIKES.has(word)) return false;
+  const base = word.replace(INFINITIVE_PRONOUN, '');
+  return base === 'dar' || (base.length > 3 && ANY_INFINITIVE.test(base) && !NOUNS_LIKE_INFINITIVES.has(base));
+}
+
 function isAction(word: string): boolean {
+  if (UNATTENDED.test(word) || isInfinitive(word) || (GERUND.test(word) && !GERUND_NOUNS.has(word)) ||
+    EN_PREFIXED.test(word) || (EN_VERB_ENDING.test(word) && !EN_ENDING_NOUNS.has(word) && !FORM.test(word))) return true;
   if (EXACT.has(word) || INFINITIVE.test(word) || GLUED.test(word) || EMBEDDED_END.test(word)) return true;
   const plain = word.replace(CLITIC, '');
   return (plain !== word && plain.length > 2 && EXACT.has(plain) && !ES_NOUNS.has(word)) || EXACT.has(word.replace(EN_SUFFIX, ''));
 }
 
 export function textRisk(text: string): LinkRisk | undefined {
-  const found = words(text);
+  // "Leer más" only opens a page; "leer" alone can mark something as read.
+  const found = words(text.replace(/(?<!\p{L})leer m[aá]s(?!\p{L})/giu, ' '));
   const joined = found.join('');
   if (LEGACY.test(visible(text).normalize('NFKC')) || LEGACY.test(joined) || EMBEDDED.test(joined) || PHRASE.test(found.join(' ')) ||
+    ACCENTED_ORDER.test(visible(text).normalize('NFKC').replace(ACCENTED_NOUNS, '')) ||
     found.some(isAction)) return 'ACTION_LINK_NOT_VISITED';
   return found.some(word => FORM.test(word)) ? 'FORM_LINK_NOT_VISITED' : undefined;
+}
+
+const isReceivables = (text: string) => RECEIVABLES.test(words(text).join(' '));
+
+/** The last segment of the address is that section and nothing before it is an action. */
+function isReceivablesAddress(pathname: string): boolean {
+  const segments = decoded(pathname).replace(/\/+$/, '').split('/');
+  return isReceivables(segments.pop() ?? '') && !textRisk(segments.join('/'));
+}
+
+/** Risk of an address when there is no visible name to compare it with. */
+export function addressRisk(pathname: string): LinkRisk | undefined {
+  return isReceivablesAddress(pathname) ? undefined : textRisk(decoded(pathname));
 }
 
 /** Same-origin script and style files keep the first filter only: pages need them to render. */
@@ -164,7 +230,7 @@ export function addressKey(pathname: string): string {
 export function isActionAddress(url: string): boolean {
   try {
     const { pathname, search, hash } = new URL(url, 'http://relative.invalid');
-    return [pathname, search, hash].some(part => textRisk(decoded(part)) === 'ACTION_LINK_NOT_VISITED');
+    return addressRisk(pathname) === 'ACTION_LINK_NOT_VISITED' || [search, hash].some(part => textRisk(decoded(part)) === 'ACTION_LINK_NOT_VISITED');
   }
   catch { return false; }
 }
@@ -179,7 +245,9 @@ function unreadable(text: string): boolean {
 export function linkRisk(pathname: string, { names, icons, behavior, unclear }: ObservedLinkName): LinkRisk | undefined {
   const text = names.join(' ');
   if (text.length > MAX_NAME) return 'UNCLEAR_LINK_NOT_VISITED';
-  const risk = [textRisk(pathname), ...names.map(textRisk)];
+  // "Cuentas por pagar" opens only when every visible name and the address are that section, and nothing else.
+  const receivables = names.length > 0 && names.every(isReceivables) && isReceivablesAddress(pathname);
+  const risk = receivables ? [] : [textRisk(pathname), ...names.map(textRisk)];
   if (risk.includes('ACTION_LINK_NOT_VISITED')) return 'ACTION_LINK_NOT_VISITED';
 
   // Icons and data-action are hints. They do not outweigh a name and an address that both say where the link leads.

@@ -52,6 +52,43 @@ describe('link classification', () => {
     expect(linkRisk('/a', named(word))).toBe('ACTION_LINK_NOT_VISITED');
   });
 
+  // General rules: none of these verbs is in the lists of the filter.
+  it.each([
+    'auditar clasificar endosar foliar gestionar homologar priorizar recaudar regularizar trasladar corregir interrumpir proteger recibir usuariohomologar',
+    'foliarlo endosarla auditarse foliando corrigiendo escalate finalize certify reissue unassign',
+    'reintentar desembolsar remitir reestructurar pausar correo-masivo remind retry resolve complete promote',
+  ].flatMap(line => line.split(' ')))('recognizes the unlisted action word %s', word => {
+    expect(textRisk(`/${word}`)).toBe('ACTION_LINK_NOT_VISITED');
+    expect(linkRisk('/a', named(word))).toBe('ACTION_LINK_NOT_VISITED');
+  });
+
+  it.each(['Realizar pago', 'Hacer pago', 'Envío masivo', 'Envío de recordatorios', 'Dispersión masiva', 'Pagos automáticos', 'Regularízalo', 'Fólialos', 'Avísale',
+    'Regístrate', 'Volver a enviar', 'Dar seguimiento', 'Leer', 'Write off'])('never opens a neutral address named %j', name => {
+    expect(linkRisk('/a', named(name))).toBe('ACTION_LINK_NOT_VISITED');
+  });
+
+  it.each(['Hogar', 'Lugar de entrega', 'Consultar saldo', 'Buscar', 'Filtrar', 'Ver todos', 'Calendar', 'Customer', 'Order', 'User', 'Newsletter', 'Taller', 'Titular',
+    'Debe y haber', 'Libro auxiliar', 'Template', 'Certificate', 'Enterprise', 'Comandos', 'Dividendo', 'Escándalo', 'Ángela', 'Carlos', 'Universe', 'Vista completa'])(
+    'does not mistake %j for a verb', name => {
+      expect(textRisk(name)).toBeUndefined();
+    });
+
+  it('opens accounts "por cobrar" and "por pagar" only when the whole name and the address are that section', () => {
+    const at = (path: string, ...names: string[]) => linkRisk(path, { names, icons: '', unclear: false });
+    for (const [path, name] of [['/cuentas-por-pagar', 'Cuentas por pagar'], ['/finanzas/cuentas_por_cobrar/', 'Cuentas por cobrar (12)'], ['/porPagar', 'Por pagar']]) {
+      expect(at(path, name)).toBeUndefined();
+      expect(isActionAddress(`http://localhost${path}`)).toBe(false);
+    }
+    expect(at('/cuentas-por-pagar', 'Cuentas por pagar', 'Pagar todas')).toBe('ACTION_LINK_NOT_VISITED');
+    expect(linkRisk('/cuentas-por-pagar', { ...named('Cuentas por pagar'), behavior: 'delete' })).toBeUndefined(); // Same rule as any other agreed section.
+    for (const [path, name] of [['/a', 'Cuentas por pagar'], ['/cuentas-por-pagar', 'Ver'], ['/cuentas-por-pagar', 'Pagar cuentas por pagar'], ['/cuentas-por-pagar', 'Pagar'],
+      ['/cuentas-por-pagar/pagar', 'Cuentas por pagar'], ['/cuentas-por-pagar/7', 'Cuentas por pagar'], ['/marcar-por-pagar', 'Por pagar'], ['/marcar/por-pagar', 'Por pagar'],
+      ['/%6darcar/por-pagar', 'Por pagar'], ['/pagar-cuentas-por-pagar', 'Cuentas por pagar'], ['/cuentas-por-pagar', 'Cuentas por pagar todas']]) {
+      expect(at(path, name), `${path} ${name}`).toBe('ACTION_LINK_NOT_VISITED');
+    }
+    for (const url of ['/cuentas-por-pagar/pagar', '/marcar/por-pagar', '/marcar-por-pagar', '/cuentas-por-pagar?accion=pagar', '/cuentas-por-pagar#pagar']) expect(isActionAddress(url)).toBe(true);
+  });
+
   it.each(['Suprimir registro', 'Purgar datos', 'Mandar correo', 'Timbrar factura', 'Bor\u00adrar', 'Bor\u200brar todo', 'E\u2060liminar', 'Ｂｏｒｒａｒ', 'B\u043errar'])(
     'does not open a neutral address named %j', name => {
       expect(linkRisk('/a', named(name))).toBeDefined();
@@ -185,8 +222,19 @@ describe('initial inventory over an application whose links act on GET', () => {
     'Vehículos|Envíos|Devoluciones|Garantías|Ayuda|Nuevo pedido|Importar datos|Cerrar caja|Sincronizar|Salir').split('|');
   const slug = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll(' ', '-');
 
+  it('opens 39 of the 40 sections of a financial menu', async () => {
+    const menu = ('Inicio|Cuentas por cobrar|Cuentas por pagar|Pagos|Cobranza|Dispersiones|Estados de cuenta|Solicitudes|Cancelaciones|Clientes|Créditos|Préstamos|Cartera|' +
+      'Cartera vencida|Amortizaciones|Tablas de amortización|Intereses|Comisiones|Tasas|Productos|Garantías|Avales|Buró de crédito|Expedientes|Contratos|Firmas|Facturas|' +
+      'Pólizas|Bancos|Conciliaciones|Movimientos|Depósitos|Retiros|Transferencias|Fondeo|Inversionistas|Reportes|Auditoría|Usuarios|Configuración').split('|');
+    const opened = new Set<string>();
+    for (const half of [menu.slice(0, 20), menu.slice(20)]) {
+      (await explore(() => `<nav>${half.map(name => `<a href="/${slug(name)}">${name}</a>`).join('')}</nav>`)).hits.forEach(hit => opened.add(hit.slice(5)));
+    }
+    expect(menu.filter(name => !opened.has(slug(name)))).toEqual(['Cancelaciones']);
+  }, 120000);
+
   it.each([['plain', ''], ['data-action', ' data-action="click->menu#select"'], ['icons', '']])(
-    'opens at least 44 of the 56 sections of an ordinary menu: %s', async (kind, attribute) => {
+    'opens at least 51 of the 56 sections of an ordinary menu: %s', async (kind, attribute) => {
       expect(sections).toHaveLength(56);
       const icon = kind === 'icons' ? '<i class="icon-save"></i>' : '';
       const opened = new Set<string>();
@@ -196,7 +244,7 @@ describe('initial inventory over an application whose links act on GET', () => {
         hits.forEach(hit => opened.add(hit.slice(5)));
       }
       opened.delete('');
-      expect(opened.size).toBeGreaterThanOrEqual(44);
+      expect(opened.size).toBeGreaterThanOrEqual(51);
       for (const action of ['importar-datos', 'cerrar-caja', 'sincronizar', 'salir', 'nuevo-pedido']) expect(opened).not.toContain(action);
     }, 120000);
 });

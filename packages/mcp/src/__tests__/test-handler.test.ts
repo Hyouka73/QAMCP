@@ -1,5 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -43,7 +43,7 @@ function createTempDir(prefix = 'qap-test-handler-'): string {
 }
 
 function fs_mkdtemp(prefix: string): string {
-  return os.tmpdir() + '/' + prefix + Math.random().toString(36).substring(2, 9);
+  return mkdtempSync(join(os.tmpdir(), prefix));
 }
 
 function initProject(targetUrl = 'http://127.0.0.1:8080'): string {
