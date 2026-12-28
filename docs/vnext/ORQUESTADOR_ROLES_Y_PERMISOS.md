@@ -124,6 +124,15 @@ Los estados son hecha, revertida, dudosa, no autorizada y rechazada por el siste
 
 En el archivo, ese caso conserva `not_run` y cuenta en `summary.not_run`: los estados y los conteos del formato no cambian. El dato nuevo es el campo opcional `operations`, con el recuento y `unverified_cases`. Quien lea solo `summary`, el resumen por módulo de `qap_status` o el visor sigue viendo `not_run`. Una ejecución guardada no se cambia: si el programa se corta, la siguiente llamada guarda una con lo que quedó en duda, y si después se aclara, guarda otra.
 
+### Al unir con `sprint-j/wip`
+
+Simulado el 2026-12-28 con `75d5bd1d`. Hay conflicto en cuatro archivos y en todos se conservan las dos partes:
+
+- `packages/mcp/src/handlers/conversational-case-workflow.ts`: la pregunta lleva «comprobación de pantalla» y también el aviso de que se sustituyen las otras comprobaciones.
+- `html-report.ts`, `markdown-report.ts` y `junit-report.ts`, en `packages/reporter/src/generators/`: el aviso de alcance estructural (`scope`) y el recuento de operaciones (`operations`). En JUnit, `skipped` sigue sumando los casos estructurales.
+
+Después de unir falta que el visor (`qap report --serve`) y el recuento por módulo distingan «Ejecutado sin comprobar».
+
 ### Diferencias con el diseño
 
 El resto de esta sección es el diseño aceptado. Al programarlo cambió esto:
