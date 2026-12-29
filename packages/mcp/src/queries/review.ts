@@ -7,7 +7,7 @@ import { movesMoney } from '../effects/read-guard.js';
 import { readGraphql, type GraphqlProblem, type GraphqlRead } from './graphql.js';
 import { changesMethod, choosesOperation, dateForm, describesRecord, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isSizePath, isSmallInteger, isTokenHeader,
   isTokenPath, isTokenValue, looksHarmful, readsOnly, textProblem } from './names.js';
-import { readForm, readJson, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
+import { boundaryOf, readForm, readJson, readParts, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
 
 /** Un envío que la propia página intentó hacer mientras QAP exploraba. */
 export interface PageWrite {
@@ -95,9 +95,11 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   if (Buffer.byteLength(body) > MAX_BYTES) no('demasiado_grande');
   if (body.includes('\uFFFD')) no('contenido_ilegible');
   const type = headers.find(([name]) => name === 'content-type')?.[1] ?? '';
-  const format = /^application\/json(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'json'
+  const boundary = boundaryOf(type);
+  const format = boundary !== undefined ? 'partes' : /^application\/json(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'json'
     : /^application\/x-www-form-urlencoded(?:\s*;\s*charset="?utf-8"?)?$/i.test(type) ? 'formulario' : no('contenido_ilegible');
-  const sent = format === 'json' ? readJson(body) : readForm(body);
+  // El separador cambia en cada envío: no cuenta para reconocerlo.
+  const sent = boundary !== undefined ? readParts(body, boundary) : format === 'json' ? readJson(body) : readForm(body);
   const leaves = [...readForm(url.search.slice(1)), ...sent];
   // El mismo campo en la dirección y en el contenido: no se sabe cuál lee el sistema.
   rejectRepeated(leaves);

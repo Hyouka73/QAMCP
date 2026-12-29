@@ -140,6 +140,24 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     expect(onDisk()).not.toContain([...secrets.values()][0].password);
   });
 
+  it('un formulario por partes sale igual que lo hizo la página, y nunca con un archivo', async () => {
+    const send = (extra = '') => `const f = new FormData(); f.append('page', '1'); f.append('per_page', '25'); f.append('filtros[estado]', 'secretisimo'); ${extra}
+      await fetch('/contratos/lista', { method: 'POST', headers: { 'x-csrf-token': ${JSON.stringify(TOKEN)} }, body: f }).then(async r => { document.body.append('llegó ' + await r.text()); }).catch(() => {});`;
+    script = send();
+    expect((await explore()).end).toMatchObject({ propuestas: 1, sin_ofrecer: 0 });
+    expect(hits).toEqual([]);
+    expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 1 });
+    expect(forms[0]).toContain('1. /contratos/lista (campos: page, per_page, filtros.estado)');
+    expect((await explore()).end).toMatchObject({ retiradas: [], sin_ofrecer: 0 });
+    expect(hits.map(hit => hit.path)).toEqual(['POST /contratos/lista']);
+    const boundary = /^multipart\/form-data; boundary=([\w-]+)$/.exec(hits[0].headers['content-type']!)![1];
+    expect(hits[0].body).toBe([['page', '1'], ['per_page', '25'], ['filtros[estado]', 'secretisimo']].map(([name, text]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${text}\r\n`).join('') + `--${boundary}--\r\n`);
+    hits.length = 0;
+    for (const extra of ["f.append('archivo', new Blob(['hola']), 'a.txt');", "f.append('archivo', new File([], ''));", "f.set('filtros[estado]', 'otro');", "f.append('cliente', '1');"]) { script = send(extra); await explore(); }
+    expect(hits).toEqual([]);
+    for (const secret of ['secretisimo', TOKEN]) expect(onDisk() + JSON.stringify(forms)).not.toContain(secret);
+  });
+
   it.each<[string, () => string]>([
     ['otro filtro', () => list({ filtros: { estado: 'otro', sucursal: 77123 } })], ['un campo más', () => list({ cliente: 1 })], ['un tamaño mayor', () => list({ per_page: 26 })],
     ['otra dirección', () => post('/pagos/lista', LIST)], ['un campo repetido', () => `await fetch('/contratos/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"page":1,"\\\\u0070age":2}' }).catch(() => {});`],

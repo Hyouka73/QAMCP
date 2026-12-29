@@ -34,7 +34,7 @@ Consecuencia aceptada: una lista que envía la fecha de hoy pedirá permiso otra
 - Otro dominio, formularios que navegan, avisos en segundo plano (`sendBeacon`), archivos y conexiones permanentes.
 - Direcciones que el filtro de acciones ya descarta, y direcciones con una parte que parezca un registro o una persona.
 - Peticiones con una contraseña conocida o descrita, con nombres de campo que no sean palabras corrientes, o de más de 64 KB.
-- Contenido que QAP no sabe leer entero. Solo se admiten JSON y formularios simples, sin campos repetidos.
+- Contenido que QAP no sabe leer entero. Solo se admiten JSON, formularios simples y formularios por partes (`multipart/form-data`) sin archivos, y sin campos repetidos.
 
 **Varias operaciones en una dirección (GraphQL y parecidos).** Cuenta la operación, no la dirección. Se analiza el documento completo: solo se ofrece si contiene una única operación de tipo `query`. Una `mutation`, una `subscription`, un lote o una consulta guardada de la que solo viaja el identificador se bloquean siempre, también si la persona las acepta.
 
@@ -100,6 +100,8 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 
 **Propuestas pendientes.** Explorar otra sección no borra lo que la anterior dejó por preguntar. Hay un tope de 20.
 
+**Formularios por partes.** Se leen solo si están escritos como los escribe un navegador: cada parte, un nombre y un texto de una línea. Un archivo, otra cabecera en una parte o algo fuera de ellas y el envío no se ofrece. Sus campos pasan las mismas reglas que el JSON. El separador cambia en cada envío y no cuenta para reconocerlo.
+
 **Retirar.** `retirar_consultas` quita una o todas; `revocar` sin efectos, el resto también. Se mira en la misma escritura que anota el envío, justo antes de que salga. Un envío que ya salió no se puede detener.
 
 **Nombres.** Una página puede usar un dato como nombre de campo. Solo se enseñan y guardan palabras que están en los archivos de código del propio sistema o en una lista corta fija. Si una no lo está, el envío no se ofrece.
@@ -110,5 +112,6 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 
 - Un sistema que genera su página en el servidor y no tiene archivos de código verá casi todo como nombre no reconocido.
 - Un campo que cambia en cada carga (un número de sesión de pantalla, la hora) impide reconocer el envío. No se deja libre.
+- Una lista de textos sin nombre (`["A","B"]`) o un objeto vacío no se ofrecen: no hay campos que enseñar a la persona. Algún desplegable puede quedar vacío.
 - Las fechas pueden abarcar cualquier periodo.
 - Un sistema que cambia algo y contesta 200 no se distingue de una consulta. Por eso decide la persona.

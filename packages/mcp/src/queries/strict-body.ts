@@ -5,7 +5,7 @@ export interface Leaf {
   readonly text: string;
 }
 export class UnreadableBody extends Error {
-  constructor(readonly code: 'contenido_ilegible' | 'campos_repetidos' | 'nombre_raro' | 'varias_operaciones' | 'demasiado_grande') { super(code); }
+  constructor(readonly code: 'contenido_ilegible' | 'campos_repetidos' | 'nombre_raro' | 'varias_operaciones' | 'demasiado_grande' | 'lleva_archivos') { super(code); }
 }
 const stop = (code: UnreadableBody['code']): never => { throw new UnreadableBody(code); };
 
@@ -13,7 +13,7 @@ const MAX_DEPTH = 8;
 const MAX_LEAVES = 300;
 /** Nombres corrientes. Uno raro podría llegar al sistema convertido en otro. */
 const NAME = /^[a-z_$][\w$-]{0,60}$/i;
-const checkedName = (name: string) => (NAME.test(name) && !/\d{4}/.test(name) && !/^(?:__proto__|constructor|prototype)$/i.test(name) ? name : stop('nombre_raro'));
+const checkedName = (name: string) => (NAME.test(name) && !/\d{4}/.test(name) && !/^(?:__proto__|constructor|prototype|_charset_)$/i.test(name) ? name : stop('nombre_raro'));
 // Muchos sistemas no distinguen «accion» de «Accion».
 const sameName = (name: string) => name.toLowerCase();
 
@@ -93,14 +93,48 @@ export function readForm(source: string): Leaf[] {
     const cut = pair.indexOf('=');
     if (cut < 1) stop('contenido_ilegible');
     const decode = (text: string): string => { try { return decodeURIComponent(text.replaceAll('+', ' ')); } catch { return stop('contenido_ilegible'); } };
-    const [name, text] = [decode(pair.slice(0, cut)), decode(pair.slice(cut + 1))];
-    const parts = /^([^[\]]+)((?:\[[^[\]]*\])*)$/.exec(name) ?? stop('nombre_raro');
-    const path = [checkedName(parts[1]), ...[...parts[2].matchAll(/\[([^\]]*)\]/g)].map(([, inner]) => (inner === '' || /^\d{1,3}$/.test(inner) ? inner || '0' : checkedName(inner)))];
-    if (path.length > MAX_DEPTH) stop('demasiado_grande');
-    if (leaves.push({ path, kind: 'texto', text }) > MAX_LEAVES) stop('demasiado_grande');
+    add(leaves, decode(pair.slice(0, cut)), decode(pair.slice(cut + 1)));
   }
   rejectRepeated(leaves);
   return leaves;
+}
+
+/** El separador de los navegadores: sin comillas ni nada detrás. */
+const BOUNDARY = /^multipart\/form-data; ?boundary=([\w-]{10,70})$/i;
+export const boundaryOf = (type: string): string | undefined => BOUNDARY.exec(type)?.[1];
+
+/**
+ * Lee un formulario por partes, solo si está escrito como lo escribe un navegador: así todos los sistemas leen lo mismo.
+ * Cada parte es un nombre y un texto. Un archivo, otra cabecera o algo fuera de las partes no se entiende.
+ */
+export function readParts(source: string, boundary: string): Leaf[] {
+  const end = `--${boundary}--`;
+  const inside = source.endsWith(`${end}\r\n`) ? source.slice(0, -end.length - 2) : source.endsWith(end) ? source.slice(0, -end.length) : stop('contenido_ilegible');
+  const leaves: Leaf[] = [];
+  if (inside === '') return leaves;
+  const [before, ...parts] = inside.split(`--${boundary}\r\n`);
+  if (before !== '' || !parts.length) stop('contenido_ilegible');
+  for (const part of parts) {
+    // El separador dentro de un texto podría abrir otra parte para el sistema.
+    if (part.includes(boundary) || !part.endsWith('\r\n')) stop('contenido_ilegible');
+    const cut = part.indexOf('\r\n\r\n');
+    const head = part.slice(0, Math.max(cut, 0));
+    if (/filename|content-type/i.test(head)) stop('lleva_archivos');
+    const name = /^Content-Disposition: form-data; name="([^"\\%\p{Cc}]+)"$/iu.exec(head)?.[1] ?? stop('contenido_ilegible');
+    const text = part.slice(cut + 4, -2);
+    if (/\p{Cc}/u.test(text)) stop('contenido_ilegible');
+    add(leaves, name, text);
+  }
+  rejectRepeated(leaves);
+  return leaves;
+}
+
+/** «filtros[estado]» es el campo «estado» dentro de «filtros». */
+function add(leaves: Leaf[], name: string, text: string): void {
+  const parts = /^([^[\]]+)((?:\[[^[\]]*\])*)$/.exec(name) ?? stop('nombre_raro');
+  const path = [checkedName(parts[1]), ...[...parts[2].matchAll(/\[([^\]]*)\]/g)].map(([, inner]) => (inner === '' || /^\d{1,3}$/.test(inner) ? inner || '0' : checkedName(inner)))];
+  if (path.length > MAX_DEPTH) stop('demasiado_grande');
+  if (leaves.push({ path, kind: 'texto', text }) > MAX_LEAVES) stop('demasiado_grande');
 }
 
 /** «a» y «a[b]» a la vez también son el mismo campo dos veces: uno tapa al otro. */

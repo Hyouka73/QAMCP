@@ -86,6 +86,55 @@ describe('lo que nunca se ofrece', () => {
   });
 });
 
+describe('formularios por partes', () => {
+  const B = '----WebKitFormBoundaryAbCdEf0123456789';
+  const part = (name: string, text: string, extra = '') => `--${B}\r\nContent-Disposition: form-data; name="${name}"${extra}\r\n\r\n${text}\r\n`;
+  const parts = (path: string, content: string, type = `multipart/form-data; boundary=${B}`): PageWrite => ({ ...json(path, content), headers: { 'content-type': type } });
+  const fields = (path: string, data: Record<string, string>, boundary = B) => {
+    const write = parts(path, Object.entries(data).map(([name, text]) => part(name, text)).join('') + `--${B}--\r\n`);
+    return { ...write, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, body: write.body!.replaceAll(B, boundary) };
+  };
+  const plain = { page: '1', per_page: '10', 'filtros[estado]': 'vigente', desde: '2026-01-01' };
+
+  it.each(['/fin/contract/list', '/creditaccount/requests/list', '/list/approval/page'])('ofrece %s con todos sus campos, sin valores', path => {
+    const found = offer(fields(path, { ...plain, 'columns[0][data]': 'estado', 'search[value]': '', _token: token }));
+    expect(found).toMatchObject({ address: path, fields: ['page', 'per_page', 'filtros.estado', 'desde', 'columns.data', 'search.value'], dates: ['desde'], sizes: { per_page: 10 } });
+    expect(JSON.stringify(found)).not.toMatch(/vigente|2026-01-01|Zk39|WebKit/);
+  });
+  it('reconoce el mismo envío con otro separador, otra página y otra fecha, y nada más', () => {
+    const accepted = fields('/contratos/lista', plain);
+    expect(passes(accepted, fields('/contratos/lista', { ...plain, page: '3', desde: '2026-02-01' }, '----WebKitFormBoundaryZz98765432101234'))).toBe(true);
+    for (const other of [{ ...plain, 'filtros[estado]': 'vencido' }, { ...plain, cliente: '4' }, { ...plain, per_page: '11' }, { page: '1', per_page: '10', desde: '2026-01-01' }]) expect(passes(accepted, fields('/contratos/lista', other))).toBe(false);
+    // Los mismos datos con otra escritura son otro envío.
+    expect(passes(accepted, form('/contratos/lista', 'page=1&per_page=10&filtros%5Bestado%5D=vigente&desde=2026-01-01'))).toBe(false);
+  });
+  it('pide lo mismo que al JSON', () => {
+    for (const [name, text] of [['accion', 'borrar'], ['tipo', '3'], ['eliminar', '1'], ['x', 'delete'], ['x', 'una frase cualquiera'], ['filtros', '{"eliminar":1}'], ['password', 'algo'], ['_method', 'DELETE'], ['mensaje', 'hola'],
+      ['x', '0x44454c455445'], ['idempotencyKey', 'abc'], ['_charset_', 'utf-7'], ['page', 'uno'], ['a.b', '1'], ['operations', '1']]) expect(problem(fields('/contratos/lista', { page: '1', [name]: text })), name).not.toBe('se ofrece');
+    expect(problem(fields('/contratos/borrar', plain))).toBe('parece_accion');
+    expect(problem(fields('/contratos/guardar_datos', plain))).not.toBe('se ofrece');
+    expect(problem(fields('/graphql', { query: '{ clientes { id } }' }))).toBe('graphql_ilegible');
+    expect(offer(fields('/contratos/lista', { page: '1', accion: 'listar' })).operations).toEqual([{ field: 'accion', value: 'listar' }]);
+  });
+  it.each([
+    ['un archivo', part('page', '1') + part('x', 'hola', '; filename="a.txt"')], ['un archivo sin nombre', part('x', '', '; filename=""')], ['un nombre de archivo con códigos', part('x', 'a', "; filename*=utf-8''a.txt")],
+    ['una parte con tipo', part('page', '1').replace('\r\n\r\n', '\r\nContent-Type: application/json\r\n\r\n')],
+  ])('nunca con %s', (_name, content) => { expect(problem(parts('/contratos/lista', content + `--${B}--\r\n`))).toBe('lleva_archivos'); });
+  it.each([
+    ['sin cerrar', part('page', '1')], ['algo antes', 'x\r\n' + part('page', '1') + `--${B}--\r\n`], ['algo después', part('page', '1') + `--${B}--\r\nx`], ['dos cierres', part('page', '1') + `--${B}--\r\n--${B}--\r\n`],
+    ['el separador dentro', part('page', '1') + part('x', `a\n--${B}`) + `--${B}--\r\n`], ['saltos sin retorno', (part('page', '1') + `--${B}--\r\n`).replaceAll('\r', '')],
+    ['otra cabecera', part('page', '1').replace('\r\n\r\n', '\r\nX-Otra: 1\r\n\r\n') + `--${B}--\r\n`], ['un segundo nombre', part('page', '1', '; name="borrar"') + `--${B}--\r\n`],
+    ['nombre sin comillas', part('page', '1').replace('"page"', 'page') + `--${B}--\r\n`], ['nombre con códigos', part('p%22age', '1') + `--${B}--\r\n`], ['varias líneas', part('page', '1') + part('q', 'a\r\nb') + `--${B}--\r\n`],
+    ['sin nombre', part('', '1') + `--${B}--\r\n`], ['parte vacía', `--${B}\r\n\r\n1\r\n--${B}--\r\n`],
+  ])('no se entiende: %s', (_name, content) => { expect(problem(parts('/contratos/lista', content))).toBe('contenido_ilegible'); });
+  it('un campo repetido, o un tipo que no es el del navegador', () => {
+    expect(problem(parts('/contratos/lista', part('page', '1') + part('Page', '2') + `--${B}--\r\n`))).toBe('campos_repetidos');
+    expect(problem({ ...fields('/contratos/lista', plain), url: scope.origin + '/contratos/lista?page=1' })).toBe('campos_repetidos');
+    const body = fields('/contratos/lista', plain).body;
+    for (const type of ['multipart/form-data', `multipart/form-data; boundary="${B}"`, `multipart/form-data; boundary=${B}; charset=utf-7`, `multipart/form-data; boundary=${B}; boundary=otro1234567`, `multipart/mixed; boundary=${B}`, 'multipart/form-data; boundary=otro1234567']) expect(problem(parts('/contratos/lista', body, type)), type).toBe('contenido_ilegible');
+  });
+});
+
 describe('lo que QAP no entiende entero', () => {
   it.each([
     'DELETE FROM creditos WHERE id=5', 'select nombre from clientes', 'DROP TABLE creditos', 'delete', 'x; borrar', 'DELETE/**/FROM creditos', '$out', 'db.creditos.remove({})', '<b>x</b>', 'https://otro.test/x',
