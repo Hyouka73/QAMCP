@@ -1,6 +1,7 @@
 import { SchemaValidator, type ServiceTestCaseRecord, type TCCase } from '@qap/shared';
 import { describe, expect, it } from 'vitest';
 
+import { hasBusinessAssertion, materializeReviewedCase } from '../handlers/conversational-case-workflow.js';
 import { priorCaseChanged, reusableCases, withPriorCases } from '../application/prior-cases.js';
 
 const A = '550e8400-e29b-41d4-a716-446655440001', B = '550e8400-e29b-41d4-a716-446655440002';
@@ -14,11 +15,11 @@ const ask = (proposal: Record<string, unknown>, cases = [earlier()]) =>
 const stepsOf = (value: ReturnType<typeof ask>) => ((value as { command: { proposals: Array<{ steps: Array<Record<string, unknown>> }> } }).command.proposals[0].steps);
 
 describe('casos que se apoyan en otro ya aprobado', () => {
-  it('toma los pasos guardados como preparación y espera lo que el otro caso comprobaba', () => {
+  it('toma los pasos guardados como preparación y conserva lo que el otro caso comprobaba', () => {
     const steps = stepsOf(ask({ casos_previos: [A] }));
     expect(steps).toEqual([
       { type: 'navigate', url: 'http://127.0.0.1/creditos', prior_case: `${A}@2` },
-      { type: 'waitFor', selector: 'h1:has-text("Créditos \\"activos\\"")', prior_case: `${A}@2` },
+      { type: 'waitFor', selector: 'h1', assertion_type: 'contains', expected: 'Créditos "activos"', prior_case: `${A}@2` },
       ...own,
     ]);
     expect(new SchemaValidator().validateTcCase({ _version: '1', id: B, name: 'Ver el saldo', steps }).valid).toBe(true);
@@ -32,9 +33,34 @@ describe('casos que se apoyan en otro ya aprobado', () => {
   });
 
   it('recorre una sola vez lo que comparten dos casos previos', () => {
-    const second = earlier({ case_id: B, version: 1, steps: [{ type: 'navigate', url: '/a', prior_case: `${A}@2` }, { type: 'navigate', url: '/b' }] });
+    const second = earlier({ case_id: B, version: 1, steps: [...stepsOf(ask({ casos_previos: [A] })).slice(0, 2), { type: 'navigate', url: '/b' }] as never });
     expect(stepsOf(ask({ casos_previos: [A, B] }, [earlier(), second])).map(step => step.url).filter(Boolean))
       .toEqual(['http://127.0.0.1/creditos', '/b', 'http://127.0.0.1/creditos/7']);
+  });
+
+  it.each([
+    [{ selector: '.error', assertion_type: 'not_visible' }], [{ selector: '.error', assertion_type: 'not_exists' }], [{ selector: '#saldo', assertion_type: 'equals', expected: '100' }],
+    [{ selector: 'tbody tr', assertion_type: 'count', expected_count: 3 }], [{ selector: '#a', assertion_type: 'attribute', attribute_name: 'href', expected: '/x' }],
+    [{ selector: 'a, b', assertion_type: 'contains', expected: 'x' }], [{ selector: 'h1' }], [{ selector: 'h1', timeout: 9000 }],
+  ])('conserva entera la comprobación %j, sin que cuente como propia', check => {
+    const steps = stepsOf(ask({ casos_previos: [A] }, [earlier({ steps: [{ type: 'assert', ...check }] as never })]));
+    expect(steps).toEqual([{ assertion_type: 'visible', ...check, type: 'waitFor', prior_case: `${A}@2` }, ...own]);
+    expect(hasBusinessAssertion(steps.slice(0, 1), String((check as { expected?: string }).expected ?? 'x'))).toBe(false);
+    expect(new SchemaValidator().validateTcCase({ _version: '1', id: B, name: 'x', steps }).valid).toBe(true);
+    expect(materializeReviewedCase({ ...earlier(), steps }, 'creditos').steps).toEqual(steps);
+  });
+
+  it('repite los pasos compartidos si hay otros en medio, porque la pantalla ya es otra', () => {
+    const C = '550e8400-e29b-41d4-a716-446655440003', mark = `${A}@2`;
+    const start = [{ type: 'navigate', url: '/a' }, { type: 'click', selector: '#abrir' }];
+    const shared = start.map(step => ({ ...step, prior_case: mark }));
+    const cases = [earlier({ steps: start }), earlier({ case_id: B, version: 1, steps: [...shared, { type: 'navigate', url: '/b' }] as never }),
+      earlier({ case_id: C, version: 1, steps: [...shared, { type: 'click', selector: '#guardar' }] as never })];
+    const walk = (...ids: string[]) => stepsOf(ask({ casos_previos: ids }, cases)).slice(0, -own.length).map(step => step.url ?? step.selector);
+    expect(walk(A, C)).toEqual(['/a', '#abrir', '#guardar']);
+    expect(walk(A, B, C)).toEqual(['/a', '#abrir', '/b', '/a', '#abrir', '#guardar']);
+    expect(walk(B, A)).toEqual(['/a', '#abrir', '/b', '/a', '#abrir']);
+    expect(walk(A, A)).toEqual(['/a', '#abrir']);
   });
 
   it.each([

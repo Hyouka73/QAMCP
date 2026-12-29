@@ -42,6 +42,9 @@ const SCREEN = new Set((
   'nueva ultima proxima otra interna externa maxima minima financiera secundaria moratoria'
 ).split(' '));
 
+/** They are part of a name as well: "de la rosa". */
+const LINKS = new Set('a al con de del e el en entre la las lo los no o para por segun sin sobre su sus u un una y ya and by for from in new of on or the to with'.split(' '));
+
 /** Plurals of the list that are also a surname. */
 const SURNAMES = new Set(['cortes', 'dias']);
 
@@ -61,6 +64,10 @@ const couldBeScreen = (text: string) => text.length >= 2 && text.length <= 90 &&
 
 /** Every word is of the fixed list, so it cannot name a person whatever the page does with it. */
 export const isPlainScreenText = (text: string): boolean => couldBeScreen(text) && (text.match(/[\p{L}\p{M}]+/gu) ?? []).every(isScreenWord);
+
+/** Some word is of the fixed list, or it is an acronym: "buro-de-credito", "altaClientes", "pld". */
+export const namesScreenPart = (part: string): boolean => (part.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').match(/[\p{L}\p{M}]{2,}/gu) ?? [])
+  .some(word => !LINKS.has(plain(word)) && (isScreenWord(word) || !/[aeiou]/.test(plain(word))));
 
 /**
  * Whole texts that the system wrote in its script files. The loose words do not count: a library brings names of cities

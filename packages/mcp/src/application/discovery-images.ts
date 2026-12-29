@@ -5,15 +5,15 @@ import { imageFolder, type DiscoveryDossierCanonical } from './discovery-dossier
 import { atomicWritePrivateFile, resolveContainedPath } from './safe-storage.js';
 
 const IMAGES = '.qa/discovery/imagenes';
-const IGNORED = 'discovery/';
+const IGNORED = ['discovery/', 'observaciones/'];
 
 /** What is explored describes a system of the person: it stays on this machine, also in projects created before this rule. */
 export function keepDiscoveryOutOfGit(root: string): void {
   const file = resolveContainedPath(root, '.qa/.gitignore');
   const current = existsSync(file) ? readFileSync(file, 'utf8') : 'executions/\ncache/\n';
   // Last, so an earlier exception does not bring it back.
-  if (current.split(/\r?\n/).map(line => line.trim()).filter(Boolean).at(-1) === IGNORED) return;
-  atomicWritePrivateFile(file, Buffer.from(`${current}${current === '' || current.endsWith('\n') ? '' : '\n'}${IGNORED}\n`));
+  if (current.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-IGNORED.length).join() === IGNORED.join()) return;
+  atomicWritePrivateFile(file, Buffer.from(`${current}${current === '' || current.endsWith('\n') ? '' : '\n'}${IGNORED.join('\n')}\n`));
 }
 
 /** A section that has no safe image today does not keep the one of another day. */

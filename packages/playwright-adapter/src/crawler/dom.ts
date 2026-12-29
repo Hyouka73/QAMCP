@@ -17,10 +17,22 @@ export async function extractDom(page: Page, limit: number) {
       'datetime-local', 'month', 'week', 'checkbox', 'radio', 'file', 'hidden', 'submit', 'reset', 'button',
       'color', 'range', 'image']);
     const labels = new Set(['home', 'about', 'contact', 'help', 'search', 'inicio', 'ayuda', 'contacto', 'buscar']);
+    // The name of the person who is signed in: in their own block, in the link to their profile, or opening the menu that holds the way out.
+    const SESSION = /log-?out|sign-?out|salir|cerrar[-_ ]?sesi|perfil|profile|mi[-_ ]?cuenta|my[-_ ]?account/i;
+    const accountOf = (el: Element): boolean => {
+      for (let at: Element | null = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
+        if (/(?:^|[-_\s])(?:user|usuario|profile|perfil|avatar|account)(?:$|[-_\s])/i.test((at.getAttribute('class') ?? '') + ' ' + at.id) &&
+          !at.querySelector('main,[role="main"],table')) return true;
+      }
+      const says = (node: Element) => SESSION.test((node.textContent ?? '') + ' ' + (node.getAttribute('href') ?? ''));
+      const href = el.getAttribute('href')?.trim() ?? '';
+      if (href && !href.startsWith('#') && !/^javascript:/i.test(href)) return says(el);
+      return Array.from((el.closest('li,details,.dropdown') ?? el.parentElement)?.querySelectorAll('a,button') ?? []).some(says);
+    };
     const forms = Array.from(document.forms).slice(0, limit);
     const nodes = document.querySelectorAll('a[href],button,input,select,textarea,form,[role],dialog');
     const controls: ObservedControl[] = [];
-    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; menu: boolean; part?: 'seccion' | 'rastro'; row: boolean; hash: string; text: string; name: ObservedLinkName }> = [];
+    const links: Array<{ href: string; control_index: number; label?: string; download: boolean; navigation: number; place?: ObservedLinkPlace; menu: boolean; part?: 'seccion' | 'rastro'; row: boolean; account: boolean; hash: string; text: string; name: ObservedLinkName }> = [];
     const MENU = 'nav,aside,[role="navigation"],[role="menu"],[role="menubar"],[role="tree"]';
     // Many systems build the menu with plain blocks and only its class tells.
     const named = Array.from(document.querySelectorAll('div,ul,ol,section,header')).filter(node =>
@@ -92,7 +104,7 @@ export async function extractDom(page: Page, limit: number) {
       const place: ObservedLinkPlace | undefined = acts || row ? undefined : visibility !== 'visible' ? inMenu || menuOf(el) ? 'menu_plegado' : undefined
         : inMenu ? 'menu' : el.closest('main,[role="main"]') ? 'contenido' : 'pagina';
       const hash = el.getAttribute('href')?.includes('#') ? el.hash : '';
-      links.push({ href: el.href, control_index: control.index, row, part: partOf(el), menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,
+      links.push({ href: el.href, control_index: control.index, row, account: accountOf(el), part: partOf(el), menu: menuOf(el) && !control.disabled && el.closest('[inert]') === null,
         // A link to a part of this same page leads nowhere new.
         hash: hash.length > 1 && document.getElementById(hash.slice(1)) ? '' : el.getAttribute('href')?.trim() === '#' ? '#' : hash,
         download: el.hasAttribute('download'),
@@ -126,7 +138,7 @@ export async function extractDom(page: Page, limit: number) {
     const CODE = /^(?:on(?:click|mousedown|pointerdown|keydown)$|\(click\)|@click|ng-click|x-on:click|v-on:click|jsaction|hx-|routerlink|ng-reflect-router-link|data-(?:href|url|route|target|toggle|bs-toggle)$)/i;
     const pointer = (node: Element | null) => { try { return node !== null && getComputedStyle(node).cursor === 'pointer'; } catch { return false; } };
     const recorded = new Set<Element>();
-    const items: Array<{ name: string; kind: UnopenedMenuItem['kind'] }> = [];
+    const items: Array<{ name: string; account: boolean; kind: UnopenedMenuItem['kind'] }> = [];
     let unopened = 0;
     let outside = 0;
     const all = document.body ? document.body.querySelectorAll('*') : [];
@@ -160,7 +172,7 @@ export async function extractDom(page: Page, limit: number) {
       const label = text(el).replace(/\s+/g, ' ').trim() || (el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '').replace(/\s+/g, ' ').trim();
       const folds = tag === 'summary' || [el, ...Array.from(el.children)].some(node => node.hasAttribute('aria-expanded') || node.hasAttribute('aria-haspopup')) ||
         (el.matches(ITEM) && el.querySelector('ul,ol,[role="menu"],[role="group"]') !== null);
-      items.push({ name: partOf(el) === 'rastro' ? '' : label.slice(0, 120), kind: folds ? 'desplegable' : 'sin_direccion' });
+      items.push({ name: partOf(el) === 'rastro' ? '' : label.slice(0, 120), account: accountOf(el), kind: folds ? 'desplegable' : 'sin_direccion' });
     }
     // Some systems answer 200 and say it on the page. The whole title has to say it: "Accesos denegados" can be a report.
     const DENIED = /^(?:error )?(?:403 )?(?:permisos? insuficientes?|sin permisos?(?: suficientes?)?|(?:acceso|permiso) (?:denegado|restringido|no autorizado)|no autorizado|(?:usted )?no (?:tienes?|cuentas? con) (?:los )?(?:permisos?|acceso|autorizacion)(?: (?:suficientes?|necesarios?))?(?: (?:para|a) .{1,80})?|access denied|permission denied|forbidden|(?:insufficient|not enough) permissions?|(?:you are )?not authorized|unauthorized|you (?:do not|don t) have (?:permission|access)(?: to .{1,80})?)$/;

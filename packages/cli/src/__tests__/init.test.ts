@@ -101,6 +101,7 @@ describe('Suite de Comandos CLI Init', () => {
       expect(content).toContain('executions/');
       expect(content).toContain('cache/');
       expect(content).toContain('discovery/');
+      expect(content).toContain('observaciones/');
       expect(content).not.toContain('modules/');
       expect(content).not.toContain('project/');
     });

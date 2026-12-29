@@ -243,8 +243,10 @@
           },
           {
             "if": {
-              "properties": { "type": { "const": "assert" } },
-              "required": ["type"]
+              "anyOf": [
+                { "properties": { "type": { "const": "assert" } }, "required": ["type"] },
+                { "properties": { "type": { "const": "waitFor" } }, "required": ["type", "prior_case", "assertion_type"] }
+              ]
             },
             "then": {
               "required": ["selector", "assertion_type"],
@@ -273,7 +275,8 @@
           {
             "if": {
               "properties": { "type": { "const": "waitFor" } },
-              "required": ["type"]
+              "required": ["type"],
+              "not": { "required": ["prior_case", "assertion_type"] }
             },
             "then": {
               "oneOf": [

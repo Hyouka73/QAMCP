@@ -10,6 +10,7 @@ import type { McpInvocationContext } from '../dispatcher.js';
 import { binding, result, type StateDependencies } from '../handlers/state-services.js';
 
 import type { QapApplicationService } from './application-service.js';
+import { keepDiscoveryOutOfGit } from './discovery-images.js';
 import type { DiscoveryDossierView, DiscoveryRevisionRecord } from './discovery-dossier.js';
 import { inventoryName, selectInitialInventory } from './initial-inventory.js';
 
@@ -159,6 +160,7 @@ export async function observePendingCases(root: string, moduleName: string, deps
   const casos = cases.map(item => compare(item, inventory, pages));
   const id = `obs_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const registro = `${FOLDER}/${id}.json`;
+  keepDiscoveryOutOfGit(root);
   await new FileSystemStorage({ rootDir: root }).writeJson(registro, { _version: '1', id, modulo: module.key, inicio: startedAt,
     fin: new Date().toISOString(), estado: 'observado_por_confirmar', aviso: OBSERVED_NOTICE, casos });
   return result({ status: 'completed', code: 'observed_to_confirm', functional_verdict: 'indeterminate', module: module.key, registro,

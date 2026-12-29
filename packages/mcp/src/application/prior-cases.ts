@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { ServiceTestCaseRecord, TCCase } from '@qap/shared';
 
 /**
@@ -10,15 +12,15 @@ const APPROVED = new Set(['approved', 'pass', 'fail', 'not_run', 'technical_erro
 const MAX_STEPS = 100;
 const isReusable = (item: ServiceTestCaseRecord): boolean => Boolean(item.confirmed_at) && APPROVED.has(item.conformity_status) && item.steps.length > 0;
 
-/** What the earlier case checked is only waited for: checking it again would count it as tested. */
+/**
+ * What the earlier case checked still has to be true, exactly as it was approved: otherwise the test would start from another
+ * place. It is saved as a wait that carries the check, so nothing that looks for the checks of this case counts it.
+ */
 function asPreparation(step: Step, source: string): Step[] {
   const prior_case = typeof step.prior_case === 'string' ? step.prior_case : source;
   if (step.type === 'screenshot') return [];
   if (step.type !== 'assert') return [{ ...step, prior_case }];
-  if (typeof step.selector !== 'string' || ['not_visible', 'not_exists'].includes(String(step.assertion_type))) return [];
-  const text = ['contains', 'equals'].includes(String(step.assertion_type)) && typeof step.expected === 'string' && !/,|>>/.test(step.selector)
-    ? `:has-text(${JSON.stringify(step.expected)})` : '';
-  return [{ type: 'waitFor', selector: step.selector + text, prior_case }];
+  return [{ ...step, type: 'waitFor', assertion_type: step.assertion_type ?? 'visible', prior_case }];
 }
 
 function unmarked(step: unknown): unknown {
@@ -38,14 +40,14 @@ export function withPriorCases(command: Record<string, unknown>, cases: readonly
     const own = Array.isArray(proposal.steps) ? proposal.steps as Step[] : [];
     if (!own.length) return blocked('own_steps_required', 'El caso necesita sus propios pasos, además de los previos.');
     const steps: Step[] = [];
-    const included = new Set<unknown>();
     for (const id of ids) {
       const earlier = cases.find(item => item.case_id === id);
       if (!earlier || !isReusable(earlier) || id === proposal.case_id) return blocked('previous_case_not_available', 'Uno de los casos previos no existe o no está aprobado en este proyecto.');
       const source = `${earlier.case_id}@${earlier.version}`;
-      const added = earlier.steps.flatMap(step => asPreparation(step, source)).filter(step => !included.has(step.prior_case));
-      added.forEach(step => included.add(step.prior_case));
-      steps.push(...added);
+      const added = earlier.steps.flatMap(step => asPreparation(step, source));
+      // Only when everything walked so far is how this case begins. With anything in between, the screen is another one.
+      const walked = steps.length <= added.length && steps.every((step, index) => isDeepStrictEqual(step, added[index]));
+      steps.push(...walked ? added.slice(steps.length) : added);
     }
     // Only QAP says which steps are preparation. Otherwise a failure could be passed off as a block.
     steps.push(...own.map(step => unmarked(step) as Step));

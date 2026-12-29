@@ -2189,7 +2189,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
 
           if (!existsSync(gitignorePath)) {
-            writeFileSync(gitignorePath, '# Generado automáticamente por QAP\nexecutions/\ncache/\ndiscovery/\n', 'utf-8');
+            writeFileSync(gitignorePath, '# Generado automáticamente por QAP\nexecutions/\ncache/\ndiscovery/\nobservaciones/\n', 'utf-8');
           }
 
           if (!existsSync(lifecyclePath)) {

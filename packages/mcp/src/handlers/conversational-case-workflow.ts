@@ -124,7 +124,8 @@ function normalizeStepsForProposal(
 /** Project the reviewed service record into the runner's canonical case format. */
 export function materializeReviewedCase(tc: ServiceTestCaseRecord, module: string): TCCase {
   const steps = tc.steps.map(step => {
-    if (step.type !== 'waitFor' || !step.selector || step.timeout === undefined) return step;
+    // The check of an earlier case keeps the time it was approved with.
+    if (step.type !== 'waitFor' || !step.selector || step.timeout === undefined || (step.prior_case && step.assertion_type)) return step;
     const { timeout: _timeout, ...normalized } = step;
     return normalized;
   }) as TCCase['steps'];

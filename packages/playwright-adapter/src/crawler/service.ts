@@ -14,7 +14,7 @@ import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
 import { PageData, takeSnapshot } from './page-snapshot.js';
-import { ScreenTexts } from './screen-words.js';
+import { isPlainScreenText, namesScreenPart, ScreenTexts } from './screen-words.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits, sectionAssetLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -183,6 +183,17 @@ export class BlackBoxCrawler {
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
     const pageData = new PageData();
     const screenTexts = new ScreenTexts();
+    const isScreenText = (text: string) => isPlainScreenText(text) || screenTexts.has(text);
+    /** The name that may be the one of the person who is signed in is written down only if it is a text of the screen. */
+    const menuName = (link: { text: string; name: { names: readonly string[] }; account: boolean }) => {
+      const name = link.text || link.name.names[0];
+      return name && link.account && !isScreenText(name) ? undefined : name;
+    };
+    /** "/clientes/rosalba" in a common submenu: nothing in its name nor in its address says that it is a section. */
+    const mayBeRecord = (link: { text: string }, url: URL) => {
+      if (isScreenText(link.text)) return false;
+      try { return decodeURIComponent(url.pathname).split('/').filter(Boolean).slice(1).some(part => refused.names.showPart(part) !== part && !namesScreenPart(part)); } catch { return true; }
+    };
     /** One for each section, the last one for the section that is open. */
     const assetBudgets = [emptyBudget()];
     const dataBudget = emptyBudget();
@@ -496,7 +507,7 @@ export class BlackBoxCrawler {
           // The menu names the sections of the system. Any other link is compared with them.
           if (inventory) for (const link of dom.links) {
             if (link.part !== 'seccion') continue;
-            try { const url = new URL(link.href); if (url.origin === target.origin && publicPath(url)) refused.names.learnSection(url.pathname); } catch { /* Not an address. */ }
+            try { const url = new URL(link.href); if (url.origin === target.origin && publicPath(url) && !mayBeRecord(link, url)) refused.names.learnSection(url.pathname); } catch { /* Not an address. */ }
           }
           const candidates = new Map<string, number>();
           // One risky name is enough, even if another link to the same address looks harmless.
@@ -524,7 +535,7 @@ export class BlackBoxCrawler {
             const shown = name && !/\d{4}|@/.test(name) ? redact(name).slice(0, 120) : undefined;
             unopened.items.push({ kind, ...(shown ? { name: shown } : {}), ...(name && addressRisk(name) === 'ACTION_LINK_NOT_VISITED' ? { action: true } : {}) });
           };
-          if (inventory) for (const item of dom.unopened.items) leaveOut(item.name, item.kind, false);
+          if (inventory) for (const item of dom.unopened.items) leaveOut(item.account && !isScreenText(item.name) ? undefined : item.name, item.kind, false);
           for (const link of dom.links) {
             let linked: URL;
             try { linked = new URL(link.href); linked.hash = ''; linked = parseUrl(linked.href); }
@@ -537,10 +548,10 @@ export class BlackBoxCrawler {
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const samePage = linked.href === current.href;
-            if (inventory && link.menu && samePage && link.hash) leaveOut(link.part === 'rastro' ? undefined : link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
+            if (inventory && link.menu && samePage && link.hash) leaveOut(link.part === 'rastro' ? undefined : menuName(link), link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
             const candidate = inventory && link.row ? record(linked.href, item.depth + 1) : recordNavigation(linked, item.depth + 1);
             if (inventory && !link.row && link.part !== 'rastro' && linked.origin === target.origin && printable(linked)) {
-              const name = link.text || link.name.names[0];
+              const name = menuName(link);
               // "/clientes/17" is one record: its name may belong to a person.
               if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
               if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
@@ -576,7 +587,7 @@ export class BlackBoxCrawler {
               : candidate.observed_public_pathname !== undefined && (candidate.link_place !== undefined || permitted);
             if (inventory && link.menu && !samePage && !offered) {
               const kind = linked.origin !== target.origin ? 'otro_sitio' : linked.search ? 'con_parametros' : 'no_publicable';
-              leaveOut(kind === 'no_publicable' || link.part === 'rastro' ? undefined : link.text || link.name.names[0], kind);
+              leaveOut(kind === 'no_publicable' || link.part === 'rastro' ? undefined : menuName(link), kind);
             }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });

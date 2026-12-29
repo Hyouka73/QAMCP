@@ -24,14 +24,14 @@ describe('imágenes de la exploración', () => {
     keepDiscoveryOutOfGit(root);
     const after = readFileSync(file, 'utf8');
     expect(after.startsWith(before)).toBe(true);
-    expect(after.trimEnd().split('\n').at(-1)).toBe('discovery/');
+    expect(after.trimEnd().split('\n').slice(-2)).toEqual(['discovery/', 'observaciones/']);
     keepDiscoveryOutOfGit(root);
     expect(readFileSync(file, 'utf8')).toBe(after);
   });
 
   it('lo crea si falta', () => {
     keepDiscoveryOutOfGit(root);
-    expect(readFileSync(join(root, '.qa/.gitignore'), 'utf8')).toBe('executions/\ncache/\ndiscovery/\n');
+    expect(readFileSync(join(root, '.qa/.gitignore'), 'utf8')).toBe('executions/\ncache/\ndiscovery/\nobservaciones/\n');
   });
 
   it('borra la imagen anterior de una sección que hoy no tiene una segura', () => {

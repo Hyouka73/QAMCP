@@ -65,6 +65,66 @@ describe('snapshot of a section', () => {
     expect(snapshot.image).toBeDefined();
   });
 
+  const WHO = 'Rosalba Zepeda $ 48,250.00';
+  const shadow = (host: string, inner = `<p>${WHO}</p>`) => `<script>document.querySelector('${host}').attachShadow({mode:'open'}).innerHTML=${JSON.stringify(inner)}</script>`;
+  it.each([
+    ['loose text in a submenu', `<nav><ul><li>Clientes<ul>${WHO}</ul></li></ul></nav>`],
+    ['a block in a submenu', `<nav><ul><li>Clientes<ul><div>${WHO}</div></ul></li></ul></nav>`],
+    ['a group in an item of the menu', `<nav><div role="menuitem">Clientes<div role="group"><span>${WHO}</span></div></div></nav>`],
+    ['a menu inside a button of the menu', `<nav><button>Clientes<span role="menu">${WHO}</span></button></nav>`],
+    ['an open list in a label', `<label>Oficina<select size="3"><option>${WHO}</option></select></label>`],
+    ['a list of several in a label', `<label>Oficina<select multiple><optgroup label="${WHO}"><option label="${WHO}">x</option></optgroup></select></label>`],
+    ['an open list whose options have their own color', `<style>option{color:red!important;-webkit-text-fill-color:red!important}</style><label>Oficina<select size="3"><option>${WHO}</option></select></label>`],
+    ['a long field in a label', `<label>Nota<textarea>${WHO}</textarea></label>`],
+    ['a component in a button', `<button>Guardar<x-uno></x-uno></button>${shadow('x-uno')}`],
+    ['a component in a title', `<h2>Clientes<x-uno></x-uno></h2>${shadow('x-uno')}`],
+    ['a component in the menu', `<nav><a href="/c">Clientes<x-uno></x-uno></a></nav>${shadow('x-uno')}`],
+    ['a component in a column', `<table><tr><th>Nombre<x-uno></x-uno></th></tr></table>${shadow('x-uno')}`],
+    ['a component inside another', `<h2>Clientes<x-uno></x-uno></h2>${shadow('x-uno', '<h3>Saldo<x-dos></x-dos></h3>')}<script>document.querySelector('x-uno').shadowRoot.querySelector('x-dos').attachShadow({mode:'open'}).innerHTML='<b>${WHO}</b>'</script>`],
+    ['a title that is itself a component', `<h2 id="t">Clientes</h2>${shadow('#t', `<slot></slot><i>${WHO}</i>`)}`],
+    ['a style that is shown as text', `<h2>Clientes<style style="display:block">/* ${WHO} */</style></h2>`],
+  ])('covers %s and keeps the name around it', async (_name, html) => {
+    const { snapshot, page, shown } = await look('<h1>Pantalla</h1>' + html);
+    expect(snapshot.image).toBeDefined();
+    expect(shown).not.toMatch(/Rosalba|48,250/);
+    const inSight = await page.evaluate(() => {
+      const found: string[] = [];
+      const visit = (root: Document | ShadowRoot) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const parent = walker.currentNode.parentElement;
+          if (!parent || (parent.tagName !== 'SCRIPT' && parent.getClientRects().length > 0 && getComputedStyle(parent).visibility === 'visible')) found.push(walker.currentNode.textContent ?? '');
+        }
+        for (const el of Array.from(root.querySelectorAll('*'))) {
+          if (el.shadowRoot) visit(el.shadowRoot);
+          if (el.matches('option,optgroup') && getComputedStyle(el).webkitTextFillColor !== 'rgba(0, 0, 0, 0)') found.push(el.getAttribute('label') ?? '');
+        }
+      };
+      visit(document);
+      return found.join(' ');
+    });
+    expect(inSight).not.toMatch(/Rosalba|48,250/);
+    expect(inSight).toMatch(/Clientes|Oficina|Nota|Guardar|Nombre/);
+  });
+
+  it.each([
+    ['a text painted by the style sheet', `<style>#x::before{content:"${WHO}"!important}</style><p id="x"></p>`, true],
+    ['a photo painted by the style sheet', '<style>#x{background-image:url(/foto.png)!important;width:200px;height:200px}</style><div id="x"></div>', true],
+    ['a photo in the place of a block', '<style>#x{content:url(/foto.png)!important}</style><div id="x"></div>', true],
+    ['a photo in the place of a block that nothing can cover', '<div style="content:url(/foto.png)!important">x</div>', false],
+    ['the shadow of a field', '<style>#x{text-shadow:0 0 1px red!important;-webkit-text-stroke:1px red!important}</style><input id="x" value="Persona">', true],
+    ['a photo that nothing can cover', '<div style="background-image:url(/foto.png)!important;width:200px;height:200px"></div>', false],
+    ['the shadow of a field that nothing can cover', '<input style="text-shadow:0 0 1px red!important" value="Persona">', false],
+    ['a text painted above everything', `<style>@layer a{#x::before{content:"${WHO}"!important}}</style><p id="x"></p>`, false],
+    ['the marks of a list', `<style>@counter-style z{system:cyclic;symbols:"${WHO}"}li{list-style:z}</style><ul><li></li></ul>`, true],
+  ])('is not fooled by important styles: %s', async (_name, html, covered) => {
+    const { snapshot, page } = await look('<h1>Pantalla</h1>' + html);
+    expect(snapshot.image !== undefined).toBe(covered);
+    if (covered) expect(await page.evaluate(() => { const el = document.querySelector('#x,li')!; const style = getComputedStyle(el);
+      return [getComputedStyle(el, '::before').content.replace(/^none$/, '""'), style.backgroundImage, style.textShadow, getComputedStyle(el, '::marker').color.replace(/^rgb\(.*/, el.matches('li') ? 'a la vista' : 'rgba(0, 0, 0, 0)')]; }))
+      .toEqual(['""', 'none', 'none', 'rgba(0, 0, 0, 0)']);
+  });
+
   it('covers pictures and values when the system forbids inserted styles, and what arrives late', async () => {
     const { snapshot, page } = await look(`<h1>Pantalla</h1><canvas></canvas><input value="Persona Inventada"><p id="tarde"></p>`, [], { 'content-security-policy': "style-src 'none'" });
     expect(snapshot.image).toBeDefined();

@@ -178,6 +178,23 @@ describe('exploración en dos pasos', () => {
     expect(new Set(rig.hits)).toEqual(new Set(['/contratos']));
   }, 240_000);
 
+  it('no anota el nombre de la cuenta ni el de una persona enlazada en un submenú corriente', async () => {
+    const rig = await setup({
+      '/': `<nav><ul><li><a href="#">Rosalba Zepeda</a><ul><li><a href="/perfil">Rosalba Zepeda</a></li><li><a href="/logout">Salir</a></li></ul></li>
+        <li><button>Rosalba Zepeda</button><div><a href="/logout">Cerrar sesión</a></div></li><li class="user-panel"><a href="/inicio">Rosalba Zepeda</a></li>
+        <li><a href="#">Clientes</a><ul><li><a href="/clientes/activos">Activos</a></li><li><a href="/clientes/rosalba-zepeda">Rosalba Zepeda</a></li><li><a href="/clientes/rosalba">Expediente Rosalba</a></li></ul></li>
+        <li><a href="/finanzas/buro-de-credito">Buró de crédito</a></li><li><a href="/tesoreria">Tesorería</a></li></ul></nav><h1>Inicio</h1>`,
+      '/tesoreria': '<h1>Tesorería</h1>',
+    });
+    const start = await rig.call('qap_start', { base_url: rig.url });
+    const noted = (start.onboarding_inventory as Answer).enlaces_anotados as Answer[];
+    expect(noted.map(item => [item.nombre, item.direccion])).toEqual(expect.arrayContaining([['Activos', '/clientes/activos'], ['Buró de crédito', '/finanzas/buro-de-credito'], ['Tesorería', '/tesoreria']]));
+    await rig.visit([{ path: '/tesoreria', reason: 'Lo pidió' }]);
+    const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(item => item.isDirectory() ? files(join(folder, item.name)) : [join(folder, item.name)]);
+    const stored = files(join(rig.workspace, '.qa')).filter(file => !file.endsWith('.png')).map(file => readFileSync(file, 'utf8')).join('\n');
+    expect(JSON.stringify(start) + stored).not.toMatch(/rosalba|zepeda/i);
+  }, 240_000);
+
   it('no cuenta como vista una pantalla sin permiso, ni una cuyo código prohíbe el propio sistema', async () => {
     const rig = await setup({
       '/': '<nav><a href="/clientes">Clientes</a><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a><a href="/prestamos">Préstamos</a></nav><h1>Inicio</h1>',

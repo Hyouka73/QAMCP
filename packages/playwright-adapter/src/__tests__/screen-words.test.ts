@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isPlainScreenText, ScreenTexts } from '../crawler/screen-words.js';
+import { namesScreenPart, isPlainScreenText, ScreenTexts } from '../crawler/screen-words.js';
 
 describe('what a screen says about itself', () => {
   it.each(['Clientes activos', 'Créditos por oficina', 'Fecha de vencimiento', 'Nuevo cliente', 'Solicitudes (pendientes)', 'Save settings'])(
@@ -31,4 +31,9 @@ it('has no common name or surname in the fixed list', () => {
     Molina Montero Herrero Merino Galindo Gallegos Crespo Cordero Coronado Coronel Cadena Cárdenas Bernal Benítez Bueno Bonilla Banda Báez Arroyo Amaya Acosta Aguirre Abad Alonso Amador
     Anaya Price Grant Day Bill Will Mark May Frank Rose Grace Hope Joy Faith Dean Dale Guy Brown White Black Green Young King Smith`.split(/\s+/);
   expect(names.filter(isPlainScreenText)).toEqual([]);
+});
+
+describe('parts of an address that name a section', () => {
+  it.each(['simulador', 'buro-de-credito', 'altaClientes', 'pld', 'list'])('%s does', part => { expect(namesScreenPart(part)).toBe(true); });
+  it.each(['rosalba-zepeda', 'anabel', 'juan-de-la-rosa', 'rosalbaZepeda', '17'])('%s does not', part => { expect(namesScreenPart(part)).toBe(false); });
 });

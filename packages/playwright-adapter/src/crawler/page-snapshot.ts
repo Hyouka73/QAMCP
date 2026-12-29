@@ -112,9 +112,10 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
     return found;
   };
   // An item of the menu does not lend its name to the submenu that it contains, nor a label to the options of its field.
-  const ownText = (el: Element, kind: string): string => el instanceof HTMLInputElement ? flat(el.value) : flat(Array.from(el.childNodes).map(function read(node: Node): string {
-    return node instanceof Element && node.matches('select,datalist,textarea,script,style,template' + (kind === 'menu' ? ',ul,ol,[role="menu"],[role="group"]' : '')) ? '' : node.nodeType === Node.TEXT_NODE ? node.textContent + ' ' : Array.from(node.childNodes).map(read).join('');
-  }).join(''));
+  const ownTexts = (el: Element, kind: string): Node[] => Array.from(el.childNodes).flatMap(function read(node: Node): Node[] {
+    return node instanceof Element && node.matches('select,datalist,textarea,script,style,template' + (kind === 'menu' ? ',ul,ol,[role="menu"],[role="group"]' : '')) ? [] : node.nodeType === Node.TEXT_NODE ? [node] : Array.from(node.childNodes).flatMap(read);
+  });
+  const ownText = (el: Element, kind: string): string => el instanceof HTMLInputElement ? flat(el.value) : flat(ownTexts(el, kind).map(node => node.textContent + ' ').join(''));
 
   const texts: Array<{ kind: string; text: string; hidden: boolean }> = [];
   if (mode === 'read') {
@@ -133,10 +134,11 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
   }
 
   const allowed = new Set(permitted);
+  /** A text stays only if it is part of the name that was read and permitted. What the element also holds was never looked at. */
   const keeps = (node: Node): boolean => {
     for (let el: Element | null = node.parentElement ?? (node.getRootNode() as ShadowRoot).host ?? null; el; el = up(el)) {
       const kind = kindOf(el);
-      if (kind) return allowed.has(kind + ':' + ownText(el, kind));
+      if (kind) return ownTexts(el, kind).includes(node) && allowed.has(kind + ':' + ownText(el, kind));
     }
     return false;
   };
@@ -144,6 +146,7 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
   // Always the same length: it does not tell how long a name or an amount is.
   const BLOCK = '██████';
   const small = (el: Element) => { const box = el.getBoundingClientRect(); return box.width <= 32 && box.height <= 32; };
+  const painted = (el: Element) => ['::before', '::after'].some(part => /[\p{L}\d]{2,}/u.test(getComputedStyle(el, part).content.replace(/^(?:none|normal)$/, '')));
   const cover = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement;
@@ -155,21 +158,25 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
       if (node.getAttribute('placeholder') && !allowed.has('campos:' + flat(node.getAttribute('placeholder')))) node.setAttribute('placeholder', '');
       if (node instanceof HTMLInputElement && /^(?:submit|button|reset)$/.test(node.type) && kindOf(node) && allowed.has('botones:' + shownText(node))) node.setAttribute('data-qap-shown', '');
       // Text painted by the style sheet, and components whose content cannot be read.
-      for (const part of ['::before', '::after']) if (/[\p{L}\d]{2,}/u.test(getComputedStyle(node, part).content.replace(/^(?:none|normal)$/, ''))) node.setAttribute('data-qap-covered', '');
+      if (painted(node)) node.setAttribute('data-qap-covered', '');
       // A drawing may be a signature or a code to scan. Only small icons are shown.
       if (node.tagName.toLowerCase() === 'svg' && small(node)) node.setAttribute('data-qap-icon', '');
       if (node.shadowRoot) watch(node.shadowRoot);
     }
     for (const child of Array.from(node.childNodes)) cover(child);
   };
-  const HIDDEN = 'img,picture,video,canvas,iframe,frame,object,embed,svg:not([data-qap-icon]),svg:not([data-qap-icon]) *,svg text,svg image';
-  const FIELDS = 'input:not([data-qap-shown]),textarea,select';
-  const css = `${HIDDEN}{visibility:hidden!important}
-    *,*::before,*::after{background-image:none!important;border-image:none!important;list-style-image:none!important}
-    [data-qap-covered]::before,[data-qap-covered]::after{content:""!important}
-    ::marker{color:transparent!important}
-    ${FIELDS}{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}
-    ::placeholder{color:#777!important;-webkit-text-fill-color:#777!important}`;
+  const HIDDEN = 'img,picture,video,canvas,iframe,frame,object,embed,svg:not([data-qap-icon]),svg:not([data-qap-icon]) *,svg text,svg image,script,style,noscript,template';
+  const FIELDS = 'input:not([data-qap-shown]),textarea,select,option,optgroup';
+  // Stronger than any rule of the page, also one marked as important. The check finds what still wins.
+  const STRONG = ':not(#qap#qap#qap#qap)';
+  const strong = (list: string, after = '') => list.split(',').map(item => item.replace(/^(.*?)( \*)?$/, `$1${STRONG}$2`) + after).join(',');
+  const css = `${strong(HIDDEN)}{visibility:hidden!important}
+    ${strong('*')},${strong('*', '::before')},${strong('*', '::after')},${strong('*', '::backdrop')}{background-image:none!important;border-image:none!important;list-style-image:none!important}
+    ${strong('*')}{content:normal!important}
+    ${strong('[data-qap-covered]', '::before')},${strong('[data-qap-covered]', '::after')}{content:""!important}
+    ${strong('*', '::marker')}{color:transparent!important}
+    ${strong(FIELDS)}{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke:0!important;text-shadow:none!important}
+    ${strong('*', '::placeholder')}{color:#777!important;-webkit-text-fill-color:#777!important}`;
   const watched = new Set<Node>();
   function watch(root: Document | ShadowRoot) {
     if (watched.has(root)) return;
@@ -189,9 +196,13 @@ function structure({ mode, permitted }: { mode: 'read' | 'cover' | 'check'; perm
   }
   if (mode === 'cover') { watch(document); return texts; }
   const seen = (el: Element) => getComputedStyle(el).visibility === 'visible' && el.getClientRects().length > 0;
+  const clear = (color: string) => /^(?:rgba\(0, 0, 0, 0\)|transparent)$/.test(color);
+  const picture = (style: CSSStyleDeclaration) => /url\(|image|cross-fade|paint\(/.test(style.backgroundImage + style.borderImageSource + style.listStyleImage + style.content);
   for (const root of roots()) {
     const inSight = Array.from(root.querySelectorAll(HIDDEN)).some(seen) || Array.from(root.querySelectorAll('svg')).some(el => seen(el) && !small(el)) ||
-      Array.from(root.querySelectorAll(FIELDS)).some(el => seen(el) && !/^(?:rgba\(0, 0, 0, 0\)|transparent)$/.test(getComputedStyle(el).webkitTextFillColor));
+      Array.from(root.querySelectorAll(FIELDS)).some(el => { const style = getComputedStyle(el); return seen(el) && (!clear(style.webkitTextFillColor) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0); }) ||
+      Array.from(root.querySelectorAll('*')).some(el => seen(el) && (painted(el) || [undefined, '::before', '::after'].some(part => picture(getComputedStyle(el, part))) ||
+        (getComputedStyle(el).display === 'list-item' && !clear(getComputedStyle(el, '::marker').color))));
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let text = inSight;
     while (!text && walker.nextNode()) {

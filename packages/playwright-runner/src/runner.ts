@@ -1380,7 +1380,12 @@ export class PlaywrightRunner implements IRunner {
         break;
       }
       case 'waitFor':
-        await executeWaitFor(page, step);
+        if (step.prior_case && step.assertion_type) {
+          // What an earlier case checked, with its own rule: if it is not true, this case is blocked.
+          const checked = await executeAssert(page, step);
+          stepExpected = checked.expected;
+          stepObserved = checked.observed;
+        } else await executeWaitFor(page, step);
         break;
       case 'screenshot': {
         try {
