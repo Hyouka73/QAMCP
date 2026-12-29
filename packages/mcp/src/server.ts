@@ -150,6 +150,7 @@ import { checkPlaywrightBrowser, installedBrowser, startsOwnBrowser, PLAYWRIGHT_
 import type { StateDependencies } from './handlers/state-services.js';
 import {
   ClientElicitationDiscoveryAuthorizer,
+  askInChat,
   ClientElicitationHumanReviewGateway,
   ClientElicitationTestAuthorizer,
   ClientElicitationWorkspaceAuthorizer,
@@ -509,6 +510,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     ...(options.workspaceBootstrap ? { validateKnowledgeBinding: (bound: import('./handlers/state-services.js').ProjectKnowledgeBinding) => options.workspaceBootstrap!.validateBinding(bound) } : {}),
     ...(applicationService ? { applicationService } : {}),
     ruleReviewGateway,
+    askPerson: (message, fields, signal) => askInChat(serverProvider(), message, fields, signal),
     provisionalInventory: options.provisionalInventory ?? Boolean(options.workspaceBootstrap),
     allowSpaReadOnly: options.allowSpaReadOnly ?? Boolean(options.workspaceBootstrap || applicationService),
     silentBoundScope: options.silentBoundScope,
@@ -3729,6 +3731,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
             plan: freshState.session?.plan,
             modules: freshState.modules as any,
             profiles: allProfiles,
+            // The plan comes from sections that were already explored.
+            ...(fromInventory ? { modulesWithInventory: new Set(freshState.session?.plan?.map(item => item.module)) } : {}),
           });
 
           if (!scopingGateRes.passed && freshState.session?.auth?.required === true) {

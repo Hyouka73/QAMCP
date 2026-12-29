@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path';
 
 import { CaseGenerator, FileSystemStorage } from '@qap/knowledge';
-import { SchemaValidator, validateExpectedRequirement, type TCCase } from '@qap/shared';
+import { normalizeSlug, SchemaValidator, validateExpectedRequirement, type ServiceTestCaseRecord, type TCCase } from '@qap/shared';
 
 import { hasReviewedInventoryVisibility } from '../application/discovery-case-evidence.js';
 import type { DiscoveryDossierScope } from '../application/discovery-dossier.js';
@@ -10,6 +10,8 @@ import { stableStringify } from '../application/lineaged-case.js';
 import { knownFlows, priorCaseChanged, withPriorCases } from '../application/prior-cases.js';
 import type { RuleReviewInvocation } from '../client-elicitation-authorizers.js';
 import { reviewDigest } from '../host-review.js';
+import { currentInventory } from '../application/observe-pending.js';
+import { answeredGateway, askRules, casesToAsk, visibleTexts, walksFromInventory } from '../application/rule-questions.js';
 
 import { hasBusinessAssertion, materializeReviewedCase, runConversationalCaseWorkflow } from './conversational-case-workflow.js';
 import { ModuleObservationBridge } from './module-observation-bridge.js';
@@ -91,6 +93,43 @@ export async function verifyCaseApproval(root: string, module: string, cases: TC
     : { allowed: false, code: 'case_approval_required', review_request_digest: value.request.requestDigest };
 }
 
+/** What was explored of this section, as cases that still need the rule of the person. */
+async function exploredWalks(root: string, module: string, deps: StateDependencies): Promise<Record<string, unknown>[] | undefined> {
+  const service = deps.applicationService!;
+  const inventory = await currentInventory(root, deps).catch(() => undefined);
+  const found = service.resumeProject(service.findActiveProjectByRoot(root)!.project_id, { readOnly: true }).modules
+    .find(item => item.title.toLowerCase() === module.toLowerCase() || item.key === normalizeSlug(module));
+  if (!inventory || !found?.route_hint) return undefined;
+  let entry: string;
+  try { entry = new URL(found.route_hint, 'http://qap.invalid').pathname; } catch { return undefined; }
+  const walks = walksFromInventory(inventory, entry, found.title);
+  // Without a text to choose from there would be nothing to ask.
+  return walks.some(walk => visibleTexts(inventory, (walk.observation as { route: string }).route).length) ? walks : undefined;
+}
+
+/** The questions that are left, together and once. Every rule goes through the same confirmation as any other. */
+async function askForRules(root: string, cases: readonly ServiceTestCaseRecord[], deps: StateDependencies, options: Parameters<typeof caseWorkflow>[4]): Promise<Record<string, unknown>> {
+  const next = { tipo: 'trabajo', tool: 'qap_status', descripcion: 'Continúa con lo que falta del plan.', parametros: { targetPath: root } };
+  const inventory = await currentInventory(root, deps).catch(() => undefined);
+  const pending = casesToAsk(root, cases, inventory);
+  if (!inventory || !pending.length) return { status: 'unchanged', code: 'no_rules_to_ask', siguiente_accion: next };
+  const reply = deps.askPerson && await askRules(root, pending, inventory, deps.askPerson, options?.reviewInvocation?.signal);
+  if (!reply) {
+    return blocked('rule_question_unanswered', { message: 'La persona no respondió la pregunta sobre las reglas. Los casos siguen por confirmar: no cuentan como prueba aprobada ni fallida.',
+      siguiente_accion: { tipo: 'decision', tool: 'qap_status', descripcion: 'Cuéntale qué se vio y pregúntale en el chat qué debe mostrar cada pantalla. No lo supongas.' } });
+  }
+  const confirmed: string[] = [];
+  for (const module of new Set(reply.answered.map(({ item }) => item.module_key))) {
+    const own = reply.answered.filter(({ item }) => item.module_key === module);
+    const value = await runConversationalCaseWorkflow(root, module, { action: 'decide_oracles', decisions: own.map(({ item, rule }) => ({ case_id: item.case_id,
+      expected_outcome: rule.text, assert_selector: rule.selector, assert_type: 'contains' })) }, { ...deps, ruleReviewGateway: answeredGateway(own) },
+    options?.effectiveScope?.module_key === module ? options : { ...options, discoveryRevisionId: undefined });
+    if (value.status === 'blocked') return value;
+    confirmed.push(...own.map(({ item }) => item.title));
+  }
+  return { status: 'updated', reglas_confirmadas: confirmed, por_confirmar: reply.unknown.map(item => item.title), ...(reply.left ? { faltan_por_preguntar: reply.left } : {}), siguiente_accion: next };
+}
+
 export async function caseWorkflow(
   root: string,
   module: string,
@@ -105,9 +144,14 @@ export async function caseWorkflow(
     deps.applicationService?.findActiveProjectByRoot(root)
   ) {
     const cases = deps.applicationService.listServiceCases(deps.applicationService.findActiveProjectByRoot(root)!.project_id);
-    const expanded = withPriorCases(command, cases);
+    if (command.action === 'ask_rules') return askForRules(root, cases, deps, options);
+    const proposed = command.action === 'propose_from_observations' && command.proposals === undefined ? await exploredWalks(root, module, deps) : undefined;
+    const expanded = withPriorCases(proposed?.length ? { ...command, proposals: proposed } : command, cases);
     if ('code' in expanded) return expanded;
     const value = await runConversationalCaseWorkflow(root, module, expanded.command, deps, options);
+    // The next step names its section, so nobody has to guess it.
+    const next = 'siguiente_accion' in value ? value.siguiente_accion as Record<string, unknown> | undefined : undefined;
+    if (next?.tool === 'qap_plan' && !next.parametros) Object.assign(next, { module, parametros: { targetPath: root, module } });
     return ['generate', 'propose_from_observations', 'review'].includes(String(command.action)) ? { ...value, ...knownFlows(cases) } : value;
   }
   if (!isObject(command) || !['generate','review'].includes(String(command.action)) || Object.keys(command).some(k => !['action','proposals'].includes(k))) return blocked('invalid_case_command');

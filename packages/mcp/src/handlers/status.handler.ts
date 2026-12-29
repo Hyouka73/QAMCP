@@ -16,6 +16,7 @@ import { currentInventory as inventoryInUse, unobservedCases } from '../applicat
 import { knownFlows } from '../application/prior-cases.js';
 import { pendingConfirmations } from '../application/plan-from-inventory.js';
 import { readyCaseAction } from '../application/ready-cases.js';
+import { casesToAsk } from '../application/rule-questions.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
 import type { InteractiveAccess } from '../interactive-access.js';
@@ -1171,6 +1172,7 @@ export class StatusHandler implements IMcpToolHandler {
 
     const pendingOracleCases = serviceCases.filter((c) => c.conformity_status === 'pending_oracle');
     const toObserve = unobservedCases(rootDir, pendingOracleCases, explored);
+    const toAsk = casesToAsk(rootDir, pendingOracleCases, explored);
     // With several accesses the person has to say which one, so none is chosen here.
     const accesses = resumeSnapshot?.profiles.filter(item => item.env_id === resumeSnapshot.environment?.env_id && item.status !== 'revoked') ?? [];
     const readyAction = currentPhase === 'WORKING' ? readyCaseAction(rootDir, serviceCases,
@@ -1215,6 +1217,14 @@ export class StatusHandler implements IMcpToolHandler {
         tool: 'qap_test',
         module: toObserve[0].module_key,
         parametros: { targetPath: rootDir, module: toObserve[0].module_key, observar: true },
+      };
+    } else if (guidance.siguiente_accion.tipo !== 'trabajo' && toAsk.length > 0 && currentPhase === 'WORKING') {
+      guidance.siguiente_accion = {
+        tipo: 'trabajo',
+        descripcion: `Pregunta a la persona, en un solo formulario, qué debe mostrar cada pantalla (${toAsk.length}). QAP lo muestra en el chat: no lo respondas tú.`,
+        tool: 'qap_plan',
+        module: toAsk[0].module_key,
+        parametros: { targetPath: rootDir, module: toAsk[0].module_key, case_workflow: { action: 'ask_rules' } },
       };
     } else if (guidance.siguiente_accion.tipo !== 'trabajo' && observable && currentPhase === 'WORKING') {
       guidance.siguiente_accion = {

@@ -86,7 +86,9 @@ export async function executeAssert(page: Page, step: TCStep): Promise<AssertObs
       await locator.waitFor({ state: 'visible', timeout });
       const text = await locator.textContent();
       const observed = text?.trim() ?? '';
-      if (!text || !text.includes(expected)) {
+      const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
+      // The code of the page may break the line in the middle of a text that is read in one.
+      if (!text || !(text.includes(expected) || (flat(expected) && flat(text).includes(flat(expected))))) {
         throw createAssertionError(
           `Assertion failed: Se esperaba que '${step.selector}' contuviera '${expected}', pero se obtuvo '${observed}'.`,
           expected,

@@ -74,9 +74,15 @@ export function mergeInitialInventory(
     }
   }
   const blockedTotal = (previous?.inventory?.blocked_requests?.total ?? 0) + (batch.inventory?.blocked_requests?.total ?? 0);
+  // A section that was just opened may lead to its own screens. They are offered once, when they appear; a number may be a record.
+  const before = new Set(previous?.routes.map(route => route.authorized_pathname));
+  const opened = previous ? batch.routes.flatMap(route => route.state === 'visited' && route.authorized_pathname && route.authorized_pathname !== '/' &&
+    previous.routes.some(prior => prior.authorized_pathname === route.authorized_pathname && prior.state === 'candidate') ? [route.authorized_pathname.replace(/\/$/, '')] : []) : [];
+  const foundInside = routes.some(route => isChoosable(route) && !before.has(route.authorized_pathname) &&
+    opened.some(path => route.authorized_pathname!.startsWith(path + '/') && !/\d/.test(route.authorized_pathname!.slice(path.length))));
   const inventory = { truncated,
     ...(blockedTotal ? { blocked_requests: { total: blockedTotal, items: [...blocked.values()] } } : {}),
-    ...(previous?.inventory?.selection_done || selectionDone ? { selection_done: true } : {}),
+    ...((previous?.inventory?.selection_done || selectionDone) && !foundInside ? { selection_done: true } : {}),
     restricted_routes: Math.max(previous?.inventory?.restricted_routes ?? 0, restricted),
     modules: [...groups].map(([key, paths]) => ({ key, paths, status: 'inferred' as const })) };
   const consolidated = { ...batch, routes, relations: [...relations.values()],

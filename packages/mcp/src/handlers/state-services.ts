@@ -8,6 +8,7 @@ import type { IKnowledgeStore, KnowledgeKind } from '@qap/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { HostReviewQueue } from '../host-review.js';
+import type { AskPerson } from '../application/rule-questions.js';
 import type { VerifiableRuleReviewGateway } from '../client-elicitation-authorizers.js';
 import { TOOLS } from '../tool-catalog.js';
 import { McpToolError } from '../dispatcher.js';
@@ -50,6 +51,8 @@ export interface StateDependencies {
   readonly isRegisteredProjectRoot?: (root: string) => boolean;
   /** Verifiable human review gateway (MCP client elicitation or host gateway). */
   readonly ruleReviewGateway?: VerifiableRuleReviewGateway;
+  /** One form in the chat of the person. */
+  readonly askPerson?: AskPerson;
   readonly provisionalInventory?: boolean;
   /** Allow bounded read-only same-origin SPA discovery via host composition. */
   readonly allowSpaReadOnly?: boolean;

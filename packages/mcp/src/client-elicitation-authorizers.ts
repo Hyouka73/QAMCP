@@ -9,6 +9,8 @@ import type {
   HumanReviewRequest,
   IHumanReviewGateway,
 } from './handlers/canonical-interview-service.js';
+import { withReadableSteps } from './application/readable-steps.js';
+import type { AskPerson } from './application/rule-questions.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import type { ITestAuthorizer, TestExecutionAuthorizationRequest, TestExecutionAuthorizationResult } from './test-authorizer.js';
 import type { IWorkspaceAuthorizer, WorkspaceAuthorizationRequest, WorkspaceAuthorizationResult } from './workspace-authorizer.js';
@@ -41,6 +43,16 @@ function canElicit(server: Server | undefined): server is Server {
 
 /** The person may be away from the chat when the question appears. The SDK default is one minute. */
 export const CONSENT_TIMEOUT_MS = 30 * 60_000;
+
+/** A form with choices. Without an accepted answer there is nothing to use. */
+export const askInChat = async (server: Server | undefined, message: string, fields: Parameters<AskPerson>[1], signal?: AbortSignal): Promise<Record<string, unknown> | undefined> => {
+  if (!canElicit(server)) return undefined;
+  try {
+    const answer = await server.elicitInput({ mode: 'form', message, requestedSchema: { type: 'object', properties: fields, required: Object.keys(fields) } },
+      { timeout: CONSENT_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+    return answer.action === 'accept' && !signal?.aborted ? answer.content : undefined;
+  } catch { return undefined; }
+};
 
 async function askForConsent(server: Server, message: string, signal?: AbortSignal): Promise<ConsentResponse> {
   try {
@@ -217,7 +229,7 @@ function reviewMessage(request: Readonly<HumanReviewRequest>): string {
     'Requisito: ' + request.requirementId,
     'Pregunta: ' + request.question.text,
     'Propuesta: ' + request.proposal.title,
-    request.proposal.description,
+    withReadableSteps(request.proposal.description),
     ...(request.proposal.category ? ['Categoría: ' + request.proposal.category] : []),
     ...(request.proposal.acceptance_criteria?.length
       ? ['Criterios de aceptación:', ...request.proposal.acceptance_criteria] : []),

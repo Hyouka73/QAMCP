@@ -577,7 +577,8 @@ export const TOOLS: Tool[] = [
           properties: {
             action: {
               type: 'string',
-              enum: ['generate', 'review', 'propose_from_observations', 'decide_oracles', 'approve_batch', 'accept_case_gap'],
+              enum: ['generate', 'review', 'propose_from_observations', 'decide_oracles', 'ask_rules', 'approve_batch', 'accept_case_gap'],
+              description: 'ask_rules pregunta a la persona, en un solo formulario del chat, qué debe mostrar cada pantalla que aún no tiene regla.',
             },
             proposals: {
               type: 'array',
@@ -671,7 +672,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'qap_test',
-    description: `Comprueba casos estructurales aprobados del plan vigente. El modo actual usa Chromium sin scripts de la aplicación, sin captura ni veredicto funcional. Las pruebas con sesión o mutaciones quedan bloqueadas. ${UX_DIRECTIVE}`,
+    description: `Comprueba casos estructurales aprobados del plan vigente. Con un acceso guardado (profile) abre las pantallas del sistema, comprueba lo que la persona confirmó, da un veredicto y guarda una imagen de cada pantalla con los datos tapados. Sin acceso guardado solo mira la estructura de la página, sin veredicto. Los casos que crean, modifican, borran o envían quedan bloqueados. ${UX_DIRECTIVE}`,
     inputSchema: {
       type: 'object',
       properties: {
