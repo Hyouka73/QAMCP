@@ -69,6 +69,8 @@ export class FieldNames {
   private readonly words = new Set<string>();
   private readonly sections = new Set<string>();
   learn(source: string): void { for (const [word] of source.matchAll(/[\w$]+(?:-[\w$]+)*/g)) for (const item of [word, ...word.split('-')]) if (item.length <= 41) this.words.add(item); }
+  /** The address of a script or style file of the system. */
+  learnFile(pathname: string): void { for (const part of pathname.split('/')) if (part) this.words.add(part); }
   /** The address of a section of the menu, or of one that the person chose. */
   learnSection(pathname: string): void { for (const part of pathname.split('/')) if (part) this.sections.add(part.toLowerCase()); }
   /** One part of an address. */
