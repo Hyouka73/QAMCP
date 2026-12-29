@@ -25,6 +25,7 @@ import {
   startProtectedSpaStaging,
   type ProtectedSpaStagingController,
 } from './fixtures/protected-spa-staging.js';
+import { expectPrivateRun } from './helpers/private-run.js';
 
 class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
@@ -191,7 +192,7 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
 
   // OP-01.B. Pending authenticated execution, publication and campaign continuity.
   it.skip('cubre propuesta epistémica, oráculo faltante no bloqueante, lote idempotente, PASS/FAIL real con Chromium, recuperación parcial de reporte sin reejecución, aceptación humana, cierre sin not_executed y Campaña 2', () => exerciseCampaign(true), 60000);
-  it('R1 verifies SPA access and rejects session-bound execution without publication', () => exerciseCampaign(false), 60000);
+  it('R1 verifies SPA access and runs with its session without keeping images', () => exerciseCampaign(false), 60000);
 
   async function exerciseCampaign(publish: boolean) {
     staging = await startProtectedSpaStaging();
@@ -448,11 +449,12 @@ describe('Bloque 3 — Casos epistémicos, intentos de ejecución, recuperación
 
     if (!publish) {
       const blocked = await callJson(client, 'qap_test', { ...executionArgs, case_ids: [passCaseId] });
-      expect(blocked.isError).toBe(true);
-      expect(blocked.data).toMatchObject({ status: 'blocked', code: 'structural_session_unavailable',
-        downgraded_to_anonymous: false });
-      expect(staging.visitedRequests).toHaveLength(requestsBeforeWrite);
-      expect(appService.listExecutionAttempts(projectId)).toHaveLength(0);
+      expect(blocked.isError, JSON.stringify(blocked.data)).toBe(false);
+      expect(blocked.data).toMatchObject({ result: 'passed', summary: { passed: 1, failed: 0 } });
+      expectPrivateRun(workspaceRoot, blocked.data);
+      expect(testAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
+      expect(staging.mutatingRequests).toHaveLength(0);
+      expect(appService.listExecutionAttempts(projectId)).toHaveLength(1);
       return;
     }
     const prepare = PlaywrightRunner.prototype.prepare;

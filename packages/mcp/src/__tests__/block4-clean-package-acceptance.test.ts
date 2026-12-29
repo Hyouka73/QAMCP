@@ -32,6 +32,7 @@ import { type IWorkspaceAuthorizer, WindowsInteractiveWorkspaceAuthorizer } from
 
 import { startProtectedSpaStaging } from './fixtures/protected-spa-staging.js';
 import { toolText } from './helpers/tool-result.js';
+import { expectPrivateRun } from './helpers/private-run.js';
 import { runUserJourney, startPublicOrdersPage } from './helpers/user-journey.js';
 
 class TestMemoryCredentialProvider implements ICredentialProvider {
@@ -810,11 +811,12 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         expect(deniedTest.data.status).toBe('blocked');
         expect(deniedTest.data.code).not.toBe('structural_session_unavailable');
 
-        // El MCP público no ejecuta casos ligados a sesión ni con permiso; el host los ejecuta con el mismo TestHandler y Chromium real
+        // El MCP público ejecuta con la sesión sin guardar imágenes; el host obtiene la evidencia completa con el mismo TestHandler
         const publicTest = await callJson(mcp.client, 'qap_test', testArgs);
-        expect(publicTest.isError).toBe(true);
-        expect(publicTest.data.code).toBe('structural_session_unavailable');
-        expect(env.service.listExecutionAttempts(projAId, 'pedidos')).toHaveLength(0);
+        expect(publicTest.isError, JSON.stringify(publicTest.data)).toBe(false);
+        expect(publicTest.data.result).toBe('partial');
+        expectPrivateRun(wsA, publicTest.data);
+        expect(env.service.listExecutionAttempts(projAId, 'pedidos')).toHaveLength(1);
         const hostTest = async () => {
           const response = await new TestHandler(
             { projectRoots: [wsA], applicationService: env.service },

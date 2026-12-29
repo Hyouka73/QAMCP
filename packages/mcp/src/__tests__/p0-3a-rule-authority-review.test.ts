@@ -29,6 +29,7 @@ import {
   type ProtectedSpaStagingController,
 } from './fixtures/protected-spa-staging.js';
 import { authorizeRoot } from './fixtures/authorized-host.js';
+import { expectPrivateRun } from './helpers/private-run.js';
 
 class TestMemoryCredentialProvider implements ICredentialProvider {
   readonly entries = new Map<string, string>();
@@ -898,14 +899,11 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
       environment: 'staging',
       profile: 'op-a',
     });
-    // The tenant-scoped login grant of op-a is recognized (it used to end in operation_grant_revoked). Public MCP
-    // execution still refuses session-bound cases, before any attempt or anonymous downgrade (as in block3 R1).
-    expect(testRes.isError).toBe(true);
-    expect(testRes.data, JSON.stringify(testRes.data)).toMatchObject({
-      status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false,
-    });
+    // The tenant-scoped login grant of op-a is recognized (it used to end in operation_grant_revoked), and the run uses its session.
+    expect(testRes.isError, JSON.stringify(testRes.data)).toBe(false);
+    expectPrivateRun(workspaceRoot, testRes.data);
     expect(testAuthorizer.requestAuthorization).toHaveBeenCalledTimes(1);
-    expect(stack3.appService.listExecutionAttempts(project.project_id)).toHaveLength(0);
+    expect(stack3.appService.listExecutionAttempts(project.project_id)).toHaveLength(1);
 
     // A revoked tenant-scoped login grant is reported as such, never as a missing one
     stack3.appService.authority.revokeProjectAccess(project.project_id, 'operator_revocation', ['login']);

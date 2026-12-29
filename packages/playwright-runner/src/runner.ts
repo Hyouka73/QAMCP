@@ -34,6 +34,7 @@ import {
 } from './actions/index.js';
 import { interpolateStep } from './context/interpolator.js';
 import { caseExecutionBlockReason } from './case-execution-policy.js';
+import { provesAbsence, SessionWatch, withoutPageText } from './session-watch.js';
 import {
   ensureConfinedDir,
   extractSecretsFromStorageState,
@@ -121,6 +122,11 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   onUnevaluatedScript?: () => void;
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
+  /**
+   * A run with the saved session of a person, in `readOnlyOrigin`. Keeps the steps and their result, never an image, a video, a trace or
+   * the text of a page. If the session ends, nothing else runs.
+   */
+  privateSession?: { onEnded: () => void };
   /** Pathnames that an exploration noted as actions. Pages with these or other action addresses are never opened. */
   actionPathnames?: readonly string[];
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
@@ -168,6 +174,9 @@ function structuralNavigationObserved(current: string, requested: string | undef
     return 'navigated';
   }
 }
+
+const SESSION_ENDED = 'Bloqueada: la sesión guardada caducó antes de terminar.';
+const REQUEST_STOPPED = 'Bloqueada: la pantalla necesitaba una petición que QAP no permite, así que no se sabe si el sistema cumple.';
 
 export class PlaywrightRunner implements IRunner {
   constructor(private readonly defaults?: { projectRoot?: string }) {}
@@ -367,6 +376,9 @@ export class PlaywrightRunner implements IRunner {
         }
       }
 
+      if (options.privateSession && (!storageState || !options.readOnlyOrigin || options.interactiveReadOnly)) {
+        throw new Error('Falta la sesión guardada o su dirección.');
+      }
       if (options.interactiveReadOnly && options.profile && !options.verifiedSession) {
         throw new Error('Falta una sesión verificada por el host.');
       }
@@ -385,7 +397,7 @@ export class PlaywrightRunner implements IRunner {
       } catch (launchErr: unknown) {
         isInfrastructureError = true;
         infrastructureErrorMessage = launchErr instanceof Error ? launchErr.message : String(launchErr);
-        if (!options.interactiveReadOnly) console.error('[PlaywrightRunner] Error de infraestructura al iniciar el navegador Chromium:', launchErr);
+        if (!options.interactiveReadOnly && !options.privateSession) console.error('[PlaywrightRunner] Error de infraestructura al iniciar el navegador Chromium:', launchErr);
       }
 
       checkCancellation();
@@ -427,7 +439,7 @@ export class PlaywrightRunner implements IRunner {
       const isRealBrowser =
         typeof (browser as unknown as { version?: unknown })?.version === 'function';
       const shouldRecordPhysicalArtifacts =
-        !options.interactiveReadOnly &&
+        !options.interactiveReadOnly && !options.privateSession &&
         ((isRealBrowser && Boolean(rawProjectRoot)) ||
           options.attemptId !== undefined ||
           options.recordVideo !== undefined ||
@@ -567,7 +579,9 @@ export class PlaywrightRunner implements IRunner {
       if (shouldRecordPhysicalArtifacts) {
         await installEvidenceDomSanitizer(context, page);
       }
-      if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true, undefined, refusesPage);
+      const watch = options.privateSession && options.readOnlyOrigin ? new SessionWatch(page, options.readOnlyOrigin) : undefined;
+      let sessionEnded = false;
+      if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true, undefined, refusesPage, false, watch?.refuses, watch?.closedSocket);
       if (options.interactiveReadOnly) {
         const [origin] = options.allowedOrigins ?? [];
         if (!origin || options.allowedOrigins?.length !== 1) throw new Error('Falta el origen autorizado.');
@@ -611,7 +625,7 @@ export class PlaywrightRunner implements IRunner {
       for (let i = 0; i < caseIds.length; i++) {
         const caseId = caseIds[i];
 
-        if (options.signal?.aborted) {
+        if (options.signal?.aborted || sessionEnded) {
           for (let j = i; j < caseIds.length; j++) {
             const unrunId = caseIds[j];
             totalNotRun++;
@@ -619,7 +633,7 @@ export class PlaywrightRunner implements IRunner {
               id: unrunId,
               title: unrunId,
               result: 'not_run',
-              not_run_reason: 'Ejecución cancelada por AbortSignal',
+              not_run_reason: sessionEnded ? SESSION_ENDED : 'Ejecución cancelada por AbortSignal',
               duration_ms: 0,
             });
           }
@@ -680,6 +694,7 @@ export class PlaywrightRunner implements IRunner {
         let caseResult: CaseResult = 'passed';
         let errorMessage: string | undefined;
         let blockedReason: string | undefined;
+        let stopped: string | undefined;
         let failureType: FailureType = 'assertion_failed';
         let failureScreenshotPath: string | undefined;
         const stepTrace: NonNullable<ExecutedCase['steps']> = [];
@@ -723,6 +738,7 @@ export class PlaywrightRunner implements IRunner {
             if (options.interactiveReadOnly && step.type !== 'navigate' && step.type !== 'assert') {
               throw new Error('Paso fuera de la politica de observacion.');
             }
+            if (step.type === 'navigate') watch?.opening();
             const stepRes = await this.executeStep(page, step, screenshotsDir, contextVariables, {
               caseId,
               stepIndex: sIdx,
@@ -735,6 +751,12 @@ export class PlaywrightRunner implements IRunner {
               context_data: options.context_data,
               requireSuccessfulNavigation: Boolean(options.structuralNavigationUrls),
             });
+
+            if (watch) {
+              if (step.type === 'navigate') await watch.settle();
+              if (await watch.ended(false)) throw new Error(SESSION_ENDED);
+              if (watch.stopped && provesAbsence(step)) throw new Error(REQUEST_STOPPED);
+            }
 
             if (options.structuralNavigationUrls && options.onUnevaluatedScript && step.type === 'navigate') {
               // Inspect the static DOM only. Never run application scripts or return page content.
@@ -750,14 +772,18 @@ export class PlaywrightRunner implements IRunner {
             const stepDurationMs = Date.now() - activeStepStartMs;
             const sanitizedMsg = stepRes?.message
               ? sanitizeEvidenceText(stepRes.message, collectedSecrets)
+              : watch?.stopped && step.type === 'assert'
+              ? 'Se cumplió, aunque QAP no permitió alguna petición de esta pantalla.'
               : undefined;
             const stepExpected =
               stepRes?.expected !== undefined
                 ? sanitizeEvidenceText(stepRes.expected, collectedSecrets)
                 : activeStepExpected;
             const stepObserved =
-              options.structuralScope && step.type === 'navigate'
+              (options.structuralScope || watch) && step.type === 'navigate'
                 ? structuralNavigationObserved(page.url(), step.url)
+                : watch
+                ? withoutPageText(step, stepRes?.observed, true)
                 : stepRes?.observed !== undefined
                 ? sanitizeEvidenceText(stepRes.observed, collectedSecrets)
                 : this.deriveStepObserved(page, step, isSensitive, sanitizedMsg, collectedSecrets);
@@ -825,14 +851,24 @@ export class PlaywrightRunner implements IRunner {
         } catch (err: unknown) {
           // A step taken from another case only prepares this one: if it does not work, nothing was tested.
           const priorCase = testCase?.steps[activeStepIndex]?.prior_case;
-          caseResult = priorCase ? 'not_run' : 'failed';
-          if (priorCase) totalNotRun++; else totalFailed++;
+          if (watch) {
+            // Before the page changes again. The session is asked first, because the rest may be its consequence.
+            sessionEnded = await watch.ended(true);
+            if (sessionEnded) options.privateSession?.onEnded();
+            stopped = sessionEnded ? SESSION_ENDED : options.signal?.aborted ? 'Ejecución cancelada por AbortSignal'
+              : activeStepType === 'navigate' ? 'Bloqueada: QAP no pudo abrir la pantalla.' : watch.stopped ? REQUEST_STOPPED : undefined;
+          }
+          caseResult = priorCase || stopped ? 'not_run' : 'failed';
+          if (caseResult === 'not_run') totalNotRun++; else totalFailed++;
           executedStatuses.set(caseId, caseResult);
           if (priorCase) blockedReason = `Bloqueada: no se completó el paso previo ${activeStepIndex + 1} (caso ${priorCase.split('@')[0]}). Lo que se quería probar no se llegó a comprobar.`;
           if (priorCase && mayHaveChangedSomething([...stepTrace, { action: activeStepType }])) {
             blockedReason = `Se detuvo en el paso previo ${activeStepIndex + 1} (caso ${priorCase.split('@')[0]}) después de pasos que pueden haber cambiado datos. Revisa el sistema antes de repetirla.`;
           }
-          const rawErrMessage = options.interactiveReadOnly
+          if (stopped) blockedReason = stopped;
+          const rawErrMessage = watch
+            ? stopped ?? `La pantalla no mostró lo que el caso esperaba.${watch.status >= 400 ? ` El sistema respondió ${watch.status}.` : ''}`
+            : options.interactiveReadOnly
             ? 'El paso no se completó.'
             : err instanceof Error
               ? err.message
@@ -844,8 +880,9 @@ export class PlaywrightRunner implements IRunner {
             errWithObs?.expected !== undefined && errWithObs?.expected !== null
               ? sanitizeEvidenceText(errWithObs.expected, collectedSecrets)
               : activeStepExpected;
-          const failedObserved =
-            errWithObs?.observed !== undefined && errWithObs?.observed !== null
+          const failedObserved = watch && testCase?.steps[activeStepIndex]
+            ? stopped ? null : withoutPageText(testCase.steps[activeStepIndex], errWithObs?.observed, false)
+            : errWithObs?.observed !== undefined && errWithObs?.observed !== null
               ? sanitizeEvidenceText(errWithObs.observed, collectedSecrets)
               : options.interactiveReadOnly ? null : errorMessage;
           if (options.interactiveReadOnly && (activeStepType === 'navigate' || failedObserved === null)) {
@@ -855,7 +892,7 @@ export class PlaywrightRunner implements IRunner {
           let failureFocusedScreenshot = false;
           let failureArtifactError: string | null = null;
           try {
-            if (!options.interactiveReadOnly) {
+            if (!options.interactiveReadOnly && !watch) {
               if (options.artifactFaultInjection?.failScreenshot) {
                 throw new Error('Fallo inyectado al capturar screenshot del paso fallido.');
               }
@@ -935,11 +972,11 @@ export class PlaywrightRunner implements IRunner {
           const classified = classifyError(err);
           failureType = classified.category;
 
-          if (classified.category === 'execution_timeout' && !priorCase) {
+          if (classified.category === 'execution_timeout' && caseResult === 'failed') {
             timedOut = true;
           }
 
-          if (failFast && !priorCase) {
+          if (failFast && caseResult === 'failed') {
             const failFastCase: ExecutedCase = {
               id: caseId,
               title: caseTitle,
@@ -986,7 +1023,7 @@ export class PlaywrightRunner implements IRunner {
       }
 
       // 4. Finalizar artefactos físicos de evidencia (trace.zip, WebM, timeline.json) ANTES de retornar/publicar
-      if (shouldRecordPhysicalArtifacts || (provisional && options.interactiveReadOnly)) {
+      if (shouldRecordPhysicalArtifacts || (provisional && (options.interactiveReadOnly || watch))) {
         if (shouldRecordPhysicalArtifacts) await maskSensitiveDomBeforeCapture(page);
 
         const pageVideo =
@@ -1175,7 +1212,7 @@ export class PlaywrightRunner implements IRunner {
       }
     } catch (err: unknown) {
       unexpectedlyInterrupted = true;
-      if (!options.interactiveReadOnly) console.error('[PlaywrightRunner] Error crítico durante la ejecución:', err);
+      if (!options.interactiveReadOnly && !options.privateSession) console.error('[PlaywrightRunner] Error crítico durante la ejecución:', err);
       // Preserve all planned cases, even if browser context creation or case
       // loading failed outside the individual step handlers. Never fabricate a
       // failing assertion or silently omit the unexecuted cases.

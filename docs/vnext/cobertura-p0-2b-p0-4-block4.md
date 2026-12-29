@@ -10,9 +10,17 @@ Vías:
 
 ## Límite común
 
-El `qap_test` público no ejecuta casos que dependan de una sesión autenticada: responde `structural_session_unavailable`. Solo emite un veredicto funcional PASS o FAIL para una página sin JavaScript en `127.0.0.1`, sin perfiles, con un único caso de dos pasos (navegar y comprobar contenido) que coincida con un pin configurado por el host. Ese pin solo se acepta por entorno con `NODE_ENV=test`.
+El `qap_test` público ejecuta casos con la sesión guardada de un acceso (desde el 2026-12-29). Exige:
 
-Por tanto, **ninguna de estas pruebas acredita que un usuario pueda ejecutar por MCP un caso autenticado**. Hoy el producto no lo permite. Donde aparece una ejecución autenticada, la lanzó la prueba llamando a `TestHandler` directamente.
+- `profile`, y una sesión guardada para el origen exacto del entorno.
+- El permiso de la persona para esa sección, carpeta, sistema y acceso, y cada caso con su regla confirmada y su aprobación.
+- Solo pasos de abrir, esperar y comprobar, sin ventana visible y fuera de producción.
+
+De esas ejecuciones se guardan los pasos y su resultado, nunca imágenes, vídeo, traza ni texto de la pantalla. Si la sesión caduca, la prueba queda bloqueada, no se guarda como resultado y `qap_test` no envía la contraseña. Si falta algo, responde `structural_session_unavailable` como antes. Cubierto en `chat-access.test.ts` y en `private-session-chromium.test.ts` de `@qap/playwright-runner`.
+
+Sin acceso, solo emite un veredicto funcional para una página sin JavaScript en `127.0.0.1`, con un único caso de dos pasos que coincida con un pin configurado por el host. Ese pin solo se acepta por entorno con `NODE_ENV=test`.
+
+Donde aparece una ejecución autenticada con vídeo, traza o capturas, la lanzó la prueba llamando a `TestHandler` directamente.
 
 ## `p0-2b-scoped-business-rules.test.ts`
 
@@ -38,7 +46,7 @@ Las cuatro pruebas usan el despachador en proceso para `qap_project`, `qap_conte
 
 | Prueba | Qué acredita | Vía |
 |---|---|---|
-| Vincula WebM, captura, timeline y `trace.zip` | Los cuatro artefactos de un intento autenticado quedan ligados al intento y al reporte, sobreviven al reinicio, se purgan por antigüedad y un vídeo fuera de `.qa/` se rechaza. También fija que `qap_test` público se niega a ejecutar ese caso. | Mixta. Onboarding, plan y `qap_report`: despachador en proceso. **Ejecución: `TestHandler` directo.** Requisitos y módulo: servicio directo. Retención: `PruningEngine` directo con reloj simulado. |
+| Vincula WebM, captura, timeline y `trace.zip` | Los cuatro artefactos de un intento autenticado quedan ligados al intento y al reporte, sobreviven al reinicio, se purgan por antigüedad y un vídeo fuera de `.qa/` se rechaza. También fija que `qap_test` público ejecuta ese caso sin guardar imágenes. | Mixta. Onboarding, plan y `qap_report`: despachador en proceso. **Ejecución: `TestHandler` directo.** Requisitos y módulo: servicio directo. Retención: `PruningEngine` directo con reloj simulado. |
 | **Nueva**: recorrido solo por herramientas MCP | De `qap_start` a `qap_report`, con la regla confirmada por formulario y el caso aprobado por MCP. `qap_test` público se bloquea sin permiso y sin pin. Con ambos da PASS y luego FAIL en Chromium real. Otro servidor publica cada reporte. Vídeo y timeline pertenecen a su intento, y el FAIL muestra el valor observado. | Despachador en proceso, sobre la composición estándar del host |
 
 **Dobles de la primera:** los cuatro autorizadores y la revisión humana siempre aprueban; credenciales en memoria.

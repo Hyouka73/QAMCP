@@ -94,7 +94,7 @@ export async function runUserJourney(host: JourneyHost, page: Awaited<ReturnType
 
   const run = (fixture?: SyntheticFixture) => session(fixture, call => call('qap_test', { module: 'pedidos', environment: 'local' }));
   const attempts = () => asOperator((service, projectId) => service.listExecutionAttempts(projectId, 'pedidos'));
-  expect((await run()).data).toMatchObject({ status: 'blocked', code: 'execution_authorization_required' });
+  expect((await run()).data).toMatchObject({ status: 'blocked', code: 'navigation_not_authorized', diagnostic_code: 'test_gui_unavailable' });
   const pin = asOperator((service, projectId): SyntheticFixture => {
     const environment = service.resumeProject(projectId).environment!;
     service.authority.grant({ project_id: projectId, capability: 'execute', granted_by: 'synthetic_host_operator',

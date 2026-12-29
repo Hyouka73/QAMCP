@@ -42,6 +42,7 @@ import {
   type StateDependencies,
 } from './state-services.js';
 import { planBudget, verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
+import { runsWithSession, sessionForOrigin } from '../application/session-run.js';
 import { evaluateFixtureEffect, hasPhysicalVerdictEvidence, isInternallyConsistentExecution } from './execution-evidence.js';
 
 function result(value: unknown, isError = false): CallToolResult {
@@ -50,6 +51,13 @@ function result(value: unknown, isError = false): CallToolResult {
   }
   return toolResult(value, isError);
 }
+
+/** Blocked, not failed: nothing was proved about the system. `qap_start` renews the access, once. */
+const endedSession = (module: string, environment: string, profile: string, targetPath: string): CallToolResult => result({
+  status: 'blocked', code: 'auth_session_expired', module, environment, profile, downgraded_to_anonymous: false,
+  message: 'La sesión guardada caducó. La prueba queda bloqueada, no fallida, y no se guardó ningún resultado.',
+  desbloquear_con: 'qap_start', siguiente_accion: { tipo: 'trabajo', tool: 'qap_start', parametros: { targetPath },
+    descripcion: 'QAP renueva el acceso una sola vez con la contraseña guardada. Después repite la prueba una vez.' } }, true);
 
 const STRUCTURAL_ASSERTIONS = new Set(['visible', 'not_visible', 'exists', 'not_exists']);
 const READ_ONLY_STEPS = new Set(['navigate', 'waitFor', 'assert', 'screenshot', 'capture']);
@@ -222,6 +230,10 @@ export class TestHandler implements IMcpToolHandler {
         ? args.environment.trim()
         : 'local';
 
+    // The public server runs with the saved session of a person only through this path. Without an access it never does.
+    const withSession = Boolean(this.options.restrictPublicExecution && args.profile && !args.headed);
+    const structuralOnly = Boolean(this.options.restrictPublicExecution) && !withSession;
+
     // 2. Path resolution and strict containment via projectRoot (R2)
     let rootDir: string;
     try {
@@ -333,7 +345,9 @@ export class TestHandler implements IMcpToolHandler {
     };
     const isExplicitExecuteScope = (scope: PermissionScope) =>
       Boolean(scope.root_path && scope.origin === envOrigin && scope.env_id === activeEnvironment?.env_id &&
-        (!scope.module_id || scope.module_id === activeModule?.module_id) && !scope.tenant_id);
+        (!scope.module_id || scope.module_id === activeModule?.module_id) && !scope.tenant_id &&
+        // The person has to have seen which access is used.
+        (!withSession || scope.profile_id === args.profile));
 
     let admittedAccessId: string | undefined;
     let admittedExecuteId: string | undefined;
@@ -525,7 +539,7 @@ export class TestHandler implements IMcpToolHandler {
 
     let approval;
     try { approval = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies,
-      { structuralOnly: this.options.restrictPublicExecution }); }
+      { structuralOnly }); }
     catch { return result({ status: 'blocked', code: 'case_approval_unavailable', desbloquear_con: 'qap_plan' }, true); }
     if (!approval.allowed) return result({ status: 'blocked', ...approval, ...(approval.code === 'executable_oracle_required' ? { functional_verdict: 'indeterminate' } : {}), desbloquear_con: 'qap_plan',
       siguiente_accion: { ...ORACLE_RECOVERY, module: moduleName } }, true);
@@ -553,6 +567,11 @@ export class TestHandler implements IMcpToolHandler {
       canonicalRoot = realpathSync(rootDir);
     } catch {
       canonicalRoot = rootDir;
+    }
+
+    // The person is not asked for a run that cannot start.
+    if (withSession && appProject && appService && appService.readProfileSession(appProject.project_id, args.profile!)?.expired) {
+      return endedSession(moduleName, environment, args.profile!, rootDir);
     }
 
     const staticAuths = this.options.testAuthorizations ?? [];
@@ -827,6 +846,7 @@ export class TestHandler implements IMcpToolHandler {
           );
         }
         if (svcSession.expired || !svcSession.session) {
+          if (withSession) return endedSession(moduleName, environment, args.profile, rootDir);
           return result(
             {
               status: 'blocked',
@@ -897,54 +917,73 @@ export class TestHandler implements IMcpToolHandler {
       });
 
     let structuralUrls: string[] | undefined;
+    let session: ReturnType<typeof sessionForOrigin>;
     let fixture: { url: string; selector: string; expected: string; caseId: string } | undefined;
     if (this.options.restrictPublicExecution) {
       if (!envOrigin || !appProject || !appService || !bound || !admitted) {
         return result({ status: 'blocked', code: 'execution_authorization_required' }, true);
       }
-      if (args.headed || args.profile || lifecycle.session?.auth?.required ||
-          appSnapshot?.profiles.some(profile => profile.env_id === activeEnvironment?.env_id)) {
-        return result({ status: 'blocked', code: 'structural_session_unavailable',
-          downgraded_to_anonymous: false }, true);
+      const accesses = appSnapshot?.profiles.filter(profile => profile.env_id === activeEnvironment?.env_id) ?? [];
+      if (withSession) {
+        const saved = appService.readProfileSession(appProject.project_id, args.profile!);
+        session = saved && activeEnvironment && admittedLoginId ? sessionForOrigin(rootDir, saved, activeEnvironment, envOrigin) : undefined;
       }
-      const pin = this.options.syntheticFixture;
-      const [tc] = snapshotMap.values();
-      if (pin && pin.projectId === appProject.project_id && environment === 'local' &&
-          new URL(envOrigin).hostname === '127.0.0.1' && snapshotMap.size === 1 && tc?.steps.length === 2) {
-        const [nav, assertion] = tc.steps;
-        const reviewed = appService.listServiceCases(appProject.project_id, moduleName).find(c => c.case_id === tc.id);
-        const expected = reviewed?.expectation.expected_outcome;
-        if (reviewed?.confirmation_digest && reviewed.confirmation_digest === pin.confirmationDigest &&
-            reviewed.oracle_status === 'accredited' && reviewed.expectation.source === 'user' &&
-            expected?.trim() && nav?.type === 'navigate' && nav.url && nav.url === pin.url &&
-            assertion?.type === 'assert' && assertion.assertion_type === 'contains' &&
-            assertion.selector?.trim() && assertion.expected === expected) {
-          fixture = { url: nav.url, selector: assertion.selector, expected, caseId: tc.id };
+      if (!session && (args.headed || args.profile || lifecycle.session?.auth?.required || accesses.length > 0)) {
+        const usable = accesses.filter(profile => profile.status !== 'revoked').map(profile => profile.label);
+        return result({ status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false, module: moduleName,
+          message: args.headed ? 'Las pruebas con una sesión guardada no se ejecutan con la ventana del navegador a la vista.'
+            : args.profile ? 'No hay una sesión guardada de ese acceso para la dirección exacta de este sistema.'
+              : 'Este sistema pide acceso. Indica en profile con cuál se ejecuta la prueba.',
+          ...(usable.length && !args.profile ? { accesos: usable } : {}), desbloquear_con: args.profile && !args.headed ? 'qap_start' : 'qap_test' }, true);
+      }
+      if (session) {
+        if (![...snapshotMap.values()].every(testCase => runsWithSession(testCase, envOrigin))) {
+          return result({ status: 'blocked', code: 'session_case_not_allowed', module: moduleName, desbloquear_con: 'qap_plan',
+            message: 'Con una sesión guardada, un caso solo puede abrir pantallas de este sistema, esperar y comprobar. No puede leer valores ni ir a otra dirección.' }, true);
         }
+        if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
+          return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+        }
+      } else {
+        const pin = this.options.syntheticFixture;
+        const [tc] = snapshotMap.values();
+        if (pin && pin.projectId === appProject.project_id && environment === 'local' &&
+            new URL(envOrigin).hostname === '127.0.0.1' && snapshotMap.size === 1 && tc?.steps.length === 2) {
+          const [nav, assertion] = tc.steps;
+          const reviewed = appService.listServiceCases(appProject.project_id, moduleName).find(c => c.case_id === tc.id);
+          const expected = reviewed?.expectation.expected_outcome;
+          if (reviewed?.confirmation_digest && reviewed.confirmation_digest === pin.confirmationDigest &&
+              reviewed.oracle_status === 'accredited' && reviewed.expectation.source === 'user' &&
+              expected?.trim() && nav?.type === 'navigate' && nav.url && nav.url === pin.url &&
+              assertion?.type === 'assert' && assertion.assertion_type === 'contains' &&
+              assertion.selector?.trim() && assertion.expected === expected) {
+            fixture = { url: nav.url, selector: assertion.selector, expected, caseId: tc.id };
+          }
+        }
+        const navigationUrls = new Set<string>();
+        if ([...snapshotMap.values()].some(testCase => {
+          if (testCase.steps[0]?.type !== 'navigate' || !testCase.steps.some(step => step.type === 'assert')) return true;
+          return testCase.steps.some(step => {
+            if (step.type === 'screenshot') return false;
+            if (step.type === 'assert') return !step.selector?.trim() ||
+              (!fixture && !STRUCTURAL_ASSERTIONS.has(step.assertion_type ?? 'visible'));
+            if (step.type !== 'navigate' || !step.url) return true;
+            try {
+              const url = new URL(step.url);
+              if (url.origin !== envOrigin || url.username || url.password || url.search || url.hash || /[{}]/.test(step.url)) return true;
+              navigationUrls.add(url.href);
+              return false;
+            } catch { return true; }
+          });
+        })) {
+          return result({ status: 'blocked', code: 'structural_case_required',
+            functional_verdict: 'blocked', capture: 'suppressed' }, true);
+        }
+        if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
+          return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+        }
+        if (!fixture) structuralUrls = [...navigationUrls];
       }
-      const navigationUrls = new Set<string>();
-      if ([...snapshotMap.values()].some(testCase => {
-        if (testCase.steps[0]?.type !== 'navigate' || !testCase.steps.some(step => step.type === 'assert')) return true;
-        return testCase.steps.some(step => {
-          if (step.type === 'screenshot') return false;
-          if (step.type === 'assert') return !step.selector?.trim() ||
-            (!fixture && !STRUCTURAL_ASSERTIONS.has(step.assertion_type ?? 'visible'));
-          if (step.type !== 'navigate' || !step.url) return true;
-          try {
-            const url = new URL(step.url);
-            if (url.origin !== envOrigin || url.username || url.password || url.search || url.hash || /[{}]/.test(step.url)) return true;
-            navigationUrls.add(url.href);
-            return false;
-          } catch { return true; }
-        });
-      })) {
-        return result({ status: 'blocked', code: 'structural_case_required',
-          functional_verdict: 'blocked', capture: 'suppressed' }, true);
-      }
-      if (!context || context.signal.aborted || !appService.withProjectOperation(authorityValid)) {
-        return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
-      }
-      if (!fixture) structuralUrls = [...navigationUrls];
     }
 
     const serviceCasesById = new Map(
@@ -958,9 +997,10 @@ export class TestHandler implements IMcpToolHandler {
     let attemptRecord: ReturnType<NonNullable<typeof appService>['createExecutionAttempt']> | null = null;
 
     // 8. Safe Runner Execution (R2 / F7 / F8)
-    const runner = structuralUrls ? new PlaywrightRunner() : this.options.runner ?? new PlaywrightRunner();
+    const runner = structuralUrls || session ? new PlaywrightRunner() : this.options.runner ?? new PlaywrightRunner();
     const browserMode = args.headed === true ? 'headed' : 'headless';
     let unevaluatedScript = false;
+    let sessionEnded = false;
     const runnerOptions: PlaywrightRunnerOptions = {
       projectRoot: rootDir,
       environment,
@@ -970,13 +1010,13 @@ export class TestHandler implements IMcpToolHandler {
       signal: context?.signal,
       allowImplicitAuth: false,
       profile: args.profile,
-      storageState: runnerStorageState,
+      storageState: session?.state ?? runnerStorageState,
       extraHTTPHeaders: runnerExtraHeaders,
-      storageResolver: structuralUrls ? async (mod, id) => {
+      storageResolver: structuralUrls || session ? async (mod, id) => {
         const testCase = await storageResolver(mod, id);
         return { ...testCase, steps: testCase.steps.filter(step => step.type !== 'screenshot') };
       } : storageResolver,
-      allowedOrigins: (fixture || structuralUrls) && envOrigin ? [envOrigin] : allowedOrigins,
+      allowedOrigins: (fixture || structuralUrls || session) && envOrigin ? [envOrigin] : allowedOrigins,
       ...(fixture && envOrigin ? {
         interactiveReadOnly: true, structuralNavigationUrls: [fixture.url],
         onUnevaluatedScript: () => { unevaluatedScript = true; },
@@ -984,6 +1024,9 @@ export class TestHandler implements IMcpToolHandler {
       } : structuralUrls ? {
         // Only the sanitized steps are kept: no image, video, trace or page text.
         interactiveReadOnly: true, structuralNavigationUrls: structuralUrls, structuralScope: true,
+        recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
+      } : session && envOrigin ? {
+        readOnlyOrigin: envOrigin, privateSession: { onEnded: () => { sessionEnded = true; } },
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
@@ -1007,7 +1050,24 @@ export class TestHandler implements IMcpToolHandler {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return result({ status: 'error', code: 'execution_failed', module: moduleName, environment,
-        message: `Fallo crítico durante la ejecución del runner: ${msg}` }, true);
+        message: session ? 'QAP no pudo completar la ejecución. No se guardó ningún resultado.' : `Fallo crítico durante la ejecución del runner: ${msg}` }, true);
+    }
+
+    if (session && context?.signal?.aborted) {
+      if (provisional) discardProvisionalExecution(provisional);
+      return result({ status: 'blocked', code: 'operation_grant_revoked' }, true);
+    }
+    if (session && sessionEnded) {
+      // Nothing of this run is kept. The password is never sent from here.
+      if (provisional) discardProvisionalExecution(provisional);
+      if (session.recent) {
+        return result({ status: 'blocked', code: 'auth_session_not_kept', module: moduleName, environment, profile: args.profile, downgraded_to_anonymous: false,
+          message: 'El sistema pidió acceso otra vez justo después de entrar. Volver a entrar no lo arregla, así que QAP no reenvía la contraseña. La prueba queda bloqueada, no fallida.',
+          desbloquear_con: 'qap_status', siguiente_accion: { tipo: 'decision', tool: 'qap_status',
+            descripcion: 'Cuéntale a la persona que el sistema no mantiene la sesión y no repitas la prueba ni el acceso hasta que lo revise.' } }, true);
+      }
+      try { protectedAction(() => appService!.expireProfileSession(appProject!.project_id, args.profile!)); } catch { /* qap_start checks it again. */ }
+      return endedSession(moduleName, environment, args.profile!, rootDir);
     }
 
     if (structuralUrls && context?.signal?.aborted) {
@@ -1036,7 +1096,7 @@ export class TestHandler implements IMcpToolHandler {
           desbloquear_con: 'qap_plan' }, true);
       }
       const reviewed = await verifyCaseApproval(rootDir, moduleName, [...snapshotMap.values()], this.dependencies,
-        { structuralOnly: this.options.restrictPublicExecution });
+        { structuralOnly });
       if (!reviewed.allowed || reviewed.request_digest !== approval.request_digest) {
         return result({ status: 'blocked', code: reviewed.allowed ? 'case_approval_changed' : reviewed.code,
           module: moduleName, environment, desbloquear_con: 'qap_plan',
@@ -1177,7 +1237,7 @@ export class TestHandler implements IMcpToolHandler {
     }
     if (attemptId && (
       !provisional ||
-      !fixture && !structuralUrls && !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
+      !fixture && !structuralUrls && !session && !hasPhysicalVerdictEvidence(provisional.provisionalRoot, attemptId, executionResult)
     )) {
       return result({
         status: 'blocked', code: 'execution_evidence_missing', module: moduleName, environment,
@@ -1558,6 +1618,7 @@ export class TestHandler implements IMcpToolHandler {
     // 11. Final Structured MCP Response (Distinguishing PASS, FAIL, PARTIAL)
     return result({
       status: executionResult.result === 'passed' ? 'success' : 'completed',
+      ...(session ? { capture: 'suppressed' } : {}),
       ...(fixture ? { functional_verdict: executionResult.result === 'passed' ? 'pass' : 'fail',
         scope: 'functional_effect', evidence: 'assertion_timeline' } : {}),
       result: executionResult.result,

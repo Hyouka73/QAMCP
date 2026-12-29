@@ -53,7 +53,7 @@ describe('Regresión: composición real Stdio/host sin diálogos QAP en flujo lo
 
   // OP-01.B. Retain the complete authenticated publication contract pending server support.
   it.skip('Stdio real con roots/list: migra entrada histórica sin navigationOrigin conservando límites, recupera el caso y publica un PASS canónico de Chromium con autorización explícita, y rechaza otra raíz, otro origen y perfil revocado', () => exerciseStdio(true), 60_000);
-  it('R1 reuses verified login, refuses authenticated execution and enforces revocation', () => exerciseStdio(false), 60_000);
+  it('R1 reuses verified login, refuses a permission that does not name the access and enforces revocation', () => exerciseStdio(false), 60_000);
 
   async function exerciseStdio(publish: boolean) {
     expect(existsSync(SERVER_DIST_PATH)).toBe(true);
@@ -279,7 +279,7 @@ describe('Regresión: composición real Stdio/host sin diálogos QAP en flujo lo
 
     const withoutGrant = await callJson(client, 'qap_test', testArgs);
     expect(withoutGrant.data).toMatchObject({
-      status: 'blocked', code: 'execution_authorization_required', siguiente_accion: { tool: 'qap_test' },
+      status: 'blocked', code: 'navigation_not_authorized', diagnostic_code: 'test_gui_unavailable', siguiente_accion: { tool: 'qap_test' },
     });
     expect(staging.visitedRequests).toHaveLength(trafficBeforePreflight);
     const authorize = new QapApplicationService({ hostRootDir: appServiceDir, projectOperationDirectory: workspaceHostDir });
@@ -309,8 +309,8 @@ describe('Regresión: composición real Stdio/host sin diálogos QAP en flujo lo
     const testRes = await callJson(resumedClient, 'qap_test', testArgs);
     if (!publish) {
       expect(testRes.isError).toBe(true);
-      expect(testRes.data).toMatchObject({ status: 'blocked', code: 'structural_session_unavailable',
-        downgraded_to_anonymous: false });
+      // The operator's permission does not name the access, so it does not cover a run with its session.
+      expect(testRes.data).toMatchObject({ status: 'blocked', code: 'navigation_not_authorized', diagnostic_code: 'test_gui_unavailable' });
       expect(staging.visitedRequests).toHaveLength(trafficBeforePreflight);
     } else {
       expect(testRes.isError, JSON.stringify(testRes.data)).toBe(false);

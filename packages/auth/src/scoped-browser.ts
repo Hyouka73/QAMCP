@@ -12,7 +12,8 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
   /** Chromium sends a request again by itself when a reused connection is cut. One connection per request avoids it. */
   singleUseConnections = false,
   /** Asked once for each request that is about to reach the network, redirects included. */
-  refuses?: (request: { url: string; method: string; body?: string; document: boolean }) => boolean): Promise<void> {
+  refuses?: (request: { url: string; method: string; body?: string; document: boolean; resource: string; headers: Record<string, string> }) => boolean,
+  onSocket?: (url: string) => void): Promise<void> {
   const context = page.context();
   const allowed = (value: string, method: string, page: boolean): boolean => {
     if (page && refusesPage?.(value)) return false;
@@ -24,7 +25,7 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
     } catch { return false; }
   };
 
-  await context.routeWebSocket('**/*', socket => socket.close());
+  await context.routeWebSocket('**/*', socket => { onSocket?.(socket.url()); return socket.close(); });
   await context.route('**/*', async route => {
     // Block requests from popup windows and requests without a frame.
     const request = route.request();
@@ -40,7 +41,8 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
   const network = await context.newCDPSession(page);
   network.on('Fetch.requestPaused', ({ requestId, request, resourceType }) => {
     const permitted = allowed(request.url, request.method, resourceType === 'Document');
-    const repeated = permitted && refuses?.({ url: request.url, method: request.method, body: request.postData, document: resourceType === 'Document' });
+    const repeated = permitted && refuses?.({ url: request.url, method: request.method, body: request.postData, document: resourceType === 'Document',
+      resource: resourceType, headers: request.headers });
     // An aborted navigation leaves the page as it was.
     const command = repeated ? network.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }) : permitted
       ? network.send('Fetch.continueRequest', { requestId, ...(singleUseConnections

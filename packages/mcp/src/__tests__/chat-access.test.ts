@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { takeChatCredential } from '../chat-access.js';
 import { withoutPassword } from '../secret-text.js';
 
+import { expectPrivateRun } from './helpers/private-run.js';
 import { toolText } from './helpers/tool-result.js';
 
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
@@ -104,6 +105,11 @@ async function setup(): Promise<Rig> {
       if (forms) {
         client.setRequestHandler(ElicitRequestSchema, request => {
           self.forms.push(request.params.message);
+          const fields = (request.params as { requestedSchema?: { properties?: Record<string, { enum?: string[] }> } }).requestedSchema?.properties ?? {};
+          // The review of a rule has its own answers; the first one confirms it.
+          if (!('authorize' in fields) && self.answer === 'accept') {
+            return { action: 'accept', content: Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.enum?.[0] ?? true])) };
+          }
           return self.answer === 'accept' || self.answer === 'refuse'
             ? { action: 'accept', content: { authorize: self.answer === 'accept' } } : { action: self.answer };
         });
@@ -424,4 +430,60 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.forms).toHaveLength(1);
     expect(written(rig.base)).not.toContain('Qz7291');
   }, 240_000);
+
+  it('ejecuta una prueba con la sesión guardada y, si caduca, la bloquea sin volver a enviar la contraseña', async () => {
+    rig = await setup();
+    const { autenticacion } = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    const profile = autenticacion.profile as string;
+    await rig.call('qap_discover', { name: 'inventario-provisional', path: rig.url + '/panel', profile, visit: [{ path: '/pedidos', reason: 'Lo pidió' }] });
+    await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba los pedidos' } });
+    const proposed = await rig.call('qap_plan', { module: 'pedidos', case_workflow: { action: 'propose_from_observations', proposals: [{ title: 'Saluda',
+      expected_outcome: 'Hola', oracle_source: 'user', steps: [{ type: 'navigate', url: rig.url + '/pedidos' }, { type: 'assert', selector: 'h1', assertion_type: 'contains', expected: 'Hola' }] }] } });
+    const id = (proposed.pending_oracle_cases as { case_id: string }[])[0].case_id;
+    await rig.call('qap_plan', { module: 'pedidos', case_workflow: { action: 'decide_oracles', decisions: [{ case_id: id, expected_outcome: 'Hola', assert_selector: 'h1', assert_type: 'contains' }] } });
+    await rig.call('qap_plan', { module: 'pedidos', case_workflow: { action: 'approve_batch', case_ids: [id] } });
+    await rig.call('qap_plan', { module: 'pedidos' });
+
+    // The next step names the approved case and the access. Running it asks for one permission, which names both.
+    const next = (await rig.call('qap_status')).siguiente_accion;
+    expect(next, JSON.stringify(next)).toMatchObject({ tool: 'qap_test', parametros: { module: 'pedidos', profile, case_ids: [id] } });
+    const test = () => rig!.call('qap_test', next.parametros);
+    rig.answer = 'refuse';
+    const before = rig.opened.length;
+    expect(await test()).toMatchObject({ status: 'blocked', code: 'test_authorization_rejected' });
+    expect(rig.opened).toHaveLength(before);
+    rig.answer = 'accept';
+    expect(rig.forms.at(-1)).toContain('Acceso: ' + profile);
+    const passed = await test();
+    expect(passed, JSON.stringify(passed)).toMatchObject({ status: 'success', result: 'passed' });
+    expectPrivateRun(rig.workspace, passed);
+    const asked = rig.forms.length;
+
+    // Just after signing in, signing in again would not help.
+    const executions = () => readdirSync(join(rig!.workspace, '.qa/executions')).length;
+    const kept = executions();
+    rig.site.cookie = 'session=other';
+    expect(await test()).toMatchObject({ status: 'blocked', code: 'auth_session_not_kept', siguiente_accion: { tipo: 'decision' } });
+    const profiles = join(rig.workspace, '.qa/project/auth/profiles.json');
+    writeFileSync(profiles, readFileSync(profiles, 'utf8').replace(/("verified_at": ?")[^"]+/, '$12026-01-01T00:00:00.000Z'));
+    for (let i = 0; i < 3; i++) expect(await test()).toMatchObject({ status: 'blocked', code: 'auth_session_expired', siguiente_accion: { tool: 'qap_start' } });
+    expect(executions()).toBe(kept);
+    expect(rig.posts).toEqual([USER]);
+
+    expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
+    expect(await test()).toMatchObject({ result: 'passed' });
+    expect(rig.posts).toEqual([USER, USER]);
+    expect(rig.forms).toHaveLength(asked);
+    expect(written(rig.base)).not.toContain('Qz7291');
+    // The session is only in its own file, in the private folder of the host.
+    const holders = readdirSync(rig.base, { recursive: true, encoding: 'utf8' }).filter(name => {
+      const path = join(rig!.base, name);
+      return statSync(path).isFile() && /valid-\d/.test(readFileSync(path, 'latin1'));
+    });
+    expect(holders.filter(name => !/^host[\\/].*sessions[\\/][^\\/]+\.session\.json$/.test(name))).toEqual([]);
+
+    // A session given for another address is not used.
+    writeFileSync(profiles, readFileSync(profiles, 'utf8').replace(/("login_origin": ?")[^"]+/, '$1http://127.0.0.1:9'));
+    expect(await test()).toMatchObject({ status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false });
+  }, 300_000);
 });

@@ -91,7 +91,7 @@ async function verify(browser: Browser, request: HandoffRequest, state?: Storage
   } finally { await context.close().catch(() => undefined); }
 }
 
-function scopedState(state: Awaited<ReturnType<BrowserContext['storageState']>>, origin: string): StorageState {
+export function scopedState(state: Awaited<ReturnType<BrowserContext['storageState']>>, origin: string): StorageState {
   const hostname = new URL(origin).hostname;
   return {
     cookies: state.cookies.filter(cookie => cookie.domain === hostname ||
@@ -100,7 +100,7 @@ function scopedState(state: Awaited<ReturnType<BrowserContext['storageState']>>,
   };
 }
 
-const holdsSession = (state: StorageState): boolean =>
+export const holdsSession = (state: StorageState): boolean =>
   state.cookies.length > 0 || state.origins.some(item => item.localStorage.length || item.sessionStorage?.length);
 
 const DEFAULT_USERNAME_SELECTORS = [

@@ -19,6 +19,7 @@ import { TestHandler } from '../handlers/test.handler.js';
 import { loadHostComposition } from '../host-composition.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
 import { toolText } from './helpers/tool-result.js';
+import { expectPrivateRun } from './helpers/private-run.js';
 import type { ITestAuthorizer } from '../test-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
@@ -299,7 +300,7 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
     });
     expect(planRes.data.status).toBe('success');
 
-    // 2. El MCP público no ejecuta casos ligados a sesión; el host los ejecuta con el mismo TestHandler y Chromium real
+    // 2. El MCP público ejecuta con la sesión sin guardar imágenes; el host obtiene el vídeo y la traza con el mismo TestHandler
     const testArgs = {
       targetPath: workspaceRoot,
       module: 'pedidos',
@@ -308,9 +309,9 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
       case_ids: readyIds,
     };
     const publicRes = await callJson(client1, 'qap_test', testArgs);
-    expect(publicRes.isError).toBe(true);
-    expect(publicRes.data.code).toBe('structural_session_unavailable');
-    expect(appService.listExecutionAttempts(projectId, 'pedidos')).toHaveLength(0);
+    expect(publicRes.isError, JSON.stringify(publicRes.data)).toBe(false);
+    expectPrivateRun(workspaceRoot, publicRes.data);
+    expect(appService.listExecutionAttempts(projectId, 'pedidos')).toHaveLength(1);
 
     const hostHandler = new TestHandler(
       { projectRoots: [workspaceRoot], applicationService: appService },
