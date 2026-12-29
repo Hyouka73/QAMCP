@@ -147,6 +147,7 @@ describe('real MCP client/server via linked transports', () => {
     expect(discover.properties?.tenant_id).toMatchObject({ type: 'string' });
     expect(discover.properties?.environment).toMatchObject({ type: 'string' });
     expect(discover.properties?.visit).toMatchObject({ type: 'array', items: { required: ['path', 'reason'] } });
+    expect(tools.find(t => t.name === 'qap_prune')!.inputSchema.properties?.onlyDiscoveryImages).toMatchObject({ type: 'boolean', default: false });
     const plan = tools.find(t => t.name === 'qap_plan')!.inputSchema;
     expect(plan.properties?.case_workflow).toMatchObject({
       type: 'object',
@@ -295,6 +296,11 @@ describe('real MCP client/server via linked transports', () => {
         const properties = { ...tool.inputSchema.properties };
         delete properties.case_ids;
         return { ...tool, description: prior.description, inputSchema: { ...tool.inputSchema, properties } };
+      }
+      if (tool.name === 'qap_prune') {
+        const properties = { ...tool.inputSchema.properties };
+        delete properties.onlyDiscoveryImages;
+        return { ...tool, inputSchema: { ...tool.inputSchema, properties } };
       }
       if (tool.name === 'qap_report') {
         const properties = { ...tool.inputSchema.properties };
