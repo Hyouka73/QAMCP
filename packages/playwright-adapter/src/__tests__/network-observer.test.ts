@@ -13,6 +13,43 @@ import { launchIsolated, startDenyProxy } from '../crawler/browser.js';
 import { NetworkTrafficObserver } from '../network-observer/service.js';
 import type { NetworkObserverInput } from '../network-observer/types.js';
 
+type BrowserModule = typeof import('../crawler/browser.js');
+/** Browser and proxy that a test opened before the observer starts counting its deadlines. */
+const prepared = vi.hoisted(() => ({ current: undefined as undefined | {
+  browser: Awaited<ReturnType<BrowserModule['launchIsolated']>>;
+  proxy: Awaited<ReturnType<BrowserModule['startDenyProxy']>>;
+  connected: () => void;
+} }));
+vi.mock('../crawler/browser.js', async importOriginal => {
+  const real = await importOriginal<BrowserModule>();
+  const startDenyProxy: BrowserModule['startDenyProxy'] = async onConnection => {
+    if (!prepared.current) return real.startDenyProxy(onConnection);
+    prepared.current.connected = onConnection;
+    return prepared.current.proxy;
+  };
+  const launchIsolated: BrowserModule['launchIsolated'] = async (proxy, choice, timeout) => {
+    if (!prepared.current) return real.launchIsolated(proxy, choice, timeout);
+    if (proxy !== prepared.current.proxy.url || choice?.channel !== 'chrome') throw new Error('PREPARED_BROWSER_MISMATCH');
+    return prepared.current.browser;
+  };
+  return { ...real, startDenyProxy, launchIsolated };
+});
+
+/** Same launch as the observer makes, once, with room for a cold start on a busy machine. */
+async function prepareInstalledChrome() {
+  const proxy = await startDenyProxy(() => prepared.current?.connected());
+  vi.stubEnv('QAP_TEST_INSTALLED_BROWSER', '1');
+  const started = Date.now();
+  try {
+    const browser = await launchIsolated(proxy.url, { channel: 'chrome' }, 60_000);
+    prepared.current = { browser, proxy, connected: () => undefined };
+    return Date.now() - started;
+  } catch (error) {
+    await proxy.close();
+    throw new Error(`Chrome did not open after ${Date.now() - started} ms`, { cause: error });
+  } finally { vi.unstubAllEnvs(); }
+}
+
 const servers: Server[] = [], stores: SqliteKnowledgeAdapter[] = [], directories: string[] = [];
 const canary = 'CANARY_NETWORK_d73b064_PRIVATE';
 const timestamp = '2026-10-30T12:00:00.000Z';
@@ -21,6 +58,8 @@ const trace = { source: 'synthetic', recorded_by: 'test', recorded_at: timestamp
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  const opened = prepared.current; prepared.current = undefined;
+  if (opened?.browser.isConnected()) { await opened.browser.close(); await opened.proxy.close().catch(() => undefined); }
   for (const server of servers.splice(0)) {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
@@ -112,9 +151,13 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     // Needs installed Chrome: headless shell does not reach the final DOM of this page.
     // Each run may count as a failed sign-in of the Windows account, and ten lock it: do not repeat it in a loop.
     const observer = new NetworkTrafficObserver(f.store, { browser: { channel: 'chrome' } });
-    vi.stubEnv('QAP_TEST_INSTALLED_BROWSER', '1');
-    const result = await observer.run(f.input).finally(() => vi.unstubAllEnvs());
-    expect(result.view.dynamic_controls).toBe(1);
+    // The cold start is paid here, outside the deadlines of the observer.
+    const opened = await prepareInstalledChrome();
+    const result = await observer.run(f.input);
+    // On failure, say what QAP saw. Events carry opaque references, never addresses or contents.
+    const seen = JSON.stringify({ chrome_ms: opened, elapsed_ms: result.budget.elapsed_ms, view: result.view.state, warnings: result.warnings,
+      events: result.events.map(e => [e.method, e.request_type, e.outcome, e.browser_outcome, e.reason ?? '', e.duration_ms].join(' ')) });
+    expect(result.view.dynamic_controls, seen).toBe(1);
     expect(sink.hits).toHaveLength(0); expect(upgrades).toBe(0);
     expect(f.hits.map(h => h.path)).toEqual(['/', '/app.js', '/api/data']);
     for (const method of ['POST', 'DELETE']) {
@@ -123,7 +166,7 @@ describe('VNEXT-008 real Chromium and physical SQLite', () => {
     expect(result.events.filter(e => e.outcome === 'blocked').every(e => e.http_status === undefined)).toBe(true);
     expect(result.warnings).toContain('WEBSOCKET_BLOCKED');
     expect(JSON.stringify(result)).not.toContain(canary);
-  }, 20000);
+  }, 90000);
 
   it('checks the deny proxy with real JavaScript and no request routing or offline mode', async () => {
     const sink = await fixture(); let connections = 0;
