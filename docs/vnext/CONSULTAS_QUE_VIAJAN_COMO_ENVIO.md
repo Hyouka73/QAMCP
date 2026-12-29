@@ -112,6 +112,10 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 
 **Más estricto que la propuesta.** Tampoco se ofrecen las consultas a burós y registros oficiales, que pueden costar dinero o dejar constancia; los folios y consecutivos, que se gastan al pedirlos; los envíos sin contenido, porque el navegador no siempre lo enseña; ni un importe junto a un destino.
 
+**Estados con un registro señalado.** Si el envío puede señalar un registro, el formulario enseña el valor de cualquier campo de estado: `autorizado=1`, `aprobado=1`, `status=liquidado`. Si el valor es una palabra que no está en el código del sistema, la consulta no se ofrece, porque podría ser un dato.
+
+**Motivo de una visita.** Si el motivo parece llevar una contraseña, se cambia por «motivo tapado» y la sección se visita. El texto original no llega al disco, a los registros ni a la respuesta. Si lo que parece secreto está en la dirección o en otro campo que se usa, se rechaza la llamada entera.
+
 ## Límites conocidos
 
 - Un sistema que genera su página en el servidor y no tiene archivos de código verá casi todo como nombre no reconocido.

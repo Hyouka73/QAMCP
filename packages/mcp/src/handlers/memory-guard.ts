@@ -12,6 +12,9 @@ export interface CredentialNotice {
 }
 export type Guarded = { readonly args: Args; readonly notice?: CredentialNotice } | { readonly refused: Args; readonly isError: boolean };
 
+/** Ocupa el sitio de un motivo que llevaba una credencial: la sección se visita igual. */
+export const COVERED_REASON = 'motivo tapado';
+
 const WARNING = 'Parece contener una contraseña, un código o un acceso, así que QAP no lo ha guardado. Sigue con lo demás. ' +
   'Si era una regla, vuelve a escribirla sin ningún valor y con palabras sencillas.';
 
@@ -86,6 +89,7 @@ function* texts(value: unknown, field = '', name = '', beside = '', depth = 0): 
     yield* texts(child, place, Array.isArray(value) ? name : key, near, depth + 1);
   }
 }
+const readable = (path: string) => { try { const plain = decodeURIComponent(path); return plain === path ? path : `${path} ${plain}`; } catch { return path; } };
 /** Los textos que cuelgan directamente de un objeto. */
 function strings(value: unknown): string[] {
   return typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).filter((item): item is string => typeof item === 'string') : [];
@@ -93,7 +97,8 @@ function strings(value: unknown): string[] {
 
 /**
  * Único paso hacia la memoria: ninguna herramienta recibe un texto que no haya pasado por aquí, se guarde o no. En un
- * lote de reglas y en un documento quita solo lo que lleva una credencial; en lo demás, rechaza la llamada entera.
+ * lote de reglas, en un documento y en el motivo de una visita quita solo lo que lleva una credencial; en lo demás,
+ * rechaza la llamada entera.
  */
 export async function withoutCredentials(name: string, args: Args, service: QapApplicationService | undefined, root: string | undefined): Promise<Guarded> {
   const secrets = await knownSecrets(service, root);
@@ -101,6 +106,22 @@ export async function withoutCredentials(name: string, args: Args, service: QapA
   const hit = ({ value, label }: Text) => (!label && containsKnownSecret(value, secrets)) || (strict && carriesCredential(value)) || redactCredentials(value).count > 0;
   const refusal = (field: string): Guarded =>
     ({ refused: { status: 'blocked', code: 'sensitive_text_rejected', persistence: 'not_attempted', ...(field ? { campo: field } : {}), mensaje: WARNING }, isError: true });
+
+  if (name === 'qap_discover' && Array.isArray(args.visit)) {
+    const covered: number[] = [];
+    const visit = (args.visit as unknown[]).map((item, index) => {
+      if (!item || typeof item !== 'object' || !('reason' in item) || typeof item.reason !== 'string' || ![...texts(item.reason, 'reason', 'reason')].some(hit)) return item;
+      covered.push(index);
+      return { ...item, reason: COVERED_REASON };
+    });
+    // La dirección sí se usa: con una contraseña del proyecto o una frase que la diga no se sigue, y tampoco se repite en la respuesta.
+    const inPath = (path: string) => { const text = readable(path); return containsKnownSecret(text, secrets) || (/\s/.test(text.trim()) && redactCredentials(text.replaceAll('/', ' ')).count > 0); };
+    if (visit.some(item => item && typeof item === 'object' && 'path' in item && typeof item.path === 'string' && inPath(item.path))) return refusal('visit[].path');
+    if (covered.length) {
+      const rest = await withoutCredentials(name, { ...args, visit }, service, root);
+      return 'refused' in rest ? rest : { args: rest.args, notice: { omitido: { motivos: covered }, aviso: WARNING } };
+    }
+  }
 
   const { rules, docContent, ...remaining } = args;
   const others = Object.fromEntries(Object.entries(remaining).filter(([key]) => !(Object.hasOwn(NOT_MEMORY, name) && NOT_MEMORY[name].includes(key))));

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadHostComposition } from '../host-composition.js';
 import { createMcpServer } from '../server.js';
 
+import { acceptOnly } from './helpers/accept-only.js';
 import { LocalProject } from './helpers/local-project.js';
 import { toolText } from './helpers/tool-result.js';
 
@@ -34,7 +35,8 @@ async function setup(pages: Record<string, string>) {
   const server = createMcpServer(composition.options);
   const client = new Client({ name: 'nombres', version: '1' }, { capabilities: { roots: {}, elicitation: { form: {} } } });
   client.setRequestHandler(ListRootsRequestSchema, () => ({ roots: [{ uri: pathToFileURL(root).href }] }));
-  client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept', content: { authorize: true } }));
+  const answer = acceptOnly('explorar');
+  client.setRequestHandler(ElicitRequestSchema, ({ params }) => answer(params));
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b);
   await client.connect(a);
@@ -69,5 +71,15 @@ describe('lo que llega de los datos del sistema', { timeout: 240_000 }, () => {
     const noted = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
     expect(noted).toMatch(/\| Clientes \| `\/clientes` \| menu \| `visited` \|/);
     expect(noted + rig.said.join('\n') + rig.onDisk()).not.toMatch(/rosalba|zepeda/i);
+  });
+
+  it('tampoco el motivo de una visita que lleva una contraseña, y la sección se visita', async () => {
+    const rig = await setup({ '/': '<h1>Inicio</h1><nav><a href="/pedidos">Pedidos</a></nav>', '/pedidos': '<h1>Pedidos</h1>' });
+    await rig.call('qap_start', { base_url: rig.url });
+    expect(await rig.visit([{ path: '/pedidos', reason: 'Pidió pedidos y su contraseña es girasolina' }])).toMatchObject({ omitido: { motivos: [0] } });
+    const docs = join(rig.root, '.qa/discovery/modules');
+    expect(readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n')).toMatch(/`\/pedidos` \| menu \| `visited` \| Elegida: Pedidos \|/);
+    expect(await rig.visit([{ path: '/pedidos?clave=girasolina', reason: 'Otra vez' }])).toMatchObject({ code: 'sensitive_text_rejected' });
+    expect(rig.said.join('\n') + rig.onDisk()).not.toMatch(/girasolina/i);
   });
 });

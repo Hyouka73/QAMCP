@@ -33,6 +33,7 @@ import {
 import { projectRedaction } from '../chat-access.js';
 import type { InteractiveAccess } from '../interactive-access.js';
 
+import { COVERED_REASON } from './memory-guard.js';
 import { binding, definition, isObject, projectRoot, result, validateBase, type StateDependencies } from './state-services.js';
 import { discoveryIntegration } from './legacy-discovery-contract.js';
 import { ModuleObservationBridge, type AssociationReceipt } from './module-observation-bridge.js';
@@ -720,7 +721,7 @@ export class DiscoveryHandler implements IMcpToolHandler {
           : noted.resumable || (isChoosable(noted) && !actionPathnames.some(path => addressKey(path) === key)) ? 'elegida' : 'no_se_puede_abrir';
         // The reason is written by the AI and may repeat an access that the person gave. Then only the section is kept.
         const reason = item.reason.normalize('NFC');
-        if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, [...describedSecrets(reason)].length ? noted!.link_name ?? 'elegida'
+        if (estado === 'elegida') chosen.set(noted!.authorized_pathname!, reason === COVERED_REASON || [...describedSecrets(reason)].length ? noted!.link_name ?? 'elegida'
           : sanitizeDossierText((redact ?? String)(reason), 200) ?? 'elegida');
         return { path: estado === 'no_anotada' ? sanitizeTargetPathname(item.path) : noted!.authorized_pathname, estado,
           ...(estado === 'descartada' && noted!.reason ? { motivo: noted!.reason } : {}) };

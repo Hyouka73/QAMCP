@@ -27,7 +27,7 @@ import { toolText } from './helpers/tool-result.js';
 type Json = Record<string, unknown>;
 const TOKEN = 'Zk39dLmQ02xYtR7bWc81';
 const post = (path: string, body: unknown, headers: Json = {}) => `await fetch(${JSON.stringify(path)}, { method: 'POST', headers: ${JSON.stringify({ 'content-type': 'application/json', 'x-csrf-token': TOKEN, ...headers })}, body: ${JSON.stringify(JSON.stringify(body))} }).catch(() => {});`;
-const LIST = { page: 1, per_page: 25, filtros: { estado: 'secretisimo', sucursal: 77123 }, desde: '2026-01-01' };
+const LIST = { page: 1, per_page: 25, filtros: { zona: 'secretisimo', sucursal: 77123 }, desde: '2026-01-01' };
 const list = (extra: Json = {}) => post('/contratos/lista', { ...LIST, ...extra });
 
 describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
@@ -53,7 +53,7 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     answer = (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }).end('{"datos":[]}'); };
     [script, appCode] = [list(), ''];
     web = createServer((request, response) => {
-      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, sucursal: 2 }, desde: 3, accion: 4, confirmedContract: 5, id_contract: 6 };' + appCode); return; }
+      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, zona: 1, sucursal: 2 }, desde: 3, accion: 4, confirmedContract: 5, id_contract: 6 };' + appCode); return; }
       if (request.method === 'GET') {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<h1>Contratos</h1><script src="/app.js"></script><script>(async () => { ${script} })()</script>`);
         return;
@@ -121,7 +121,7 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 1 });
     expect(forms).toHaveLength(1);
     expect(forms[0]).toContain('Estas peticiones parecen consultas. No puedo asegurar que no cambien nada.');
-    expect(forms[0]).toContain('1. /contratos/lista (campos: page, per_page, filtros.estado, filtros.sucursal, desde; la fecha de desde podrá cambiar)');
+    expect(forms[0]).toContain('1. /contratos/lista (campos: page, per_page, filtros.zona, filtros.sucursal, desde; la fecha de desde podrá cambiar)');
     expect(forms[0]).toContain('No ofrezco otras 2, porque no me queda claro qué hacen.');
     const { result, end } = await explore();
     expect(hits.map(hit => hit.path)).toEqual(['POST /contratos/lista']);
@@ -180,20 +180,30 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     expect(JSON.stringify(second.snapshots?.[0].shown)).not.toMatch(/Inventad/);
   });
 
+  it('una palabra en un estado se enseña si es del sistema; si no, la consulta no se ofrece', async () => {
+    appCode = `const estados = ['liquidado'], otro = { sucursal: 1 };`;
+    script = post('/contratos/lista', { page: 1, sucursal: 7, estado: 'liquidado' }) + post('/contratos/lista', { page: 1, sucursal: 7, estado: 'rosalba' });
+    const { end } = await explore();
+    expect(end).toMatchObject({ propuestas: 1, sin_ofrecer: 1, motivos: { nombre_no_reconocido: 1 } });
+    await allow();
+    expect(forms[0]).toContain('«estado» vale «liquidado»');
+    expect(forms[0]).not.toContain('rosalba');
+  });
+
   it('un formulario por partes sale igual que lo hizo la página, y nunca con un archivo', async () => {
-    const send = (extra = '') => `const f = new FormData(); f.append('page', '1'); f.append('per_page', '25'); f.append('filtros[estado]', 'secretisimo'); ${extra}
+    const send = (extra = '') => `const f = new FormData(); f.append('page', '1'); f.append('per_page', '25'); f.append('filtros[zona]', 'secretisimo'); ${extra}
       await fetch('/contratos/lista', { method: 'POST', headers: { 'x-csrf-token': ${JSON.stringify(TOKEN)} }, body: f }).then(async r => { document.body.append('llegó ' + await r.text()); }).catch(() => {});`;
     script = send();
     expect((await explore()).end).toMatchObject({ propuestas: 1, sin_ofrecer: 0 });
     expect(hits).toEqual([]);
     expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 1 });
-    expect(forms[0]).toContain('1. /contratos/lista (campos: page, per_page, filtros.estado)');
+    expect(forms[0]).toContain('1. /contratos/lista (campos: page, per_page, filtros.zona)');
     expect((await explore()).end).toMatchObject({ retiradas: [], sin_ofrecer: 0 });
     expect(hits.map(hit => hit.path)).toEqual(['POST /contratos/lista']);
     const boundary = /^multipart\/form-data; boundary=([\w-]+)$/.exec(hits[0].headers['content-type']!)![1];
-    expect(hits[0].body).toBe([['page', '1'], ['per_page', '25'], ['filtros[estado]', 'secretisimo']].map(([name, text]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${text}\r\n`).join('') + `--${boundary}--\r\n`);
+    expect(hits[0].body).toBe([['page', '1'], ['per_page', '25'], ['filtros[zona]', 'secretisimo']].map(([name, text]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${text}\r\n`).join('') + `--${boundary}--\r\n`);
     hits.length = 0;
-    for (const extra of ["f.append('archivo', new Blob(['hola']), 'a.txt');", "f.append('archivo', new File([], ''));", "f.set('filtros[estado]', 'otro');", "f.append('cliente', '1');"]) { script = send(extra); await explore(); }
+    for (const extra of ["f.append('archivo', new Blob(['hola']), 'a.txt');", "f.append('archivo', new File([], ''));", "f.set('filtros[zona]', 'otro');", "f.append('cliente', '1');"]) { script = send(extra); await explore(); }
     expect(hits).toEqual([]);
     for (const secret of ['secretisimo', TOKEN]) expect(onDisk() + JSON.stringify(forms)).not.toContain(secret);
   });

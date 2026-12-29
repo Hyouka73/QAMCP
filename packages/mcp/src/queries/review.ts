@@ -5,7 +5,7 @@ import { addressRisk, isActionAddress } from '@qap/shared';
 import { movesMoney } from '../effects/read-guard.js';
 
 import { readGraphql, type GraphqlProblem, type GraphqlRead } from './graphql.js';
-import { changesMethod, choosesOperation, dateForm, describesRecord, endsInList, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isNumber, isShownState, isSizePath, isSmallInteger, isStateFilter, isStatus, isTokenHeader,
+import { changesMethod, choosesOperation, dateForm, describesRecord, endsInList, fieldProblem, isDatePath, isOperationName, isPagePath, isReadingField, isReadOperation, isNumber, isShownState, isSizePath, isSmallInteger, isStateFilter, isStatus, isTokenHeader,
   isTokenPath, isTokenValue, isYesOrNo, looksHarmful, onlyBrowses, readsOnly, textProblem } from './names.js';
 import { boundaryOf, readForm, readJson, readParts, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
 
@@ -81,7 +81,11 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
     if (isSecret(value)) no('dato_secreto');
     // La misma regla que para un campo: si elige la operación, su valor se conoce y se enseña.
     if (choosesOperation(name)) { if (!isReadOperation(value)) no('operacion_no_clara'); operations.push({ field: name, value }); }
-    else { const unclear = textProblem(value, []); if (unclear) no(unclear); }
+    else {
+      const unclear = textProblem(value, []);
+      if (unclear) no(unclear);
+      if (isStatus([name]) && value !== '') operations.push({ field: name, value });
+    }
     own.push(name);
   }
 
@@ -118,7 +122,7 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
     if ('problem' in read) return no(read.problem);
     if (isSecret(source.text)) no('dato_secreto');
     ({ fields: graphql, values: inGraphql } = read);
-    operations.push(...read.operations);
+    operations.push(...read.operations, ...inGraphql.filter(([field, value]) => value !== '' && isStatus([field])).map(([field, value]) => ({ field, value })));
     checked = checked.filter(leaf => leaf !== name);
   }
 
@@ -157,11 +161,11 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       chosen ||= isOperationName(selector);
       continue;
     }
-    // «id=7» con «status=1» puede ser una búsqueda o el cambio de ese registro: la persona tiene que ver el número.
-    if (isStatus(names) && (isNumber(text) || isYesOrNo(text)) && !alone(leaf)) {
-      if (!isShownState(text)) no('valor_no_valido');
+    // «id=7» con «autorizado=1» puede ser una búsqueda o el cambio de ese registro: la persona tiene que ver el valor.
+    // Con «true» o «false», cualquier campo puede ser un estado.
+    if (text !== '' && kind !== 'nulo' && (isStatus(names) ? !dateForm(text) : /^(?:true|false)$/.test(text) && !isReadingField(names.at(-1) ?? '')) && !alone(leaf)) {
       operations.push({ field, value: text });
-      continue;
+      if (isNumber(text) || isYesOrNo(text)) { if (!isShownState(text)) no('valor_no_valido'); continue; }
     }
     if (isPagePath(path) || isSizePath(path)) {
       if (!['número', 'texto'].includes(kind) || !isSmallInteger(text)) no('valor_no_valido');

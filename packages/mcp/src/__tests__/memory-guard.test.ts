@@ -7,7 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { NOT_MEMORY, NOT_PROSE, withoutCredentials } from '../handlers/memory-guard.js';
+import { COVERED_REASON, NOT_MEMORY, NOT_PROSE, withoutCredentials } from '../handlers/memory-guard.js';
 import { loadHostComposition } from '../host-composition.js';
 import { createMcpServer } from '../server.js';
 import { TOOLS } from '../tool-catalog.js';
@@ -64,6 +64,18 @@ describe('Todo texto pasa por el filtro antes de llegar a una herramienta', () =
   ])('rechaza %s', async (_name, args) => {
     expect(await withoutCredentials('qap_plan', args, undefined, undefined)).toMatchObject({ refused: { code: 'sensitive_text_rejected' } });
     expect(JSON.stringify(await withoutCredentials('qap_plan', args, undefined, undefined))).not.toContain('girasol');
+  });
+
+  it('tapa el motivo de una visita y deja visitar, pero no si el secreto está en lo que se usa', async () => {
+    const visit = [{ path: '/pedidos', reason: `Lo pidió. ${SECRET}` }, { path: '/clientes', reason: 'Hacen falta' }];
+    const result = await withoutCredentials('qap_discover', { name: 'inventario-provisional', visit }, undefined, undefined);
+    expect(result).toMatchObject({ args: { visit: [{ path: '/pedidos', reason: COVERED_REASON }, visit[1]] }, notice: { omitido: { motivos: [0] } } });
+    expect(JSON.stringify(result)).not.toContain('girasol');
+    for (const args of [{ visit: [{ path: '/pedidos?clave=girasol', reason: 'Lo pidió' }] }, { visit: [{ path: `/pedidos ${SECRET}`, reason: 'Lo pidió' }] }, { visit: [{ path: '/pedidos', reason: SECRET, nota: SECRET }] }, { visit, description: SECRET }, { visit: [SECRET] }]) {
+      const refused = await withoutCredentials('qap_discover', args, undefined, undefined);
+      expect(refused, JSON.stringify(args)).toMatchObject({ refused: { code: 'sensitive_text_rejected' } });
+      expect(JSON.stringify(refused)).not.toContain('girasol');
+    }
   });
 
   it('deja trabajar con textos, rutas y selectores normales', async () => {

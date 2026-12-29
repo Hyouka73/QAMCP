@@ -23,10 +23,10 @@ const passes = (accepted: PageWrite, write: PageWrite, at = scope) => sameQuery(
 const list = { page: 1, per_page: 25, filtros: { estado: 'vigente', sucursal: 3 }, desde: '2026-01-01' };
 
 describe('envíos que parecen consultas', () => {
-  it('ofrece un listado sin enseñar valores', () => {
+  it('ofrece un listado y solo enseña el valor del estado', () => {
     const found = offer(json('/contratos/lista', { ...list, _token: token }));
-    expect(found).toMatchObject({ address: '/contratos/lista', fields: ['page', 'per_page', 'filtros.estado', 'filtros.sucursal', 'desde'], operations: [], dates: ['desde'], sizes: { per_page: 25 } });
-    expect(JSON.stringify(found)).not.toMatch(/vigente|2026-01-01|Zk39/);
+    expect(found).toMatchObject({ address: '/contratos/lista', fields: ['page', 'per_page', 'filtros.estado', 'filtros.sucursal', 'desde'], operations: [{ field: 'filtros.estado', value: 'vigente' }], dates: ['desde'], sizes: { per_page: 25 } });
+    expect(JSON.stringify(found)).not.toMatch(/2026-01-01|Zk39/);
     expect(found.fingerprint).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -98,10 +98,10 @@ describe('formularios por partes', () => {
   };
   const plain = { page: '1', per_page: '10', 'filtros[estado]': 'vigente', desde: '2026-01-01' };
 
-  it.each(['/fin/contract/list', '/creditaccount/requests/list', '/list/approval/page'])('ofrece %s con todos sus campos, sin valores', path => {
+  it.each(['/fin/contract/list', '/creditaccount/requests/list', '/list/approval/page'])('ofrece %s con todos sus campos y solo el valor del estado', path => {
     const found = offer(fields(path, { ...plain, 'columns[0][data]': 'estado', 'search[value]': '', _token: token }));
-    expect(found).toMatchObject({ address: path, fields: ['page', 'per_page', 'filtros.estado', 'desde', 'columns.data', 'search.value'], dates: ['desde'], sizes: { per_page: 10 } });
-    expect(JSON.stringify(found)).not.toMatch(/vigente|2026-01-01|Zk39|WebKit/);
+    expect(found).toMatchObject({ address: path, fields: ['page', 'per_page', 'filtros.estado', 'desde', 'columns.data', 'search.value'], operations: [{ field: 'filtros.estado', value: 'vigente' }], dates: ['desde'], sizes: { per_page: 10 } });
+    expect(JSON.stringify(found)).not.toMatch(/2026-01-01|Zk39|WebKit/);
   });
   it('reconoce el mismo envío con otro separador, otra página y otra fecha, y nada más', () => {
     const accepted = fields('/contratos/lista', plain);
@@ -152,15 +152,20 @@ describe('formularios por partes', () => {
     // Vacío no confirma nada.
     expect(problem(fields('/contratos/lista', { page: '1', confirmedContract: '', 'ids[7]': '' }))).toBe('se ofrece');
   });
-  it('el número de un estado se enseña si el envío puede señalar un registro', () => {
+  it('el valor de un estado se enseña si el envío puede señalar un registro', () => {
     const operations = (body: unknown) => offer(json('/contratos/lista', body)).operations;
     for (const value of [1, '1', 0, 12, '-1', true, false]) expect(operations({ page: 1, id: 7, status: value })).toEqual([{ field: 'status', value: String(value) }]);
     expect(operations({ page: 1, id: 7, estatus: 3, filtros: { estado_contrato: 2 } })).toEqual([{ field: 'estatus', value: '3' }, { field: 'filtros.estado_contrato', value: '2' }]);
     expect(offer(form('/contratos/lista?id=7', 'page=1&status=1')).operations).toEqual([{ field: 'status', value: '1' }]);
     expect(offer(json('/contratos/lista', { page: 1, status: 1 }, { 'x-contrato': '7' })).operations).toEqual([{ field: 'status', value: '1' }]);
     expect(operations({ page: 1, 'ids': { c7: '' }, status: 1 })).toEqual([{ field: 'status', value: '1' }]);
-    // Sin nada que señale un registro, o sin número, como antes.
-    for (const body of [{ page: 1, status: 1 }, { page: 1, id: 7, status: '' }, { page: 1, id: 7, status: 'vigente' }]) expect(operations(body)).toEqual([]);
+    for (const [field, value] of [['status', 'liquidado'], ['autorizado', 1], ['aprobado', '1'], ['aprobada', true], ['estado_contrato', 'vigente,vencido'], ['fase', 'B'], ['esMoroso', false], ['stage', 3]] as const)
+      expect(operations({ page: 1, id: 7, [field]: value }), field).toEqual([{ field, value: String(value) }]);
+    expect(offer(json('/contratos/lista', { page: 1 }, { 'x-contrato': '7', 'x-estado': 'vigente' })).operations).toEqual([{ field: 'x-estado', value: 'vigente' }]);
+    // «acreditado» es una persona, no un estado, y ordenar una tabla no cambia nada.
+    for (const body of [{ page: 1, id: 7, acreditado: 17 }, { page: 1, id: 7, columns: [{ searchable: true }] }]) expect(operations(body)).toEqual([]);
+    // Sin nada que señale un registro, como antes.
+    for (const body of [{ page: 1, status: 1 }, { page: 1, status: 'vigente', search: 'ana' }, { page: 1, id: 7, status: '' }, { page: 1, id: 7, aprobado: null }]) expect(operations(body)).toEqual([]);
     for (const value of [1234567, '1.5']) expect(problem(json('/contratos/lista', { page: 1, id: 7, status: value }))).toBe('valor_no_valido');
     expect(passes(json('/contratos/lista', { page: 1, id: 7, status: 1 }), json('/contratos/lista', { page: 1, id: 7, status: 2 }))).toBe(false);
   });
@@ -362,7 +367,7 @@ describe('GraphQL', () => {
   ])('mira todos los niveles: %s', source => { expect(problem(query(source))).not.toBe('se ofrece'); });
   it('enseña todo lo que pide y el valor que elige la operación', () => {
     expect(offer(query('{ clientes(accion: "listar", estado: 1) { id ...F ... on Cliente { saldo } } } fragment F on Cliente { pagos { total __typename } }'))).toMatchObject({
-      graphql: ['clientes(accion, estado).id', 'clientes(accion, estado).pagos.total', 'clientes(accion, estado).saldo'], operations: [{ field: 'accion', value: 'listar' }] });
+      graphql: ['clientes(accion, estado).id', 'clientes(accion, estado).pagos.total', 'clientes(accion, estado).saldo'], operations: [{ field: 'accion', value: 'listar' }, { field: 'estado', value: '1' }] });
   });
   it('ni consultas guardadas, ni por lotes, ni con otro nombre, ni fuera de JSON', () => {
     for (const body of [{ id: 'abc' }, { extensions: { persistedQuery: { sha256Hash: 'ab' } } }, { query: '{ a }', extensions: {} }, { query: null }, { operationName: 'A', variables: {} }]) expect(problem(json('/graphql', body))).toBe('graphql_ilegible');

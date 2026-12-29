@@ -1011,6 +1011,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         return canonicalResult(guarded.refused, guarded.isError);
       }
       rawArgs = guarded.args;
+      // El registro de llamadas lee de aquí: que no quede el texto original si algo falla antes de seguir.
+      request.params.arguments = rawArgs;
       credentialNotice = guarded.notice;
     }
     const sourceRef = rawArgs?.source_of_truth;
@@ -1761,7 +1763,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       let state = JSON.parse(status.content[0].text) as Record<string, unknown>;
       const project = applicationService?.findActiveProjectByRoot(eventWorkspace);
       const document = project && eventBinding && applicationService.withProjectOperation(() =>
-        options.workspaceBootstrap!.validateBinding(eventBinding!) ? indexReadme(applicationService!, project.project_id, eventWorkspace!) : undefined);
+        options.workspaceBootstrap!.validateBinding(eventBinding!) ? indexReadme(applicationService, project.project_id, eventWorkspace!) : undefined);
       let snapshot = project && applicationService?.resumeProject(project.project_id);
       const environment = snapshot?.environment;
       const baseUrl = environment?.base_url;
@@ -1865,7 +1867,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           const renew = async () => {
             const args = { targetPath: eventWorkspace!, profile: profile.label, action: 'login', method: 'auto' };
             if (!await runScopedLogin(args, profile.label)) return false;
-            localProfile = readProfiles(eventWorkspace!).find(item => item.id === profile.label && item.env === environment.name);
+            localProfile = readProfiles(eventWorkspace).find(item => item.id === profile.label && item.env === environment.name);
             return true;
           };
           const localOrigin = entryUrl.origin;
@@ -1936,7 +1938,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         ? await runCampaign(inventory, options.syntheticReads, scope, designed, eventBinding, dependencies, invocation, testOptions)
         : undefined;
       const startWorkspace = eventWorkspace;
-      return applicationService!.withProjectOperation(() => {
+      return applicationService.withProjectOperation(() => {
       if (!eventBinding || !options.workspaceBootstrap!.validateBinding(eventBinding)) return canonicalResult({ status: 'blocked', code: 'workspace_persistent_authority_required' }, true);
       // A cached public login barrier is historical evidence, never permission to navigate anonymously.
       const publicRevisions = revisions.filter(revision => revision.profile_id === null &&
@@ -2063,7 +2065,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         try {
           cleanupDeletedRoot(pending.root);
           pendingDeleteCleanup.delete(projectId!);
-          return canonicalResult(pending.receipt as Record<string, unknown>, false);
+          return canonicalResult(pending.receipt, false);
         } catch { return canonicalResult({ status: 'blocked', code: 'project_delete_registry_cleanup_failed' }, true); }
       }
       // The service removes its tombstone during recovery, so capture its canonical root first.

@@ -142,7 +142,7 @@ export class QueryGate {
     for (const { fingerprint, ...shown } of this.seen.values()) {
       // La persona no puede aceptar lo que no ve.
       // Ni un dato que la página usó como nombre: ni se enseña ni se guarda. Al acabar ya se conoce todo el código cargado.
-      const names = [shown.fields.flatMap(field => field.split('.')), shown.graphql.flatMap(name => name.split(/[.(), ]+/)), shown.operations.flatMap(item => (isShownState(item.value) ? item.field.split('.') : [item.field, item.value]))].flat();
+      const names = [shown.fields.flatMap(field => field.split('.')), shown.graphql.flatMap(name => name.split(/[.(), ]+/)), shown.operations.flatMap(item => [...item.field.split('.'), ...item.value.split(/, ?/).filter(value => !isShownState(value))])].flat();
       if (!names.every(name => name === '' || this.known(name)) || !shown.address.split('/').every(part => part === '' || this.known(part, true))) { skip('nombre_no_reconocido'); continue; }
       const visible = [shown.address, ...shown.fields, ...shown.graphql, ...shown.operations.flatMap(item => [item.field, item.value])].every(text => safeText(text, 400) === text && maskNumbers(text) === text);
       if (!visible) { skip('texto_tapado'); continue; }

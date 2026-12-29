@@ -6,18 +6,18 @@ import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
 
 import { queriesEnabled, queriesProblem } from './query-gate.js';
-import { isShownState } from './names.js';
+import { isShownState, isStatus } from './names.js';
 import type { QueryGrant } from './query-grant.js';
 
 type Answer = Record<string, unknown> & { readonly status: 'ok' | 'blocked' };
 const blocked = (code: string, mensaje: string): Answer => ({ status: 'blocked', code, mensaje });
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
-/** Todo lo que la persona necesita para decidir. Solo se enseña el valor que elige la operación y el sí o no, o el número, de un estado. */
+/** Todo lo que la persona necesita para decidir. Solo se enseña el valor que elige la operación y el de un estado cuando algo puede señalar un registro. */
 function describe(item: QueryGrant): string {
   const details = [
     item.fields.length ? `campos: ${item.fields.join(', ')}` : 'sin campos',
-    ...item.operations.map(({ field, value }) => (isShownState(value) ? `«${field}» vale «${value}»` : `«${field}» pide «${value}»`)),
+    ...item.operations.map(({ field, value }) => (isShownState(value) || isStatus(field.split('.')) ? `«${field}» vale «${value}»` : `«${field}» pide «${value}»`)),
     ...(item.graphql.length ? [`pide: ${item.graphql.join(', ')}`] : []),
     ...(item.dates.length ? [`la fecha de ${item.dates.join(', ')} podrá cambiar`] : []),
     ...(item.variants > 1 ? [`${item.variants} combinaciones de filtros`] : []),
