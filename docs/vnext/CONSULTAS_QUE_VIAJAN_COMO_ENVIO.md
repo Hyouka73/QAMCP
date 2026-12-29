@@ -117,3 +117,11 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 - Una lista de textos sin nombre (`["A","B"]`) o un objeto vacío no se ofrecen: no hay campos que enseñar a la persona. Algún desplegable puede quedar vacío.
 - Las fechas pueden abarcar cualquier periodo.
 - Un sistema que cambia algo y contesta 200 no se distingue de una consulta. Por eso decide la persona.
+
+## Nombres que llegan con los datos
+
+Lo que el sistema manda como datos no se anota, venga de una lectura o de una consulta aceptada. Vale para el nombre de un enlace o de un menú, para cada parte de una dirección y para las direcciones de las peticiones bloqueadas. También cuenta como dato lo que la página ya traía en sus filas, en textos JSON o en lo que la sesión guarda en el navegador.
+
+- Basta una palabra en común. Si no se puede comparar, el elemento se cuenta sin nombre.
+- Se conservan las palabras fijas de una pantalla («Clientes») y las direcciones que el sistema lleva escritas en su código. Una sección cuyo nombre y dirección solo llegan como datos puede quedar sin anotar.
+- **Límites.** No se reconoce un nombre que el servidor escribe directamente en un enlace, sin que aparezca además como dato, ni uno que llega dentro de un archivo de código, cifrado o cambiado por la página más allá de mayúsculas, acentos, separadores o recortes con puntos suspensivos. Lo que ya estaba anotado de una exploración anterior no se borra.

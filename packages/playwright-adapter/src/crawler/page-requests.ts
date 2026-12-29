@@ -142,6 +142,8 @@ export class BlockedPageRequests {
   readonly names = new FieldNames();
   private readonly found = new Map<string, BlockedPageRequest>();
   total = 0;
+  /** Covers the parts of an address that came as data. It is used at the end, when everything that came is known. */
+  cover: (path: string) => string = path => path;
   constructor(private readonly origin: string, private readonly redact: (text: string) => string) {}
   add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }, codeFile = false): void {
     this.total++;
@@ -155,5 +157,9 @@ export class BlockedPageRequests {
     if (item) item.count++;
     else if (this.found.size < MAX_BLOCKED) this.found.set(key, { method, address, reason, count: 1, ...(page ? { page } : {}), ...(shape ? { shape } : {}) });
   }
-  list(): BlockedPageRequest[] { return [...this.found.values()]; }
+  list(): BlockedPageRequest[] {
+    // The host of another system stays, and so does the name of a code file.
+    const cover = (address: string) => address.replace(/^([^/]*)(\/.*?)(\/[^/]+\.(?:js|mjs|css))?$/, (_all, host: string, path: string, file = '') => host + this.cover(path) + file);
+    return [...this.found.values()].map(item => ({ ...item, address: cover(item.address), ...(item.page ? { page: cover(item.page) } : {}) }));
+  }
 }
