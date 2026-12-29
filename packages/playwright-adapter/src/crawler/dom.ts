@@ -37,7 +37,7 @@ export async function extractDom(page: Page, limit: number) {
         // The title of the list: "Clientes recientes".
         const title = at.previousElementSibling;
         const own = at !== link && Array.from(at.childNodes).find(node => (node.textContent ?? '').trim() !== '');
-        for (const text of [title && !title.querySelector('ul,ol,li,a') && !title.matches('li,ul,ol,a') ? title.textContent : '', own && !own.contains(link) ? own.textContent : '']) {
+        for (const text of [title && !title.querySelector('ul,ol,li,a') && !title.matches('li,ul,ol,a') ? title.textContent : '', own && !own.contains(link) && !(own instanceof HTMLAnchorElement && !/^(?:#|javascript:|$)/i.test(own.getAttribute('href') ?? '')) ? own.textContent : '']) {
           if ((text ?? '').trim().length <= 60 && TRAIL.test(without(text))) return 'rastro';
         }
         if (menus.has(at) && (at.tagName !== 'ASIDE' || named.includes(at) || at.getAttribute('role') !== null || at.querySelector('nav,[role="navigation"],[role="menu"],[role="tree"]') !== null ||

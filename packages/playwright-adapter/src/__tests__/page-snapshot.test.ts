@@ -12,7 +12,7 @@ beforeAll(async () => { browser = await chromium.launch({ headless: true }); });
 afterAll(async () => { await browser.close(); });
 afterEach(async () => { for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); } });
 
-async function look(html: string, answers: unknown[] = [], headers: Record<string, string> = {}) {
+async function look(html: string, answers: unknown[] = [], headers: Record<string, string> = {}, code = '') {
   const server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers }).end('<!doctype html>' + html); });
   servers.push(server);
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
@@ -20,7 +20,9 @@ async function look(html: string, answers: unknown[] = [], headers: Record<strin
   await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
   const data = new PageData();
   for (const answer of answers) data.add(typeof answer === 'string' ? answer : JSON.stringify(answer));
-  const snapshot = await takeSnapshot(page, data, text => text, 5000);
+  const system = new ScreenTexts();
+  system.learn(code);
+  const snapshot = await takeSnapshot(page, data, text => text, 5000, system);
   // `innerText` is what the image shows: hidden parts are not in it.
   return { snapshot, page, left: await page.locator('body').innerText(), shown: JSON.stringify(snapshot.shown) };
 }
@@ -96,11 +98,8 @@ describe('snapshot of a section', () => {
   });
 
   it('shows a text that the system wrote in its own code', async () => {
-    const texts = new ScreenTexts();
-    texts.learn('x="Tablero de Zafra"');
-    const { page } = await look('');
-    await page.setContent('<h1>Tablero de Zafra</h1>');
-    expect((await takeSnapshot(page, new PageData(), text => text, 5000, texts)).shown.encabezados).toEqual([{ text: 'Tablero de Zafra' }]);
+    const { snapshot } = await look('<h1>Tablero de Zafra</h1><h2>Zafra de Tablero</h2>', [], {}, 'x="Tablero de Zafra"');
+    expect(snapshot.shown.encabezados).toEqual([{ text: 'Tablero de Zafra' }]);
   });
 
   it('says which texts belong to a window that nobody opened', async () => {
