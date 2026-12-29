@@ -74,7 +74,7 @@ describe('casos que se apoyan en otro ya aprobado', () => {
   it('no repite un paso compartido que puede crear o enviar algo: lo explica', () => {
     const C = '550e8400-e29b-41d4-a716-446655440003';
     const create = [{ type: 'navigate', url: '/alta' }, { type: 'click', selector: '#guardar' }];
-    const first = earlier({ steps: create as never });
+    const first = earlier({ steps: create });
     const between = earlier({ case_id: B, version: 1, steps: [{ type: 'navigate', url: '/b' }, { type: 'click', selector: '#guardar' }] as never });
     const again = earlier({ case_id: C, version: 1, title: 'Alta y consulta', steps: [...create.map(step => ({ ...step, prior_case: `${A}@2` })), { type: 'navigate', url: '/c' }] as never });
     const cases = [first, between, again];

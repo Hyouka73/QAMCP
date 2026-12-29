@@ -14,7 +14,7 @@ export function sessionForOrigin(root: string, saved: { profile: AuthProfileReco
   const local = readProfiles(root).find(item => item.id === saved.profile.label && item.env === environment.name);
   if (!local?.verified || local.login_origin !== origin) return undefined;
   const { cookies = [], origins = [] } = (saved.session ?? {}) as Partial<StorageState>;
-  const state = scopedState({ cookies, origins } as Parameters<typeof scopedState>[0], origin);
+  const state = scopedState({ cookies, origins }, origin);
   if (!holdsSession(state)) return undefined;
   const age = Date.now() - Date.parse(local.verified_at ?? '');
   return { state, recent: age >= 0 && age < RECENT_MS };
