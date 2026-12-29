@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { takeChatCredential } from '../chat-access.js';
 import { withoutPassword } from '../secret-text.js';
 
+import { acceptOnly } from './helpers/accept-only.js';
 import { toolText } from './helpers/tool-result.js';
 
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
@@ -104,8 +105,8 @@ async function setup(): Promise<Rig> {
       if (forms) {
         client.setRequestHandler(ElicitRequestSchema, request => {
           self.forms.push(request.params.message);
-          return self.answer === 'accept' || self.answer === 'refuse'
-            ? { action: 'accept', content: { authorize: self.answer === 'accept' } } : { action: self.answer };
+          if (self.answer === 'accept') return acceptOnly('entrar', 'reenviar', 'explorar')(request.params);
+          return self.answer === 'refuse' ? { action: 'accept', content: { authorize: false } } : { action: self.answer };
         });
       }
       await client.connect(new StdioClientTransport({

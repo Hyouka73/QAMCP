@@ -25,6 +25,7 @@ import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { authorizeRoot, createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+import { acceptOnly } from './helpers/accept-only.js';
 
 // In-memory keychain mock para pruebas deterministas sin dependencias del llavero del SO
 const inMemoryKeychain = new Map<string, string>();
@@ -206,8 +207,9 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
     const windowAnswer = vi.fn(() => true);
     if (useAuthAuthorizer) {
       vi.spyOn(server, 'getClientCapabilities').mockReturnValue({ elicitation: { form: {} } });
-      vi.spyOn(server, 'elicitInput').mockImplementation(async ({ message }) =>
-        ({ action: 'accept', content: { authorize: message.includes('ventana del navegador') ? windowAnswer() : true } }));
+      const answer = acceptOnly('entrar', 'reenviar', 'explorar');
+      vi.spyOn(server, 'elicitInput').mockImplementation(form => Promise.resolve(
+        form.message.includes('ventana del navegador') ? { action: 'accept', content: { authorize: windowAnswer() } } : answer(form as { message: string })));
     }
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value) as (

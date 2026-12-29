@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { acceptOnly } from './helpers/accept-only.js';
 import { toolText } from './helpers/tool-result.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,10 +51,8 @@ async function setup(env: Record<string, string>) {
   const clients: Client[] = [];
   const connect = async (role: string) => {
     const client = new Client({ name: 'consultas', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-    client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
-      const names = Object.keys((params as { requestedSchema: { properties: Json } }).requestedSchema.properties);
-      return { action: 'accept', content: Object.fromEntries(names.map(name => [name, true])) };
-    });
+    const answer = acceptOnly('explorar', 'consultas');
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => answer(params));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], cwd: workspace, stderr: 'ignore',
       env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', NODE_NO_WARNINGS: '1', QAP_DISABLE_INTERACTIVE_AUTH: '1', QAP_USE_CLIENT_ELICITATION: '1', QAP_MCP_ENABLE_KEYCHAIN: '1', QAP_ROLE: role, ...folders, ...env,
         NODE_OPTIONS: `--import=${pathToFileURL(join(here, 'fixtures/test-keychain.mjs')).href}`,
