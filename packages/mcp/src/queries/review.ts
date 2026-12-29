@@ -110,6 +110,8 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
 
   let graphql: readonly string[] = [];
   let inGraphql: GraphqlRead['values'] = [];
+  /** «estado: $e»: el valor llega en «variables.e», que por su nombre no dice que sea un estado. */
+  const stateOf = new Map<string, string>();
   const source = sent.find(({ path }) => path.length === 1 && path[0].toLowerCase() === 'query');
   const isGraphql = /^(?:graphql|gql)$/i.test(segments.at(-1)!) || (source !== undefined && /[{}]/.test(source.text)) || sent.some(({ path }) => /^(?:operationname|variables|extensions)$/i.test(path[0]));
   let checked = unfold(leaves.filter(leaf => !(isGraphql && leaf === source)));
@@ -122,7 +124,8 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
     if ('problem' in read) return no(read.problem);
     if (isSecret(source.text)) no('dato_secreto');
     ({ fields: graphql, values: inGraphql } = read);
-    operations.push(...read.operations, ...inGraphql.filter(([field, value]) => value !== '' && isStatus([field])).map(([field, value]) => ({ field, value })));
+    operations.push(...read.operations, ...read.states.filter(({ value, variable }) => !variable && value !== '').map(({ field, value }) => ({ field, value })));
+    for (const { field, value } of read.states.filter(({ variable }) => variable)) stateOf.set(value, field);
     checked = checked.filter(leaf => leaf !== name);
   }
 
@@ -161,10 +164,11 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       chosen ||= isOperationName(selector);
       continue;
     }
+    const asked = isGraphql && names[0] === 'variables' ? stateOf.get(names[1]) : undefined;
     // «id=7» con «autorizado=1» puede ser una búsqueda o el cambio de ese registro: la persona tiene que ver el valor.
     // Con «true» o «false», cualquier campo puede ser un estado.
-    if (text !== '' && kind !== 'nulo' && (isStatus(names) ? !dateForm(text) : /^(?:true|false)$/.test(text) && !isReadingField(names.at(-1) ?? '')) && !alone(leaf)) {
-      operations.push({ field, value: text });
+    if (text !== '' && kind !== 'nulo' && (asked !== undefined || isStatus(names) ? !dateForm(text) : /^(?:true|false)$/.test(text) && !isReadingField(names.at(-1) ?? '')) && !alone(leaf)) {
+      operations.push({ field: asked ?? field, value: text });
       if (isNumber(text) || isYesOrNo(text)) { if (!isShownState(text)) no('valor_no_valido'); continue; }
     }
     if (isPagePath(path) || isSizePath(path)) {

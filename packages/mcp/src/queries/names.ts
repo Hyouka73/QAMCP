@@ -97,12 +97,15 @@ export const isYesOrNo = (text: string): boolean => /^(?:0|1|true|false)$/.test(
 /** Valor de un estado que se puede enseñar: sí o no, o un número corto. No dice nada de una persona. */
 export const isShownState = (text: string): boolean => isYesOrNo(text) || /^-?\d{1,6}$/.test(text);
 export const isNumber = (text: string): boolean => /^-?\d+(?:\.\d+)?$/.test(text);
-const STATUS = set('status state estado estatus situacion fase etapa stage active inactive activo activa inactivo inactiva vigente ' +
+const STATUS = set('status state estado estatus situacion fase etapa stage resultado result outcome decision resolucion resolution dictamen veredicto verdict respuesta conclusion ' +
+  'aprobacion approval autorizacion authorization aceptacion acceptance rechazo rejection cancelacion cancellation confirmacion confirmation active inactive activo activa inactivo inactiva vigente ' +
   'confirmed approved rejected cancelled canceled authorized enabled disabled paid closed locked blocked verified settled processed deleted signed archived released reviewed published');
 const PARTICIPLES = set('autoriza aproba liquida confirma cancela rechaza paga cerra bloquea verifica valida aplica habilita deshabilita venci firma dispersa castiga condona procesa ' +
   'revisa publica elimina borra libera entrega envia asigna finaliza termina completa suspendi reverti recibi archiva acepta registra');
-/** «status», «filtros.estado_contrato», «autorizado» o «aprobada». */
-export const isStatus = (names: readonly string[]): boolean => words(names.at(-1) ?? '')
+/** Dicen cuál es el valor de lo que los contiene: «estado.id» o «resolucion.codigo». */
+const HOLDS_VALUE = set('id ids uuid value values valor valores val codigo code cod key numero number num nombre name etiqueta label nuevo nueva new actual current');
+/** «status», «filtros.estado_contrato», «autorizado», «aprobada», «decision» o «estado.id». */
+export const isStatus = (names: readonly string[]): boolean => words(names.filter((name, at) => at === 0 || !HOLDS_VALUE.has(key(name))).at(-1) ?? '')
   .some(word => STATUS.has(word) || (/d[oa]s?$/.test(word) && PARTICIPLES.has(word.replace(/d[oa]s?$/, ''))));
 const ORDERS = set('sort sort_by sort_dir order order_by orden orden_por ordenar ordenar_por dir direction');
 const COUNTS = set('rows length count counts start draw');

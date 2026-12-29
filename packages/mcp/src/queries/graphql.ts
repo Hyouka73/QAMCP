@@ -1,6 +1,6 @@
 import { Kind, OperationTypeNode, parse, visit, type DocumentNode, type SelectionSetNode, type ValueNode } from 'graphql';
 
-import { choosesOperation, fieldProblem, groupsOperations, isReadOperation, looksHarmful, textProblem, type FieldProblem, type TextProblem } from './names.js';
+import { choosesOperation, fieldProblem, groupsOperations, isReadOperation, isStatus, looksHarmful, textProblem, type FieldProblem, type TextProblem } from './names.js';
 
 const MAX_TOKENS = 3000;
 const MAX_FIELDS = 300;
@@ -10,6 +10,8 @@ export interface GraphqlRead {
   readonly fields: readonly string[];
   readonly operations: readonly { readonly field: string; readonly value: string }[];
   readonly values: readonly (readonly [string, string])[];
+  /** Los estados que pide, con su sitio completo. Con una variable, el valor viaja aparte. */
+  readonly states: readonly { readonly field: string; readonly value: string; readonly variable: boolean }[];
 }
 class Unread extends Error { constructor(readonly problem: GraphqlProblem) { super(problem); } }
 const no = (problem: GraphqlProblem): never => { throw new Unread(problem); };
@@ -37,12 +39,17 @@ function read(document: DocumentNode, operationName: string | undefined): Graphq
   const chosen: { field: string; value: string }[] = [];
   const values: [string, string][] = [];
   const named = (name: string) => { const problem = fieldProblem(name); if (problem) no(problem); };
-  const value = (name: string, node: ValueNode): void => {
-    if (node.kind === Kind.LIST) { if (choosesOperation(name)) no('operacion_no_clara'); node.values.forEach(item => { value(name, item); }); return; }
+  const states: { field: string; value: string; variable: boolean }[] = [];
+  const value = (name: string, node: ValueNode, place: readonly string[] = [name]): void => {
+    if (node.kind === Kind.LIST) { if (choosesOperation(name)) no('operacion_no_clara'); node.values.forEach(item => { value(name, item, place); }); return; }
     if (node.kind === Kind.OBJECT) {
       if (choosesOperation(name)) no('operacion_no_clara');
-      node.fields.forEach(item => { named(item.name.value); value(item.name.value, item.value); });
+      node.fields.forEach(item => { named(item.name.value); value(item.name.value, item.value, [...place, item.name.value]); });
       return;
+    }
+    if (isStatus(place) && node.kind !== Kind.NULL) {
+      const variable = node.kind === Kind.VARIABLE;
+      states.push({ field: place.join('.'), value: variable ? node.name.value : String(node.value), variable });
     }
     const text = node.kind === Kind.STRING || node.kind === Kind.ENUM ? node.value : undefined;
     if (choosesOperation(name)) {
@@ -96,5 +103,5 @@ function read(document: DocumentNode, operationName: string | undefined): Graphq
     NamedType: node => { if (looksHarmful(node.name.value)) no('parece_accion'); },
     Directive: node => { if (!['include', 'skip'].includes(node.name.value)) no('graphql_ilegible'); },
   });
-  return { fields: [...new Set(fields)], operations: chosen, values };
+  return { fields: [...new Set(fields)], operations: chosen, values, states };
 }
