@@ -63,8 +63,8 @@ export interface CrawlerDependencies {
    */
   writes?: { pass<T extends { status: number; location?: boolean }>(
     write: { method: string; url: string; resource: string; headers: Readonly<Record<string, string>>; body: string | null }, page: string, send: () => Promise<T>,
-    /** Whether a word is written in the script files of the system. */
-    known: (name: string) => boolean): Promise<T | undefined> };
+    /** Whether a word is written in the script files of the system or, for a part of an address, also in its menu. */
+    known: (name: string, inAddress?: boolean) => boolean): Promise<T | undefined> };
   /** Host-derived frontier and checkpoints. Origin expansion requires distinct host consent. */
   inventory?: {
     followObservedNavigation: boolean;

@@ -31,7 +31,7 @@ const LIST = { page: 1, per_page: 25, filtros: { estado: 'secretisimo', sucursal
 const list = (extra: Json = {}) => post('/contratos/lista', { ...LIST, ...extra });
 
 describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
-  let base: string, folder: string, host: string, web: HttpServer, origin: string, now: number, script: string, hits: Array<{ path: string; body: string; headers: IncomingMessage['headers'] }>;
+  let base: string, folder: string, host: string, web: HttpServer, origin: string, now: number, script: string, appCode: string, hits: Array<{ path: string; body: string; headers: IncomingMessage['headers'] }>;
   let vault: ReturnType<typeof memoryVault>, secrets: Map<string, AuthCredentials>, provider: ICredentialProvider, open: OpenQueries, project: RegisteredProject;
   let answer: (request: IncomingMessage, response: ServerResponse) => void, reply: (names: string[]) => ElicitResult | Promise<ElicitResult>, forms: string[];
   const closers: Array<() => Promise<void> | void> = [];
@@ -51,9 +51,9 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
       delete: ref => Promise.resolve(secrets.delete(JSON.stringify(ref))), close: () => undefined };
     open = queryOpener(store(), provider);
     answer = (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }).end('{"datos":[]}'); };
-    script = list();
+    [script, appCode] = [list(), ''];
     web = createServer((request, response) => {
-      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, sucursal: 2 }, desde: 3, accion: 4, confirmedContract: 5, id_contract: 6 };'); return; }
+      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, sucursal: 2 }, desde: 3, accion: 4, confirmedContract: 5, id_contract: 6 };' + appCode); return; }
       if (request.method === 'GET') {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<h1>Contratos</h1><script src="/app.js"></script><script>(async () => { ${script} })()</script>`);
         return;
@@ -109,6 +109,7 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
   const onDisk = () => readdirSync(base, { recursive: true, withFileTypes: true }).filter(item => item.isFile()).map(item => readFileSync(join(item.parentPath, item.name), 'latin1')).join('\n');
 
   it('sin permiso no llega nada; con él llega solo lo aceptado, una vez y tal como lo hizo la página', async () => {
+    appCode = `const otras = ['/contratos/borrar', '/data/model/ticket'];`;
     script = list() + post('/contratos/borrar', { id: 1 }) + post('/data/model/ticket', { id: 1 });
     const first = await explore();
     expect(hits).toEqual([]);
@@ -152,6 +153,31 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     script = post('/contratos/lista', { ...body, id_contract: 7 }) + post('/contratos/lista', { ...body, confirmedContract: 0 });
     await explore();
     expect(hits).toEqual([]);
+  });
+
+  it('lo que trae una consulta aceptada sale tapado en la imagen, y el estado con número se ve en el formulario', async () => {
+    // Está escrito entero en el código del sistema: solo se sabe que es de una persona porque lo trae la consulta.
+    const known = `const autora = 'Persona Inventada', titulo = 'Tablero Inventado';`;
+    answer = (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }).end('{"datos":[{"titular":"Persona Inventada"}]}'); };
+    appCode = known;
+    script = `const r = await fetch('/contratos/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"page":1,"sucursal":7,"estado":1}' }).then(x => x.json()).catch(() => ({ datos: [] }));
+      document.body.insertAdjacentHTML('beforeend', '<h2>Tablero Inventado</h2>' + r.datos.map(d => '<h2>' + d.titular + '</h2>').join(''));`;
+    expect(JSON.stringify((await explore()).result.snapshots?.[0].shown)).toContain('Tablero Inventado');
+    expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 1 });
+    expect(forms[0]).toContain('1. /contratos/lista (campos: page, sucursal, estado; «estado» vale «1»)');
+    const { result } = await explore();
+    expect(hits).toHaveLength(1);
+    const [snapshot] = result.snapshots!;
+    expect(snapshot.image?.subarray(1, 4).toString()).toBe('PNG');
+    expect(JSON.stringify(snapshot.shown)).toContain('Tablero Inventado');
+    expect(JSON.stringify(result)).not.toContain('Persona Inventada');
+    expect(snapshot.unknown).toBe(1);
+    // Una respuesta que QAP no sabe leer: solo quedan las palabras fijas de una pantalla.
+    answer = (_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }).end('<b>Persona Inventada</b>'); };
+    script = script.replace('x.json()', "x.text()).then(() => ({ datos: [{ titular: 'Persona Inventada' }] })");
+    const { result: second } = await explore();
+    expect(hits).toHaveLength(2);
+    expect(JSON.stringify(second.snapshots?.[0].shown)).not.toMatch(/Inventad/);
   });
 
   it('un formulario por partes sale igual que lo hizo la página, y nunca con un archivo', async () => {

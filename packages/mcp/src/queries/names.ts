@@ -90,9 +90,16 @@ export const isReadingField = (name: string): boolean => READING_FIELDS.has(key(
 const STATES = set('confirmed approved rejected cancelled canceled active inactive');
 export function isStateFilter(name: string): boolean {
   const [state, thing, ...more] = words(name);
-  return STATES.has(state) && thing !== undefined && !more.length && fieldProblem(thing) === undefined && !choosesOperation(thing);
+  // «confirmedContract7» ya dice cuál.
+  return !/\d/.test(name) && STATES.has(state) && thing !== undefined && !more.length && fieldProblem(thing) === undefined && !choosesOperation(thing);
 }
 export const isYesOrNo = (text: string): boolean => /^(?:0|1|true|false)$/.test(text);
+/** Valor de un estado que se puede enseñar: sí o no, o un número corto. No dice nada de una persona. */
+export const isShownState = (text: string): boolean => isYesOrNo(text) || /^-?\d{1,6}$/.test(text);
+export const isNumber = (text: string): boolean => /^-?\d+(?:\.\d+)?$/.test(text);
+const STATUS = set('status state estado estatus situacion active activo activa');
+/** «status» o «filtros.estado_contrato». */
+export const isStatus = (names: readonly string[]): boolean => some(names.at(-1) ?? '', STATUS);
 const ORDERS = set('sort sort_by sort_dir order order_by orden orden_por ordenar ordenar_por dir direction');
 const COUNTS = set('rows length count counts start draw');
 /**

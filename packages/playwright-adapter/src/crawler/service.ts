@@ -292,11 +292,13 @@ export class BlackBoxCrawler {
                     { method: 'POST', headers: { ...readHeaders(headers), 'content-type': headers['content-type'] ?? '' }, body: text ?? '' });
                   // A cut answer still says what the system did.
                   return { ...sent, location: sent.headers.location !== undefined };
-                }, name => refused.names.show(name) === name) : undefined;
+                }, (name, inAddress) => (inAddress ? refused.names.showPart(name) : refused.names.show(name)) === name) : undefined;
                 if (!answer) { await refuse('puede_cambiar_datos'); return; }
                 if (answer.issue) { await refuse('limite'); return; }
                 if (answer.status === 401) spaAuthFailed = true;
                 if (answer.status === 403) refused.add('POST', req.url(), 'sin_permiso', { data: text, type: headers['content-type'] });
+                // The same as a read: what it brings is a record, and the image covers it.
+                pageData.add(answer.body);
                 await route.fulfill({ status: answer.status, body: answer.body,
                   headers: { 'content-type': answer.headers['content-type'] ?? 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
                 return;

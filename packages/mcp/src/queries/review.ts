@@ -5,7 +5,7 @@ import { addressRisk, isActionAddress } from '@qap/shared';
 import { movesMoney } from '../effects/read-guard.js';
 
 import { readGraphql, type GraphqlProblem, type GraphqlRead } from './graphql.js';
-import { changesMethod, choosesOperation, dateForm, describesRecord, endsInList, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isSizePath, isSmallInteger, isStateFilter, isTokenHeader,
+import { changesMethod, choosesOperation, dateForm, describesRecord, endsInList, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isNumber, isShownState, isSizePath, isSmallInteger, isStateFilter, isStatus, isTokenHeader,
   isTokenPath, isTokenValue, isYesOrNo, looksHarmful, onlyBrowses, readsOnly, textProblem } from './names.js';
 import { boundaryOf, readForm, readJson, readParts, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
 
@@ -29,7 +29,7 @@ export interface QueryOffer {
   readonly address: string;
   /** Nombres de campo, sin valores. */
   readonly fields: readonly string[];
-  /** Únicos valores que se enseñan: el que elige la operación y el sí o no de un estado. */
+  /** Únicos valores que se enseñan: el que elige la operación y el sí o no, o el número, de un estado. */
   readonly operations: readonly { readonly field: string; readonly value: string }[];
   /** Datos principales que pide una consulta GraphQL. */
   readonly graphql: readonly string[];
@@ -128,8 +128,9 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   let chosen = false;
   const paged = !isGraphql && endsInList(url.pathname) && checked.some(({ path, text }) => isPagePath(path) && isSmallInteger(text));
   const isState = ({ path, kind }: Leaf) => path.length === 1 && isStateFilter(path[0]) && kind !== 'grupo vacío' && kind !== 'lista vacía';
-  /** Nada más, ni en la dirección ni en una cabecera, señala un registro. */
-  const alone = (state: Leaf) => !own.length && checked.every(leaf => leaf === state || leaf.text === '' || isTokenPath(leaf.path) || onlyBrowses(leaf.path, leaf.text));
+  /** Nada más, ni en la dirección ni en una cabecera, señala un registro. Vacío también puede: «ids[7]=» lo dice en el nombre. */
+  const alone = (state: Leaf) => !own.length && checked.every(leaf => leaf === state || isTokenPath(leaf.path) ||
+    (!leaf.path.some(part => /\d/.test(part)) && (leaf.text === '' || onlyBrowses(leaf.path, leaf.text))));
   for (const leaf of checked) {
     const { path, kind, text } = leaf;
     const names = path.filter(part => !/^\d+$/.test(part) && part !== '(texto)');
@@ -154,6 +155,12 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       if (kind !== 'texto' || !isReadOperation(text)) no('operacion_no_clara');
       operations.push({ field, value: text });
       chosen ||= isOperationName(selector);
+      continue;
+    }
+    // «id=7» con «status=1» puede ser una búsqueda o el cambio de ese registro: la persona tiene que ver el número.
+    if (isStatus(names) && (isNumber(text) || isYesOrNo(text)) && !alone(leaf)) {
+      if (!isShownState(text)) no('valor_no_valido');
+      operations.push({ field, value: text });
       continue;
     }
     if (isPagePath(path) || isSizePath(path)) {

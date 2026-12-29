@@ -2,7 +2,7 @@ import { maskNumbers, safeText } from '../effects/flow-plan.js';
 import { addressProblem, isLocal, nameSigns } from '../effects/site.js';
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
 
-import { isYesOrNo } from './names.js';
+import { isShownState } from './names.js';
 import { faceOf, MAX_PROPOSALS, MAX_VARIANTS, type QueryFace } from './query-grant.js';
 import { reviewQuery, sameQuery, type PageWrite, type QueryOffer, type QueryProblem } from './review.js';
 
@@ -69,7 +69,7 @@ export class QueryGate {
   private readonly seen = new Map<string, QueryOffer>();
   private readonly refused = new Map<QueryProblem, number>();
   private readonly times = new Map<string, number>();
-  private known: (name: string) => boolean = () => false;
+  private known: (name: string, inAddress?: boolean) => boolean = () => false;
   private queue: Promise<unknown> = Promise.resolve();
   readonly notices: QueryNotice[] = [];
 
@@ -88,7 +88,7 @@ export class QueryGate {
    * `known` dice si una palabra está escrita en el código del sistema: una página puede usar un dato como nombre de campo.
    * `undefined`: no salió, o salió y no hay respuesta que dar a la página.
    */
-  pass<T extends WriteAnswer>(write: PageWrite, page: string, send: () => Promise<T>, known: (name: string) => boolean): Promise<T | undefined> {
+  pass<T extends WriteAnswer>(write: PageWrite, page: string, send: () => Promise<T>, known: (name: string, inAddress?: boolean) => boolean): Promise<T | undefined> {
     // De uno en uno: así se sabe a cuál corresponde cada respuesta y una retirada vale para el siguiente.
     this.known = known;
     const result = this.queue.then(() => this.one(write, page, send));
@@ -142,8 +142,8 @@ export class QueryGate {
     for (const { fingerprint, ...shown } of this.seen.values()) {
       // La persona no puede aceptar lo que no ve.
       // Ni un dato que la página usó como nombre: ni se enseña ni se guarda. Al acabar ya se conoce todo el código cargado.
-      const names = [shown.address.split('/'), shown.fields.flatMap(field => field.split('.')), shown.graphql.flatMap(name => name.split(/[.(), ]+/)), shown.operations.flatMap(item => (isYesOrNo(item.value) ? item.field : [item.field, item.value]))].flat();
-      if (!names.every(name => name === '' || this.known(name))) { skip('nombre_no_reconocido'); continue; }
+      const names = [shown.fields.flatMap(field => field.split('.')), shown.graphql.flatMap(name => name.split(/[.(), ]+/)), shown.operations.flatMap(item => (isShownState(item.value) ? item.field.split('.') : [item.field, item.value]))].flat();
+      if (!names.every(name => name === '' || this.known(name)) || !shown.address.split('/').every(part => part === '' || this.known(part, true))) { skip('nombre_no_reconocido'); continue; }
       const visible = [shown.address, ...shown.fields, ...shown.graphql, ...shown.operations.flatMap(item => [item.field, item.value])].every(text => safeText(text, 400) === text && maskNumbers(text) === text);
       if (!visible) { skip('texto_tapado'); continue; }
       if (shown.fields.length + shown.graphql.length > MAX_SHOWN) { skip('demasiados_campos'); continue; }

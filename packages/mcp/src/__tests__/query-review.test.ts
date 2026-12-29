@@ -141,6 +141,29 @@ describe('formularios por partes', () => {
     expect(problem(json('/contratos/lista', { page: 1, [state]: 1 }, { 'x-contrato': '7' }))).not.toBe('se ofrece');
     expect(problem(json('/contratos/lista/7', { page: 1, [state]: 1 }))).not.toBe('se ofrece');
   });
+  it('un número en el nombre de otro campo también señala un registro, aunque vaya vacío', () => {
+    const states = { page: '1', confirmedContract: '1' };
+    for (const name of ['ids[7]', 'contrato_7', 'c7', 'filtros[7]', 'ids[]', 'search7']) {
+      expect(problem(fields('/contratos/lista', { ...states, [name]: '' })), name).toBe('parece_accion');
+      expect(problem(form(`/contratos/lista?${encodeURIComponent(name)}=`, 'page=1&confirmedContract=1')), name).toBe('parece_accion');
+    }
+    for (const body of [{ ids: [''] }, { ids: { c7: '' } }, { contrato_7: null }]) expect(problem(json('/contratos/lista', { ...states, ...body }))).toBe('parece_accion');
+    for (const name of ['confirmedContract7', 'confirmedContract_7', 'confirmed7']) for (const text of ['', '1']) expect(problem(json('/contratos/lista', { page: 1, [name]: text })), name).toBe('parece_accion');
+    // Vacío no confirma nada.
+    expect(problem(fields('/contratos/lista', { page: '1', confirmedContract: '', 'ids[7]': '' }))).toBe('se ofrece');
+  });
+  it('el número de un estado se enseña si el envío puede señalar un registro', () => {
+    const operations = (body: unknown) => offer(json('/contratos/lista', body)).operations;
+    for (const value of [1, '1', 0, 12, '-1', true, false]) expect(operations({ page: 1, id: 7, status: value })).toEqual([{ field: 'status', value: String(value) }]);
+    expect(operations({ page: 1, id: 7, estatus: 3, filtros: { estado_contrato: 2 } })).toEqual([{ field: 'estatus', value: '3' }, { field: 'filtros.estado_contrato', value: '2' }]);
+    expect(offer(form('/contratos/lista?id=7', 'page=1&status=1')).operations).toEqual([{ field: 'status', value: '1' }]);
+    expect(offer(json('/contratos/lista', { page: 1, status: 1 }, { 'x-contrato': '7' })).operations).toEqual([{ field: 'status', value: '1' }]);
+    expect(operations({ page: 1, 'ids': { c7: '' }, status: 1 })).toEqual([{ field: 'status', value: '1' }]);
+    // Sin nada que señale un registro, o sin número, como antes.
+    for (const body of [{ page: 1, status: 1 }, { page: 1, id: 7, status: '' }, { page: 1, id: 7, status: 'vigente' }]) expect(operations(body)).toEqual([]);
+    for (const value of [1234567, '1.5']) expect(problem(json('/contratos/lista', { page: 1, id: 7, status: value }))).toBe('valor_no_valido');
+    expect(passes(json('/contratos/lista', { page: 1, id: 7, status: 1 }), json('/contratos/lista', { page: 1, id: 7, status: 2 }))).toBe(false);
+  });
   it('un estado vacío se admite con otros filtros, y con sí o no enseña su valor', () => {
     for (const state of STATES) expect(offer(json('/contratos/lista', { page: 1, id_contract: 7, [state]: '' })).operations).toEqual([]);
     const browsing = { page: '1', per_page: '10', rows: '10', length: '10', counts: '0', search: 'ana', sorter_by: 'fecha', order: 'desc', desde: '2026-01-01', status: '', _token: token };
