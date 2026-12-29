@@ -50,9 +50,9 @@ describe('casos que se apoyan en otro ya aprobado', () => {
     expect(materializeReviewedCase({ ...earlier(), steps }, 'creditos').steps).toEqual(steps);
   });
 
-  it('repite los pasos compartidos si hay otros en medio, porque la pantalla ya es otra', () => {
+  it('repite los pasos compartidos que solo leen si hay otros en medio, porque la pantalla ya es otra', () => {
     const C = '550e8400-e29b-41d4-a716-446655440003', mark = `${A}@2`;
-    const start = [{ type: 'navigate', url: '/a' }, { type: 'click', selector: '#abrir' }];
+    const start = [{ type: 'navigate', url: '/a' }, { type: 'waitFor', selector: '#abrir' }];
     const shared = start.map(step => ({ ...step, prior_case: mark }));
     const cases = [earlier({ steps: start }), earlier({ case_id: B, version: 1, steps: [...shared, { type: 'navigate', url: '/b' }] as never }),
       earlier({ case_id: C, version: 1, steps: [...shared, { type: 'click', selector: '#guardar' }] as never })];
@@ -69,6 +69,21 @@ describe('casos que se apoyan en otro ya aprobado', () => {
     ['de otro proyecto', earlier({ case_id: B })],
   ])('no se apoya en un caso %s', (_name, item) => {
     expect(ask({ casos_previos: [A] }, [item])).toMatchObject({ status: 'blocked', code: 'previous_case_not_available' });
+  });
+
+  it('no repite un paso compartido que puede crear o enviar algo: lo explica', () => {
+    const C = '550e8400-e29b-41d4-a716-446655440003';
+    const create = [{ type: 'navigate', url: '/alta' }, { type: 'click', selector: '#guardar' }];
+    const first = earlier({ steps: create as never });
+    const between = earlier({ case_id: B, version: 1, steps: [{ type: 'navigate', url: '/b' }, { type: 'click', selector: '#guardar' }] as never });
+    const again = earlier({ case_id: C, version: 1, title: 'Alta y consulta', steps: [...create.map(step => ({ ...step, prior_case: `${A}@2` })), { type: 'navigate', url: '/c' }] as never });
+    const cases = [first, between, again];
+    expect(ask({ casos_previos: [A, B, C] }, cases)).toMatchObject({ status: 'blocked', code: 'previous_case_repeats_change', message: expect.stringContaining('Alta y consulta') });
+    // The same step written by hand in another case creates it twice as well.
+    expect(ask({ casos_previos: [A, C] }, [first, earlier({ case_id: C, version: 1, steps: [...create, { type: 'navigate', url: '/c' }] as never })])).toMatchObject({ code: 'previous_case_repeats_change' });
+    // Walked once, or the same button in another page.
+    expect(stepsOf(ask({ casos_previos: [A, C] }, cases)).filter(step => step.type === 'click')).toHaveLength(1);
+    expect(stepsOf(ask({ casos_previos: [A, B] }, cases)).filter(step => step.type === 'click')).toHaveLength(2);
   });
 
   it('exige pasos propios', () => {

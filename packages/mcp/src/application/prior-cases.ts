@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type { ServiceTestCaseRecord, TCCase } from '@qap/shared';
+import { mayHaveChangedSomething, type ServiceTestCaseRecord, type TCCase } from '@qap/shared';
 
 /**
  * A case that starts where another one ends. The steps of the earlier case are already approved and saved, so a new
@@ -28,6 +28,15 @@ function unmarked(step: unknown): unknown {
   return Object.fromEntries(Object.entries(step).filter(([key]) => key !== 'prior_case'));
 }
 
+/** The steps that may change the system, each with the page where it is taken. */
+function changes(steps: readonly Step[]): Array<{ page: unknown; step: unknown }> {
+  let page: unknown;
+  return steps.flatMap(step => {
+    if (step.type === 'navigate') page = step.url;
+    return mayHaveChangedSomething([{ action: String(step.type) }]) ? [{ page, step: unmarked(step) }] : [];
+  });
+}
+
 export function withPriorCases(command: Record<string, unknown>, cases: readonly ServiceTestCaseRecord[]) {
   if (!Array.isArray(command.proposals)) return { command };
   const blocked = (code: string, message: string) => ({ status: 'blocked' as const, code, message, casos_para_apoyarse: reusableCases(cases) });
@@ -47,6 +56,10 @@ export function withPriorCases(command: Record<string, unknown>, cases: readonly
       const added = earlier.steps.flatMap(step => asPreparation(step, source));
       // Only when everything walked so far is how this case begins. With anything in between, the screen is another one.
       const walked = steps.length <= added.length && steps.every((step, index) => isDeepStrictEqual(step, added[index]));
+      // Walking a shared step again is harmless only when it reads: one that creates or sends would do it twice.
+      if (!walked && changes(added).some(change => changes(steps).some(done => isDeepStrictEqual(done, change)))) {
+        return blocked('previous_case_repeats_change', `El caso previo '${earlier.title}' repetiría un paso que puede enviar o cambiar datos y que otro caso previo ya dio. QAP no lo repite. Deja en casos_previos solo el caso que ya incluye ese paso, o propón un caso que recorra el flujo completo una sola vez.`);
+      }
       steps.push(...walked ? added.slice(steps.length) : added);
     }
     // Only QAP says which steps are preparation. Otherwise a failure could be passed off as a block.
