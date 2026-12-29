@@ -53,7 +53,7 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     answer = (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }).end('{"datos":[]}'); };
     script = list();
     web = createServer((request, response) => {
-      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, sucursal: 2 }, desde: 3, accion: 4 };'); return; }
+      if (request.url === '/app.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end('const rutas = ["/contratos/lista", "/pagos/lista"], campos = { filtros: { estado: 1, sucursal: 2 }, desde: 3, accion: 4, confirmedContract: 5, id_contract: 6 };'); return; }
       if (request.method === 'GET') {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<h1>Contratos</h1><script src="/app.js"></script><script>(async () => { ${script} })()</script>`);
         return;
@@ -138,6 +138,20 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     // La clave está en el almacén del sistema, no en la carpeta.
     expect(secrets.size).toBe(1);
     expect(onDisk()).not.toContain([...secrets.values()][0].password);
+  });
+
+  it('una confirmación de un registro concreto no se ofrece ni llega, y un estado con «sí» enseña su valor', async () => {
+    const body = { page: 1, filtros: '', confirmedContract: 1 };
+    script = post('/contratos/lista', { ...body, id_contract: 7 }) + post('/contratos/lista?id_contract=7', body);
+    expect((await explore()).end).toMatchObject({ propuestas: 0, sin_ofrecer: 2, motivos: { parece_accion: 2 } });
+    script = post('/contratos/lista', body);
+    const { end } = await explore();
+    expect(end).toMatchObject({ propuestas: 1, sin_ofrecer: 0 });
+    expect(await allow()).toMatchObject({ status: 'ok', aceptadas: 1 });
+    expect(forms.at(-1)).toContain('«confirmedContract» vale «1»');
+    script = post('/contratos/lista', { ...body, id_contract: 7 }) + post('/contratos/lista', { ...body, confirmedContract: 0 });
+    await explore();
+    expect(hits).toEqual([]);
   });
 
   it('un formulario por partes sale igual que lo hizo la página, y nunca con un archivo', async () => {

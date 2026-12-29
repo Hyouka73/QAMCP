@@ -86,14 +86,26 @@ const SORTS = /^sort(?:h?er|ing|ed)(?:_(?:by|code|column|dir|direction|field|key
 const JOINED_FILTER = /^(?:date|name|search|state|status|text|type)filters?$/;
 export const isReadingField = (name: string): boolean => READING_FIELDS.has(key(name)) || SORTS.test(key(name)) || JOINED_FILTER.test(key(name));
 
-/** Un estado y una cosa, «confirmedContract»: en una lista paginada es un filtro; en otro sitio podría ser lo que se cambia. */
+/** Un estado y una cosa, «confirmedContract»: puede ser un filtro o lo que se cambia. Solo lo aclara lo que lo acompaña. */
 const STATES = set('confirmed approved rejected cancelled canceled active inactive');
 export function isStateFilter(name: string): boolean {
   const [state, thing, ...more] = words(name);
   return STATES.has(state) && thing !== undefined && !more.length && fieldProblem(thing) === undefined && !choosesOperation(thing);
 }
-/** Vacío, o sí o no. */
-export const isYesOrNo = (text: string): boolean => /^(?:|0|1|true|false)$/.test(text);
+export const isYesOrNo = (text: string): boolean => /^(?:0|1|true|false)$/.test(text);
+const ORDERS = set('sort sort_by sort_dir order order_by orden orden_por ordenar ordenar_por dir direction');
+const COUNTS = set('rows length count counts start draw');
+/**
+ * ¿Solo dice cómo se ve la lista? Página, tamaño, orden, fecha o lo que se busca. Un número en un orden o en una búsqueda
+ * podría ser el registro que se cambia («order» también es «pedido»), así que ahí no vale.
+ */
+export function onlyBrowses(path: readonly string[], text: string): boolean {
+  if (path.length !== 1) return false;
+  const name = key(path[0]);
+  if (isPagePath(path) || isSizePath(path) || COUNTS.has(name)) return isSmallInteger(text);
+  if (isDatePath(path)) return dateForm(text) !== undefined;
+  return (ORDERS.has(name) || SORTS.test(name) || SEARCH_TEXT.has(name)) && !/\d/.test(text);
+}
 /** El nombre de una lista al final de la dirección. */
 export const endsInList = (pathname: string): boolean => /^(?:list|lista|listado)$/i.test(pathname.split('/').filter(Boolean).at(-1) ?? '');
 

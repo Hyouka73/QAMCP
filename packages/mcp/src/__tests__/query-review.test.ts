@@ -124,7 +124,32 @@ describe('formularios por partes', () => {
     expect(offer(fields(path, data))).toMatchObject({ fields: names.split(' '), operations: [] });
     for (const [name, text] of [['delete', '1'], ['status', 'borrar'], ['confirm', '1'], ['confirmar', '1']]) expect(problem(fields(path, { ...data, [name]: text })), name).toBe('parece_accion');
   });
-  it('un estado solo es un filtro en una lista por páginas, y con sí o no', () => {
+  const STATES = ['confirmedContract', 'cancelledContract', 'approvedLoan', 'approvedPayment', 'activeUser', 'rejected_request', 'inactiveClient'];
+  it.each(STATES)('«%s» con sí o no nunca acompaña a otro dato', state => {
+    const others: Record<string, unknown>[] = [{ id_contract: 7 }, { id: '7' }, { contrato: 'A' }, { status: 'x' }, { typefilter: 'x' }, { filtros: { id: 7 } }, { filtros: '{"id":7}' }, { ids: [7] }, { x: true }, { x: false }, { x: null },
+      { order: 7 }, { sort: '7' }, { orden: 'a7' }, { search: '7' }, { q: 'contrato 7' }, { search: { value: 'ana' } }, { rows: 'x' }, { length: '1234567' }, { desde: 'x' }, { page_id: 7 }, { accion: 'listar' }, { [state === 'activeUser' ? 'activeLoan' : 'activeUser']: 1 }];
+    for (const value of [0, 1, '0', '1', true, false, 'true', 'false']) for (const other of others) {
+      expect(problem(json('/contratos/lista', { page: 1, [state]: value, ...other })), JSON.stringify([value, other])).not.toBe('se ofrece');
+    }
+    const text = (body: Record<string, string>) => new URLSearchParams(body).toString();
+    // Repartido entre la dirección y el contenido, en cualquier orden y en las tres escrituras.
+    const [page, record, yes] = [{ page: '1' }, { id_contract: '7' }, { [state]: '1' }];
+    for (const [address, body] of [[record, { ...page, ...yes }], [yes, { ...page, ...record }], [page, { ...record, ...yes }], [{ ...record, ...yes }, page], [{ ...page, ...yes }, record], [{ ...page, ...record }, yes]]) {
+      const path = `/contratos/lista?${text(address)}`;
+      for (const write of [json(path, body), form(path, text(body)), fields(path, body)]) expect(problem(write), path).not.toBe('se ofrece');
+    }
+    expect(problem(json('/contratos/lista', { page: 1, [state]: 1 }, { 'x-contrato': '7' }))).not.toBe('se ofrece');
+    expect(problem(json('/contratos/lista/7', { page: 1, [state]: 1 }))).not.toBe('se ofrece');
+  });
+  it('un estado vacío se admite con otros filtros, y con sí o no enseña su valor', () => {
+    for (const state of STATES) expect(offer(json('/contratos/lista', { page: 1, id_contract: 7, [state]: '' })).operations).toEqual([]);
+    const browsing = { page: '1', per_page: '10', rows: '10', length: '10', counts: '0', search: 'ana', sorter_by: 'fecha', order: 'desc', desde: '2026-01-01', status: '', _token: token };
+    for (const value of ['0', '1', 'true', 'false']) expect(offer(fields('/contratos/lista', { ...browsing, confirmedContract: value })).operations).toEqual([{ field: 'confirmedContract', value }]);
+    expect(offer(form('/contratos/lista?confirmedContract=1', 'page=1')).operations).toEqual([{ field: 'confirmedContract', value: '1' }]);
+    // Aceptado vacío, no vale con «sí».
+    expect(passes(json('/contratos/lista', { page: 1, id_contract: 7, confirmedContract: '' }), json('/contratos/lista', { page: 1, id_contract: 7, confirmedContract: '1' }))).toBe(false);
+  });
+  it('un estado solo es un filtro en una lista por páginas, y vacío o con sí o no', () => {
     for (const text of ['', '0', '1', 'true', 'false']) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: text })), text).toBe('se ofrece');
     for (const text of ['7', 'x', 'delete', '[]', '{"a":1}']) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: text })), text).not.toBe('se ofrece');
     for (const value of [[], {}, [1], { id: 1 }]) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: value }))).not.toBe('se ofrece');

@@ -102,7 +102,7 @@ Incluye los ocho cambios y los dos límites de la auditoría del diseño.
 
 **Formularios por partes.** Se leen solo si están escritos como los escribe un navegador: cada parte, un nombre y un texto de una línea. Un archivo, otra cabecera en una parte o algo fuera de ellas y el envío no se ofrece. Sus campos pasan las mismas reglas que el JSON. El separador cambia en cada envío y no cuenta para reconocerlo.
 
-**Filtros que parecen órdenes.** `sorter_by` o `typefilter` se leen como lo que ordena o filtra. Un estado seguido de una cosa, como `confirmedContract`, solo se admite si la dirección acaba en «lista», hay página y el valor está vacío o es sí o no.
+**Filtros que parecen órdenes.** `sorter_by` o `typefilter` se leen como lo que ordena o filtra. Un estado seguido de una cosa, como `confirmedContract`, solo se admite si la dirección acaba en «lista» y hay página. Vacío, se admite sin más. Con sí o no podría confirmar el registro que diga otro campo: solo se ofrece si todo lo demás que lleva valor, también en la dirección, es página, tamaño, orden, fecha o texto de búsqueda sin números, y el formulario enseña su valor.
 
 **Retirar.** `retirar_consultas` quita una o todas; `revocar` sin efectos, el resto también. Se mira en la misma escritura que anota el envío, justo antes de que salga. Un envío que ya salió no se puede detener.
 

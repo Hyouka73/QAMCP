@@ -6,7 +6,7 @@ import { movesMoney } from '../effects/read-guard.js';
 
 import { readGraphql, type GraphqlProblem, type GraphqlRead } from './graphql.js';
 import { changesMethod, choosesOperation, dateForm, describesRecord, endsInList, fieldProblem, isDatePath, isOperationName, isPagePath, isReadOperation, isSizePath, isSmallInteger, isStateFilter, isTokenHeader,
-  isTokenPath, isTokenValue, isYesOrNo, looksHarmful, readsOnly, textProblem } from './names.js';
+  isTokenPath, isTokenValue, isYesOrNo, looksHarmful, onlyBrowses, readsOnly, textProblem } from './names.js';
 import { boundaryOf, readForm, readJson, readParts, rejectRepeated, UnreadableBody, type Leaf } from './strict-body.js';
 
 /** Un envío que la propia página intentó hacer mientras QAP exploraba. */
@@ -29,7 +29,7 @@ export interface QueryOffer {
   readonly address: string;
   /** Nombres de campo, sin valores. */
   readonly fields: readonly string[];
-  /** Único valor que se enseña: el que elige la operación. */
+  /** Únicos valores que se enseñan: el que elige la operación y el sí o no de un estado. */
   readonly operations: readonly { readonly field: string; readonly value: string }[];
   /** Datos principales que pide una consulta GraphQL. */
   readonly graphql: readonly string[];
@@ -127,6 +127,9 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   const free = new Map<Leaf, string>();
   let chosen = false;
   const paged = !isGraphql && endsInList(url.pathname) && checked.some(({ path, text }) => isPagePath(path) && isSmallInteger(text));
+  const isState = ({ path, kind }: Leaf) => path.length === 1 && isStateFilter(path[0]) && kind !== 'grupo vacío' && kind !== 'lista vacía';
+  /** Nada más, ni en la dirección ni en una cabecera, señala un registro. */
+  const alone = (state: Leaf) => !own.length && checked.every(leaf => leaf === state || leaf.text === '' || isTokenPath(leaf.path) || onlyBrowses(leaf.path, leaf.text));
   for (const leaf of checked) {
     const { path, kind, text } = leaf;
     const names = path.filter(part => !/^\d+$/.test(part) && part !== '(texto)');
@@ -137,8 +140,11 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
       continue;
     }
     if (isSecret(text)) no('dato_secreto');
-    // «confirmedContract» sin valor, o con sí o no, en una lista por páginas: un filtro. Con otra cosa sigue siendo una orden.
-    if (paged && path.length === 1 && isStateFilter(path[0]) && isYesOrNo(text) && kind !== 'grupo vacío' && kind !== 'lista vacía') continue;
+    // «confirmedContract» en una lista por páginas, vacío, es un filtro. Con sí o no podría confirmar el contrato que diga otro campo.
+    if (paged && isState(leaf) && (text === '' || (isYesOrNo(text) && alone(leaf)))) {
+      if (text !== '') operations.push({ field, value: text });
+      continue;
+    }
     const wrong = names.map(fieldProblem).find(problem => problem !== undefined);
     if (wrong) no(wrong);
     if (describesRecord(names)) no('parece_accion');
