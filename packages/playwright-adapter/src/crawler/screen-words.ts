@@ -27,7 +27,7 @@ const SCREEN = new Set((
   'title total type user username value week year ' +
   // Business.
   'abono acreditado acreedor activo actividad adeudo agencia agente almacen amortizacion anticipo apellido aprobacion aprobado aplicacion asesor ' +
-  'asignacion atraso autorizacion autorizado aval balance banco beneficiario bloqueo caja cancelacion cancelado capital cargo cartera cedula cesion ' +
+  'alta baja buro asignacion atraso autorizacion autorizado aval balance banco beneficiario bloqueo caja cancelacion cancelado capital cargo cartera cedula cesion ' +
   'ciudad civil clasificacion cliente cobranza cobro cobrar colonia comision compra comprobante conciliacion condicion contabilidad contable contacto ' +
   'contrato convenio corte costo cotizacion credito cuenta cumplimiento cuota curp clabe deposito desembolso descuento devolucion diario disponible ' +
   'dispersion distribuidor division domicilio egreso empleado empresa entidad entrega envio estandar estimado etapa expedicion factura ' +
@@ -65,9 +65,11 @@ const couldBeScreen = (text: string) => text.length >= 2 && text.length <= 90 &&
 /** Every word is of the fixed list, so it cannot name a person whatever the page does with it. */
 export const isPlainScreenText = (text: string): boolean => couldBeScreen(text) && (text.match(/[\p{L}\p{M}]+/gu) ?? []).every(isScreenWord);
 
-/** Some word is of the fixed list, or it is an acronym: "buro-de-credito", "altaClientes", "pld". */
-export const namesScreenPart = (part: string): boolean => (part.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').match(/[\p{L}\p{M}]{2,}/gu) ?? [])
-  .some(word => !LINKS.has(plain(word)) && (isScreenWord(word) || !/[aeiou]/.test(plain(word))));
+/** Every word is of the fixed list or an acronym: "buro-de-credito", "altaClientes", "pld". One that is not may be a person: "cliente-rosalba". */
+export function namesScreenPart(part: string): boolean {
+  const words = (part.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').match(/[\p{L}\p{M}]{2,}/gu) ?? []).filter(word => !LINKS.has(plain(word)));
+  return words.length > 0 && words.every(word => isScreenWord(word) || !/[aeiou]/.test(plain(word)));
+}
 
 /**
  * Whole texts that the system wrote in its script files. The loose words do not count: a library brings names of cities

@@ -34,6 +34,6 @@ it('has no common name or surname in the fixed list', () => {
 });
 
 describe('parts of an address that name a section', () => {
-  it.each(['simulador', 'buro-de-credito', 'altaClientes', 'pld', 'list'])('%s does', part => { expect(namesScreenPart(part)).toBe(true); });
-  it.each(['rosalba-zepeda', 'anabel', 'juan-de-la-rosa', 'rosalbaZepeda', '17'])('%s does not', part => { expect(namesScreenPart(part)).toBe(false); });
+  it.each(['simulador', 'buro-de-credito', 'altaClientes', 'pld', 'list', 'reporte-de-pagos'])('%s does', part => { expect(namesScreenPart(part)).toBe(true); });
+  it.each(['rosalba-zepeda', 'anabel', 'juan-de-la-rosa', 'rosalbaZepeda', '17', 'cliente-rosalba', 'clienteRosalba', 'rosalba-detalle', 'perfil_de_rosalba', 'credito-17-rosalba'])('%s does not', part => { expect(namesScreenPart(part)).toBe(false); });
 });
