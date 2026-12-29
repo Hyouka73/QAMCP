@@ -15,7 +15,7 @@ import { extractDom } from './dom.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
 import { PageData, takeSnapshot } from './page-snapshot.js';
 import { ScreenTexts } from './screen-words.js';
-import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits } from './page-requests.js';
+import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits, sectionAssetLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
 
@@ -183,7 +183,8 @@ export class BlackBoxCrawler {
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
     const pageData = new PageData();
     const screenTexts = new ScreenTexts();
-    const assetBudget = emptyBudget();
+    /** One for each section, the last one for the section that is open. */
+    const assetBudgets = [emptyBudget()];
     const dataBudget = emptyBudget();
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -296,6 +297,7 @@ export class BlackBoxCrawler {
             }
           }
           if (spaMode && req.method() === 'GET' && !req.isNavigationRequest()) {
+            let failure: 'limite' | 'sin_respuesta' | undefined;
             try {
               const reqUrl = parseUrl(req.url());
               // A background request may act as well: only page assets keep the narrower filter.
@@ -307,14 +309,15 @@ export class BlackBoxCrawler {
                   reqUrl,
                   scope,
                   recon,
-                  inventory ? requestLimits(transportLimits, 'asset') : transportLimits,
-                  inventory ? assetBudget : result.budget,
+                  inventory ? sectionAssetLimits(transportLimits, assetBudgets.slice(0, -1)) : transportLimits,
+                  inventory ? assetBudgets.at(-1)! : result.budget,
                   signal,
                   target.origin,
                   input.authenticated_session,
                   target.origin,
                 );
                 if (inventory && subCapture.issue) {
+                  if (asset) refused.names.learnFile(reqUrl.pathname);
                   refused.add('GET', req.url(), subCapture.issue === 'BODY_LIMIT' ? 'limite' : 'sin_respuesta');
                   if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
                 }
@@ -337,14 +340,15 @@ export class BlackBoxCrawler {
                 });
                 return;
               }
-            } catch {
+            } catch (error) {
               // Fall through to blocked abort below
+              failure = error instanceof ReconnaissanceError && ['REQUEST_LIMIT', 'BODY_LIMIT'].includes(error.code) ? 'limite' : 'sin_respuesta';
             }
             // A page without part of its code may ask for nothing, and it would look like an empty section.
             if (inventory && ['script', 'stylesheet'].includes(req.resourceType())) {
               const file = new URL(req.url());
               if (file.origin === target.origin) refused.names.learnFile(file.pathname);
-              refused.add('GET', file.href, file.origin === target.origin ? 'parece_accion' : 'otro_dominio');
+              refused.add('GET', file.href, file.origin === target.origin ? failure ?? 'parece_accion' : 'otro_dominio');
               if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
             }
           }
@@ -443,6 +447,7 @@ export class BlackBoxCrawler {
           document = { url: current.href, body: capture.body, status: capture.status, policy: activePagePolicy(capture.headers) };
           if (spaMode) route.page_code = pageCodePolicy(capture.headers);
           refused.page = current.href;
+          assetBudgets.push(emptyBudget());
           codeStopped = spaMode && unreadablePolicy(capture.headers);
           pageData.unknown = false;
           spaAuthFailed = false;
