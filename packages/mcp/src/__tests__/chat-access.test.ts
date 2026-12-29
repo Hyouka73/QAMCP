@@ -255,8 +255,11 @@ describe('acceso por el chat en una carpeta nueva', () => {
     rig.site.answer = 'change';
     const { autenticacion } = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
     expect(autenticacion, JSON.stringify(autenticacion)).toMatchObject({ status: 'blocked', login_result: 'password_change_required', message: expect.stringContaining('No rechazó la cuenta') });
+    // It is only sent again if the person says so.
+    rig.answer = 'refuse';
     await rig.connect();
     await rig.start();
+    rig.answer = 'accept';
     expect(rig.posts).toHaveLength(1);
     expect(rig.opened).not.toContain('/cambiar');
     rig.site.answer = 'normal';
