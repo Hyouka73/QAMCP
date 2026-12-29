@@ -5,6 +5,7 @@ import type { LifecycleState, ServiceTestCaseRecord } from '@qap/shared';
 
 import type { SiguienteAccion } from '../guidance.js';
 import { hasBusinessAssertion } from '../handlers/conversational-case-workflow.js';
+
 import type { QapApplicationService } from './application-service.js';
 
 /** What `qap_test` can run today. A case that writes stays where it is, instead of being offered again and again. */

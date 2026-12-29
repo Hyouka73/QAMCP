@@ -15,6 +15,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { DiscoveryDossierScope, DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
 import { inspectedInitialView, isInitialInventory } from '../application/discovery-case-evidence.js';
+import { runAction, runProfile } from '../application/ready-cases.js';
 import {
   McpToolError,
   type IMcpToolHandler,
@@ -32,7 +33,6 @@ import {
   validateBase,
   type StateDependencies,
 } from './state-services.js';
-import { runAction, runProfile } from '../application/ready-cases.js';
 
 export interface PlanArguments {
   targetPath?: string;
