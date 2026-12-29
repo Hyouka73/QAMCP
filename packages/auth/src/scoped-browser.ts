@@ -1,4 +1,7 @@
+import { isActionAddress } from '@qap/shared';
 import type { Page } from 'playwright-core';
+
+import { closeBackgroundOf, guardedWorkerFile, watchWholeBrowser, workerGuard } from './background-gate.js';
 
 /**
  * For every browser that sends a password. When a connection is cut, Chromium repeats a request by itself over HTTP/2 and HTTP/3, and one
@@ -25,6 +28,11 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
     } catch { return false; }
   };
 
+  const letThrough = await watchWholeBrowser(page);
+  // Whoever asks about each request can judge the ones of a worker too. Nobody else can.
+  const silent = !readOnly || !refuses;
+  const guard = workerGuard(silent);
+  await closeBackgroundOf(page, guard);
   await context.routeWebSocket('**/*', socket => { onSocket?.(socket.url()); return socket.close(); });
   await context.route('**/*', async route => {
     // Block requests from popup windows and requests without a frame.
@@ -39,10 +47,26 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
   // Playwright only routes the first request of a redirect chain.
   // Chromium Fetch checks every hop before the request goes to the network.
   const network = await context.newCDPSession(page);
-  network.on('Fetch.requestPaused', ({ requestId, request, resourceType }) => {
-    const permitted = allowed(request.url, request.method, resourceType === 'Document');
+  network.on('Fetch.requestPaused', ({ requestId, request, resourceType, responseStatusCode, responseErrorReason, responseHeaders = [] }) => {
+    if (responseStatusCode !== undefined || responseErrorReason) {
+      void (async () => {
+        if (resourceType !== 'Other') {
+          // The header that asks to load pages in advance.
+          if (!responseHeaders.some(item => /^speculation-rules$/i.test(item.name)) || responseStatusCode === undefined) return network.send('Fetch.continueRequest', { requestId });
+          return network.send('Fetch.continueResponse', { requestId, responseCode: responseStatusCode, responseHeaders: responseHeaders.filter(item => !/^speculation-rules$/i.test(item.name)) });
+        }
+        const body = responseStatusCode === 200 ? await guardedWorkerFile(network, requestId, responseHeaders, guard) : undefined;
+        return body === undefined ? network.send('Fetch.continueRequest', { requestId }) : network.send('Fetch.fulfillRequest', { requestId, responseCode: 200, body,
+          responseHeaders: responseHeaders.filter(item => !/^(?:content-(?:encoding|length)|transfer-encoding)$/i.test(item.name)) });
+      })().catch((error: unknown) => { if (!/Invalid InterceptionId/i.test(String(error))) void context.close().catch(() => undefined); });
+      return;
+    }
+    // Code can be asked for with an import, which cannot be closed.
+    const disguised = silent && ['Script', 'Other'].includes(resourceType) && !/\.(?:m?js|css)$/i.test(new URL(request.url).pathname) && isActionAddress(request.url);
+    const permitted = !disguised && allowed(request.url, request.method, resourceType === 'Document');
     const repeated = permitted && refuses?.({ url: request.url, method: request.method, body: request.postData, document: resourceType === 'Document',
       resource: resourceType, headers: request.headers });
+    if (permitted && !repeated) letThrough(request);
     // An aborted navigation leaves the page as it was.
     const command = repeated ? network.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }) : permitted
       ? network.send('Fetch.continueRequest', { requestId, ...(singleUseConnections
@@ -53,5 +77,6 @@ export async function restrictChromiumPage(page: Page, origin: string, readOnly 
       if (!repeated && !/Invalid InterceptionId/i.test(String(error))) void context.close().catch(() => undefined);
     });
   });
-  await network.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+  await network.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' },
+    { urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }, { urlPattern: '*', resourceType: 'Other', requestStage: 'Response' }] });
 }

@@ -59,7 +59,8 @@ it('se cierra todo si el control de las peticiones falla por otro motivo', async
   let paused: ((event: unknown) => void) | undefined;
   let closed = 0;
   let failure = 'Protocol error (Fetch.continueRequest): Invalid InterceptionId.';
-  const context = { routeWebSocket: async () => undefined, route: async () => undefined, on: () => undefined, close: async () => { closed++; },
+  const browser = { newBrowserCDPSession: async () => ({ on: () => undefined, send: async () => undefined, detach: async () => undefined }) };
+  const context = { browser: () => browser, once: () => undefined, addInitScript: async () => undefined, routeWebSocket: async () => undefined, route: async () => undefined, on: () => undefined, close: async () => { closed++; },
     newCDPSession: async () => ({ on: (_: string, listener: typeof paused) => { paused = listener; },
       send: async (command: string) => { if (command !== 'Fetch.enable') throw new Error(failure); } }) };
   await restrictChromiumPage({ context: () => context } as unknown as Page, 'http://127.0.0.1:1');
