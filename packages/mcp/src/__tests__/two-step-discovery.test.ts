@@ -42,7 +42,7 @@ async function setup(pages: Record<string, string> = PAGES) {
     const page = pages[url];
     if (url === '/api/prohibido') { response.writeHead(403).end(); return; }
     if (url === '/api/mudado') { response.writeHead(302, { location: '/api/otra' }).end(); return; }
-    response.writeHead(page ? 200 : 404, { 'content-type': url.endsWith('.js') ? 'text/javascript' : url.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8' }).end(page ?? 'no');
+    response.writeHead(page ? 200 : 404, { 'content-type': /\.js(?:\?|$)/.test(url) ? 'text/javascript' : url.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8' }).end(page ?? 'no');
   });
   await new Promise<void>(done => site.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
@@ -181,11 +181,11 @@ describe('exploración en dos pasos', () => {
   it('no cuenta como vista una pantalla sin permiso, ni una cuyo código prohíbe el propio sistema', async () => {
     const rig = await setup({
       '/': '<nav><a href="/clientes">Clientes</a><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a><a href="/prestamos">Préstamos</a></nav><h1>Inicio</h1>',
-      '/prestamos': '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'"><h1>{{titulo}}</h1><script src="/plantilla.js"></script>',
+      '/prestamos': '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'"><h1>{{titulo}}</h1><script src="/plantilla.js?1.3.8.9"></script>',
       '/clientes': '<h1>Permisos insuficientes</h1><p>¡No tienes permisos suficientes para acceder a esta sección!</p>',
       '/bitacora': '<h1>Accesos denegados por usuario</h1><div style="display:none"><h4>Permisos insuficientes</h4></div>',
-      '/creditos': '<h1>{{titulo}}</h1><script src="/plantilla.js"></script>',
-      '/plantilla.js': `document.querySelector('h1').textContent = new Function('return "Créditos"')(); fetch('/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pagina: 1, texto: 'Valor Inventado' }) });`,
+      '/creditos': '<h1>{{titulo}}</h1><script src="/plantilla.js?1.3.8.9"></script><script src="/otra.js?accion=borrar"></script>',
+      '/plantilla.js?1.3.8.9': `document.querySelector('h1').textContent = new Function('return "Créditos"')(); fetch('/lista', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pagina: 1, texto: 'Valor Inventado' }) });`,
     });
     await rig.call('qap_start', { base_url: rig.url });
     const first = await rig.visit(['/clientes', '/bitacora'].map(path => ({ path, reason: 'Lo pidió' })));
@@ -195,9 +195,10 @@ describe('exploración en dos pasos', () => {
     rig.hits.length = 0;
     const second = await rig.visit([{ path: '/creditos', reason: 'Lo pidió' }]);
     expect(second.onboarding_inventory).toMatchObject({ inspected_routes: 3, peticiones_sin_datos: [
+      { tipo: 'GET', direccion: '/{…}', motivo: 'parece_accion', veces: 1, seccion: '/creditos' },
       { tipo: 'POST', direccion: '/lista', motivo: 'puede_cambiar_datos', veces: 1, seccion: '/creditos', forma: '{ pagina: número, texto: texto }' }] });
     // The code of the page runs, and what it sends still does not go out.
-    expect(new Set(rig.hits)).toEqual(new Set(['/creditos', '/plantilla.js']));
+    expect(new Set(rig.hits)).toEqual(new Set(['/creditos', '/plantilla.js?1.3.8.9']));
     const third = await rig.visit([{ path: '/prestamos', reason: 'Lo pidió' }]);
     expect(third.onboarding_inventory).toMatchObject({ inspected_routes: 3 });
     expect((third.onboarding_inventory as Answer).aviso_cobertura).toContain('el propio sistema no lo permite');
