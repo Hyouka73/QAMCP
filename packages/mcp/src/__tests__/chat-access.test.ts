@@ -322,11 +322,14 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(first.siguiente_accion).toMatchObject({ tool: 'qap_discover', parametros: { profile: first.autenticacion.profile } });
     const { parametros } = first.siguiente_accion;
     expect(await rig.call('qap_discover', { ...parametros, path: rig.url + '/pedidos' })).toMatchObject({ code: 'address_not_noted' });
-    // A reason that carries the saved password is refused before anything is opened or written.
-    expect(await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos con ' + PASSWORD }] }))
-      .toMatchObject({ code: 'sensitive_text_rejected', campo: 'visit[].reason' });
-    const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos' }] });
-    expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    // The address is used, so the saved password in it is refused before anything is opened or written.
+    expect(await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos?con=' + PASSWORD, reason: 'Probar pedidos' }] }))
+      .toMatchObject({ code: 'sensitive_text_rejected', campo: 'visit[].path' });
+    expect(written(rig.base)).not.toContain('Qz7291');
+    // A reason that carries it is covered and the section is visited. `call` checks that no answer repeats it.
+    const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos con ' + PASSWORD }] });
+    expect(chosen, JSON.stringify(chosen)).toMatchObject({ omitido: { motivos: [0] }, seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    expect(written(rig.workspace)).toContain('Elegida: Pedidos');
     expect(written(rig.base)).not.toContain('Qz7291');
   }, 180_000);
 
