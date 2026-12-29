@@ -11,7 +11,7 @@ import { knownFlows, priorCaseChanged, withPriorCases } from '../application/pri
 import type { RuleReviewInvocation } from '../client-elicitation-authorizers.js';
 import { reviewDigest } from '../host-review.js';
 import { currentInventory } from '../application/observe-pending.js';
-import { answeredGateway, askRules, casesToAsk, visibleTexts, walksFromInventory } from '../application/rule-questions.js';
+import { answeredGateway, askRules, casesToAsk, markAsked, visibleTexts, walksFromInventory } from '../application/rule-questions.js';
 
 import { hasBusinessAssertion, materializeReviewedCase, runConversationalCaseWorkflow } from './conversational-case-workflow.js';
 import { ModuleObservationBridge } from './module-observation-bridge.js';
@@ -115,6 +115,7 @@ async function askForRules(root: string, cases: readonly ServiceTestCaseRecord[]
   if (!inventory || !pending.length) return { status: 'unchanged', code: 'no_rules_to_ask', siguiente_accion: next };
   const reply = deps.askPerson && await askRules(root, pending, inventory, deps.askPerson, options?.reviewInvocation?.signal);
   if (!reply) {
+    if (!options?.reviewInvocation?.signal?.aborted) markAsked(root, pending);
     return blocked('rule_question_unanswered', { message: 'La persona no respondió la pregunta sobre las reglas. Los casos siguen por confirmar: no cuentan como prueba aprobada ni fallida.',
       siguiente_accion: { tipo: 'decision', tool: 'qap_status', descripcion: 'Cuéntale qué se vio y pregúntale en el chat qué debe mostrar cada pantalla. No lo supongas.' } });
   }

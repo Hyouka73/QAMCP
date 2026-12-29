@@ -109,6 +109,13 @@ export async function hasLoginChallenge(page: Page, password: Locator, filled: b
     (await password.count() > 0 && await password.evaluate(unnamedChallenge, filled, { timeout: 2_000 }));
 }
 
+/** A form to choose another password, which some systems show after accepting the current one. */
+export async function asksNewPassword(page: Page): Promise<boolean> {
+  const fields = page.locator('input[type="password"]').filter({ visible: true });
+  if (await fields.count() > 1) return true;
+  return await page.locator('input[type="password"]:is([autocomplete="new-password"], [name*="new" i], [name*="nueva" i], [id*="nueva" i])').filter({ visible: true }).count() > 0;
+}
+
 const OTHER_BUTTON = /olvid|forgot|recuper|recover|restablec|reset|regist|crear|create|sign ?up|idioma|language|espa[nñ]ol|english|portugu|^\s*(?:ver|mostrar|show|es|en|pt)\b|google|facebook|microsoft|apple|github|\bsso\b|c[oó]digo|\bcode\b|invitad|guest|cancel|cerrar|close|ayuda|help/i;
 const SIGN_IN_BUTTON = /inici(?:ar|a|o)(?: de)? sesi[oó]n|\b(?:entrar|entra|ingresar|ingresa|acceder|accede|acceso)\b|log ?in|log ?on|sign ?in/i;
 const NEXT_BUTTON = /continuar|continue|siguiente|next|enviar|submit|aceptar|\bok\b/i;

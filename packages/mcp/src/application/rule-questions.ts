@@ -75,6 +75,12 @@ function askedBefore(root: string): string[] {
   } catch { return []; }
 }
 
+/** They are not asked again by QAP: a question without an answer would come back forever. The person may still say the rule in the chat. */
+export function markAsked(root: string, cases: readonly ServiceTestCaseRecord[]): void {
+  keepDiscoveryOutOfGit(root);
+  atomicWritePrivateFile(resolveContainedPath(root, ASKED), JSON.stringify({ casos: [...new Set([...askedBefore(root), ...cases.map(key)])].slice(-2000) }));
+}
+
 /** Cases that wait for their rule, whose screen is known and that the person was not asked about yet. */
 export function casesToAsk(root: string, cases: readonly ServiceTestCaseRecord[], inventory: DiscoveryRevisionRecord | undefined): ServiceTestCaseRecord[] {
   if (!inventory) return [];
@@ -103,8 +109,7 @@ export async function askRules(root: string, cases: readonly ServiceTestCaseReco
     const rule = visibleTexts(inventory, item.observation.route).find(option => option.text === answer[`caso_${index + 1}`]);
     if (rule) answered.push({ item, rule }); else unknown.push(item);
   }
-  keepDiscoveryOutOfGit(root);
-  atomicWritePrivateFile(resolveContainedPath(root, ASKED), JSON.stringify({ casos: [...askedBefore(root), ...unknown.map(key)].slice(-2000) }));
+  markAsked(root, unknown);
   return { answered, unknown, left: cases.length - batch.length };
 }
 

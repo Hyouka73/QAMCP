@@ -103,13 +103,14 @@ describe('exploración en dos pasos', () => {
       { path: '/pagos/enviar', reason: 'probar pagos' }]);
     expect(rig.hits.sort()).toEqual(['/creditos', '/viejo']);
     expect(chosen.seleccion.map((item: Answer) => item.estado)).toEqual(['elegida', 'elegida', 'descartada']);
-    expect(chosen.onboarding_inventory).toMatchObject({ choice_pending: false, can_scope: true, inspected_routes: 2 });
+    expect(chosen.onboarding_inventory).toMatchObject({ choice_pending: true, inspected_routes: 2 });
     expect(chosen.onboarding_inventory.enlaces_anotados).toEqual(expect.arrayContaining([
       { nombre: 'Simulador', direccion: '/creditos/simulador', lugar: 'menu' }, { direccion: '/reportes', lugar: 'redireccion' }]));
 
     // A link found inside a section is noted first and opened when it is chosen.
     rig.hits.length = 0;
-    await rig.visit([{ path: '/creditos/simulador', reason: 'Paso siguiente del crédito' }]);
+    // It is offered once: after this answer the choice is closed.
+    expect((await rig.visit([{ path: '/creditos/simulador', reason: 'Paso siguiente del crédito' }])).onboarding_inventory).toMatchObject({ choice_pending: false, can_scope: true });
     expect(rig.hits).toEqual(['/creditos/simulador']);
     const docs = join(rig.workspace, '.qa/discovery/modules');
     const text = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
@@ -345,7 +346,7 @@ describe('exploración en dos pasos', () => {
     expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
   }, 240_000);
 
-  it('mira los casos sin regla de negocio sin preguntar y nunca los da por aprobados', async () => {
+  it('mira los casos sin regla de negocio antes de preguntar, pregunta una sola vez y nunca los da por aprobados', async () => {
     const pages: Record<string, string> = {
       '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a><a href="/informes">Informes</a></nav><h1>Inicio</h1>',
       '/pedidos': '<h1>Pedidos</h1><button>Nuevo</button>', '/clientes': '<h1>Clientes</h1><button>Alta</button>', '/informes': '<h1>Informes</h1><button>Exportar</button>',
@@ -358,14 +359,17 @@ describe('exploración en dos pasos', () => {
     pages['/clientes'] = '<h1>Clientes</h1>';
     delete pages['/informes'];
     const seen: Answer[] = [];
+    let asked = 0;
     let action: { tipo: string; tool: string; parametros?: Answer } | undefined;
     for (let step = 0; step < 14; step++) {
       action = (await rig.call('qap_status')).siguiente_accion as typeof action;
       if (action!.tipo !== 'trabajo') break;
       const answer = await rig.call(action!.tool, action!.parametros ?? {});
-      if (action!.tool === 'qap_test') seen.push(answer);
+      if (action!.tool === 'qap_test') { expect(asked).toBe(0); seen.push(answer); }
+      if (answer.code === 'rule_question_unanswered') asked++;
     }
     expect(action, JSON.stringify(action)).toMatchObject({ tipo: 'decision', tool: 'qap_status' });
+    expect(asked).toBe(1);
     const cases = seen.flatMap(answer => answer.casos as Answer[]);
     expect(Object.fromEntries(cases.map(item => [item.direccion, item.estado])), JSON.stringify(seen))
       .toEqual({ '/pedidos': 'sigue_igual', '/clientes': 'cambio', '/informes': 'no_se_pudo_ver' });

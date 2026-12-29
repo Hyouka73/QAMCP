@@ -49,7 +49,7 @@ describe('datos de acceso escritos en el chat', () => {
 type Answer = 'accept' | 'refuse' | 'decline' | 'cancel';
 interface Rig {
   workspace: string; url: string; posts: string[]; opened: string[]; forms: string[]; base: string;
-  site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd'; notice?: string }; answer: Answer;
+  site: { user: string; password: string; cookie: string; answer: 'normal' | 'denied' | 'error' | 'cut' | 'odd' | 'change'; notice?: string }; answer: Answer;
   connect(options?: { forms?: boolean; env?: Record<string, string> }): Promise<void>;
   start(args?: Record<string, unknown>): Promise<Record<string, any>>;
   call(name: string, args?: Record<string, unknown>): Promise<Record<string, any>>;
@@ -80,6 +80,7 @@ async function setup(): Promise<Rig> {
         posts.push(fields.get('user') ?? '');
         if (state.answer === 'cut') { request.socket.destroy(); return; }
         if (state.answer === 'error') { response.writeHead(500, html).end(form('<div role="alert">Error interno</div>')); return; }
+        if (state.answer === 'change') { response.writeHead(200, html).end('<h1>Nueva contraseña</h1><div role="alert">Tu contraseña caducó</div><form method="post" action="/cambiar"><input name="password" type="password"><input name="otra" type="password"><button>Guardar</button></form>'); return; }
         if (state.answer === 'odd') { response.writeHead(200, html).end('<h1>Mantenimiento</h1>'); return; }
         if (state.answer === 'denied' && fields.get('password') !== state.password) { response.writeHead(401, html).end('<h1>Acceso denegado</h1>'); return; }
         if (fields.get('user') !== state.user || fields.get('password') !== state.password) {
@@ -248,6 +249,20 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(await rig.start({ base_url: rig.url, username: USER })).toMatchObject({ code: 'invalid_auth_arguments' });
     expect(rig.forms).toEqual([]);
   }, 60_000);
+
+  it('si el sistema obliga a cambiar la contraseña, lo dice y no da la cuenta por rechazada', async () => {
+    rig = await setup();
+    rig.site.answer = 'change';
+    const { autenticacion } = await rig.start({ base_url: rig.url, username: USER, password: PASSWORD });
+    expect(autenticacion, JSON.stringify(autenticacion)).toMatchObject({ status: 'blocked', login_result: 'password_change_required', message: expect.stringContaining('No rechazó la cuenta') });
+    await rig.connect();
+    await rig.start();
+    expect(rig.posts).toHaveLength(1);
+    expect(rig.opened).not.toContain('/cambiar');
+    rig.site.answer = 'normal';
+    rig.site.password = 'Nueva-Rk5530';
+    expect(await rig.start({ base_url: rig.url, username: USER, password: 'Nueva-Rk5530' })).toMatchObject({ autenticacion: { status: 'renewed' } });
+  }, 120_000);
 
   it('un 401 sin formulario es un rechazo: borra la contraseña y no la vuelve a enviar', async () => {
     rig = await setup();

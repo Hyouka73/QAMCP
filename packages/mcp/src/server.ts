@@ -1783,7 +1783,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           durationMs: Date.now() - started }); });
         const success = outcome.status === 'success';
         const failure = outcome.login_result === 'credentials_rejected' ? 'credentials_rejected'
-          : outcome.login_unconfirmed && outcome.login_result !== 'verification_route_unavailable' ? 'login_unconfirmed'
+          : outcome.login_unconfirmed && !['verification_route_unavailable', 'password_change_required'].includes(String(outcome.login_result)) ? 'login_unconfirmed'
             : chatAccessMessage(String(outcome.login_result)) ? String(outcome.login_result) : String(outcome.code);
         auth = success ? { status: 'renewed', profile: label, secretSaved: true }
           : { ...outcome, profile: label, ...(chatAccessMessage(failure) ? { message: chatAccessMessage(failure) } : {}) };

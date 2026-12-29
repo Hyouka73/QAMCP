@@ -4,7 +4,7 @@ import { isAuthPath, readTabStorage, type AuthProfile, type TabStorage } from '@
 import { restrictChromiumPage } from '../scoped-browser.js';
 import type { AuthCredentials } from '../types.js';
 
-import { findSignInButton, hasLoginChallenge, NOTICE_WAIT_MS, singlePasswordSend, waitForClearForm } from './login-form.js';
+import { asksNewPassword, findSignInButton, hasLoginChallenge, NOTICE_WAIT_MS, singlePasswordSend, waitForClearForm } from './login-form.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const LOGIN_ERROR_SELECTORS = [
@@ -26,6 +26,7 @@ export type AutoLoginFailureReason =
   | 'login_button_unclear'
   | 'notice_over_form'
   | 'credentials_rejected'
+  | 'password_change_required'
   | 'login_outcome_unknown'
   | 'post_login_verification_failed';
 
@@ -299,6 +300,8 @@ export async function executeAutoLogin(
       throw new InteractiveLoginRequired('notice_over_form', (await waitForClearForm(page, [submit], 0))?.text ?? '');
     });
 
+    // A form that already had it before the password was sent says nothing afterwards.
+    const hadNewPassword = await asksNewPassword(page);
     options?.onSubmit?.();
     sends.arm();
     let settled = false;
@@ -311,6 +314,10 @@ export async function executeAutoLogin(
     };
     const answer = watchLoginAnswer(page, origin, credentials.password);
     const unknown = () => new InteractiveLoginRequired('login_outcome_unknown', 'El sistema no respondió si aceptó la contraseña.');
+    /** The password is still on screen: it was refused, unless what is there is a form to change it. */
+    const refused = async (detail: string) => !hadNewPassword && await asksNewPassword(page).catch(() => false)
+      ? new InteractiveLoginRequired('password_change_required', 'El sistema pide cambiar la contraseña antes de dejar entrar.')
+      : new InteractiveLoginRequired('credentials_rejected', detail);
     try {
       // The click ends when it is done: the answer of the system has its own time below.
       await submit.click({ timeout: Math.min(timeout, 10_000), noWaitAfter: true });
@@ -331,7 +338,7 @@ export async function executeAutoLogin(
           if (await challenged()) throw new InteractiveLoginRequired('challenge_detected');
           if (answer.trouble() || sends.repeated()) throw unknown();
           if (await password.isVisible().catch(() => false)) {
-            throw new InteractiveLoginRequired('credentials_rejected', 'El formulario mostró una alerta de error de autenticación.');
+            throw await refused('El formulario mostró una alerta de error de autenticación.');
           }
         }),
       ]);
@@ -342,7 +349,7 @@ export async function executeAutoLogin(
       // Without an answer to the password, a form still on screen proves nothing about it.
       if (answer.trouble() || sends.repeated() || !answer.received()) throw unknown();
       if (await errorAlert.isVisible().catch(() => false) || await password.isVisible().catch(() => false)) {
-        throw new InteractiveLoginRequired('credentials_rejected', 'Las credenciales fueron rechazadas o el formulario permaneció en login.');
+        throw await refused('Las credenciales fueron rechazadas o el formulario permaneció en login.');
       }
       throw new InteractiveLoginRequired('post_login_verification_failed', 'No se alcanzó la condición post-login tras enviar el formulario.');
     }
@@ -353,7 +360,7 @@ export async function executeAutoLogin(
       try { await password.waitFor({ state: 'hidden', timeout: Math.min(timeout, 3_000) }); }
       catch {
         if (answer.trouble() || sends.repeated() || !answer.received()) throw unknown();
-        throw new InteractiveLoginRequired('credentials_rejected', 'El sistema volvió a mostrar el formulario de acceso.');
+        throw await refused('El sistema volvió a mostrar el formulario de acceso.');
       }
     }
     options?.onLanding?.(page.url());

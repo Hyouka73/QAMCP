@@ -233,6 +233,7 @@ const RECOVERY: Record<string, string> = {
   session_invalid: 'La ruta de verificación no protege el acceso o no devolvió una sesión autenticada válida; revisa verification_route y post_login_condition.',
   authentication_required: 'Verifica que el username y la credencial almacenada sean correctos o actualiza el perfil antes de reintentar.',
   credentials_rejected: 'Las credenciales fueron rechazadas por el formulario de login; verifica el usuario y aprovisiona la contraseña correcta.',
+  password_change_required: 'El sistema pide cambiar la contraseña antes de dejar entrar; cámbiala en el sistema y aprovisiona la nueva.',
   login_form_not_found: 'No se encontró un formulario de inicio de sesión válido en login_route; revisa login_route y form_selectors.',
   submit_button_disabled: 'El botón de envío del formulario permaneció deshabilitado; revisa los campos requeridos o form_selectors.',
   login_button_unclear: 'El formulario tiene varios botones y ninguno dice claramente que inicia la sesión; indica form_selectors.submit.',
@@ -1663,6 +1664,7 @@ export class InteractiveAccess {
         const effectiveCode = captured.failureReason && [
           'challenge_detected',
           'credentials_rejected',
+          'password_change_required',
           'login_form_not_found',
           'submit_button_disabled',
           'login_button_unclear',
