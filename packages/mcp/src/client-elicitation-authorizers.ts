@@ -10,6 +10,7 @@ import type {
   IHumanReviewGateway,
 } from './handlers/canonical-interview-service.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
+import type { ITestAuthorizer, TestExecutionAuthorizationRequest, TestExecutionAuthorizationResult } from './test-authorizer.js';
 import type { IWorkspaceAuthorizer, WorkspaceAuthorizationRequest, WorkspaceAuthorizationResult } from './workspace-authorizer.js';
 
 type ServerProvider = () => Server | undefined;
@@ -133,6 +134,43 @@ export class ClientElicitationDiscoveryAuthorizer implements IDiscoveryAuthorize
 
   requestCredential(request: DiscoveryAuthorizationRequest, profile: string, details: string, signal: AbortSignal): Promise<string | undefined> {
     return this.fallback?.requestCredential?.(request, profile, details, signal) ?? Promise.resolve(undefined);
+  }
+}
+
+/**
+ * One question in the chat before the first run of a section with one access. The answer is kept, so later runs do not ask.
+ * By then QAP has already refused any step that is not opening a page, waiting or checking.
+ */
+export class ClientElicitationTestAuthorizer implements ITestAuthorizer {
+  constructor(private readonly server: ServerProvider, private readonly fallback?: ITestAuthorizer) {}
+
+  isAvailable(): boolean { return Boolean(this.fallback) || canElicit(this.server()); }
+
+  async requestAuthorization(request: TestExecutionAuthorizationRequest, signal?: AbortSignal): Promise<TestExecutionAuthorizationResult> {
+    const server = this.server();
+    if (!canElicit(server)) {
+      return this.fallback?.requestAuthorization(request, signal) ?? {
+        decision: 'unavailable', code: 'test_gui_unavailable', reason: 'El cliente no puede mostrar la pregunta en el chat.' };
+    }
+    const response = await askForConsent(server, [
+      '¿Permites que QAP ejecute pruebas en este sistema?',
+      '',
+      'Sistema: ' + request.origin,
+      'Carpeta: ' + request.projectRoot,
+      'Sección: ' + request.moduleName,
+      ...(request.profileLabel ? ['Acceso: ' + request.profileLabel] : []),
+      '',
+      'Las pruebas abren páginas, esperan y comprueban lo que muestran. No permite crear, modificar, borrar, pagar ni enviar.',
+      'Vale solo para esta sección, carpeta, sistema y acceso, hasta que lo quites.',
+    ].join('\n'), signal);
+    authorizationDiagnostic('test_execution_consent', { outcome: response.outcome, reason: response.reason });
+    if (response.outcome === 'approved') return { decision: 'approved', allowedOrigins: [request.origin],
+      ...(request.profileLabel ? { authorizedProfiles: [request.profileLabel] } : {}) };
+    if (response.outcome === 'rejected') return { decision: 'rejected', reason: 'La persona no permitió ejecutar pruebas en este sistema.' };
+    if (response.outcome === 'cancelled') return { decision: 'cancelled', code: 'test_authorization_cancelled', reason: 'La persona cerró la pregunta sin responder.' };
+    // The question was not answered, which is not a no: the authorization that was there before still decides.
+    return this.fallback?.requestAuthorization(request, signal) ??
+      { decision: 'unavailable', code: 'test_gui_unavailable', reason: 'La pregunta no llegó a responderse en el chat.' };
   }
 }
 

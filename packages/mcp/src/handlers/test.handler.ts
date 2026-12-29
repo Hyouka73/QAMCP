@@ -56,7 +56,7 @@ const READ_ONLY_STEPS = new Set(['navigate', 'waitFor', 'assert', 'screenshot', 
 const EXECUTE_RECOVERY = {
   tipo: 'decision',
   tool: 'qap_test',
-  descripcion: 'Solicita al operador del host autorización de ejecución QAP para este proyecto y entorno. Reintenta qap_test cuando esté disponible.',
+  descripcion: 'Falta el permiso de la persona para ejecutar pruebas en este sistema. QAP lo pide en el chat al ejecutar qap_test; si el cliente no puede mostrar la pregunta, no se ejecuta nada.',
 };
 const ORACLE_RECOVERY = {
   tipo: 'decision',
@@ -580,7 +580,7 @@ export class TestHandler implements IMcpToolHandler {
         };
         authorizations = [...authorizations, grantedAuth];
         matchingAuths = [...matchingAuths, grantedAuth];
-      } else if (this.options.testAuthorizer && activeModule) {
+      } else if (this.options.testAuthorizer && this.options.testAuthorizer.isAvailable?.() !== false && activeModule) {
         const requestedOrigin = envOrigin!;
         const authRes = await this.options.testAuthorizer.requestAuthorization(
           {

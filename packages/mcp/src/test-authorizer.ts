@@ -35,6 +35,8 @@ export type TestExecutionAuthorizationResult =
     };
 
 export interface ITestAuthorizer {
+  /** Without a way to ask, the run is blocked as if there were no authorizer. */
+  isAvailable?(): boolean;
   requestAuthorization(
     request: TestExecutionAuthorizationRequest,
     signal?: AbortSignal,

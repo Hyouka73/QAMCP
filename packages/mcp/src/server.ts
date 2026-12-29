@@ -151,6 +151,7 @@ import type { StateDependencies } from './handlers/state-services.js';
 import {
   ClientElicitationDiscoveryAuthorizer,
   ClientElicitationHumanReviewGateway,
+  ClientElicitationTestAuthorizer,
   ClientElicitationWorkspaceAuthorizer,
 } from './client-elicitation-authorizers.js';
 import { acknowledgeProjectInitialization, ProjectOperationError, ProjectReset, readProjectResetState, type ResetAuthorizer } from './project-reset.js';
@@ -757,7 +758,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     syntheticFixture: options.syntheticFixture,
     fixtureVideo: options.fixtureVideo,
     testAuthorizations: authorizedTestAuths,
-    testAuthorizer: options.testAuthorizer,
+    testAuthorizer: options.testAuthorizer || options.hostTestRegistryPath
+      ? new ClientElicitationTestAuthorizer(serverProvider, options.testAuthorizer) : undefined,
     hostTestRegistryPath: options.hostTestRegistryPath,
     planLimits: options.planLimits,
     revisit: discoveryHandler.revisit,
