@@ -15,6 +15,9 @@ export interface BlockedPageRequest { method: string; address: string; reason: B
 const MAX_BLOCKED = 120;
 const MAX_SHAPE_BYTES = 65_536;
 const MAX_FIELDS = 40;
+const MAX_SEEN = 2000;
+const OVERSIZED = ' '.repeat(MAX_SHAPE_BYTES + 1);
+const MAX_KEPT_BYTES = 16 * 1_048_576;
 const VISIT_ASSETS = 1500;
 const VISIT_ASSET_BYTES = 128 * 1_048_576;
 const DATA = new Set(['fetch', 'xhr']);
@@ -58,11 +61,11 @@ export function readHeaders(headers: Record<string, string>): Record<string, str
     (/^x-[a-z\d-]{1,60}$/.test(name) && !/method|override|forward|original|rewrite|real-ip|action|host/.test(name))).slice(0, 30));
 }
 
-/** Without parameters, and with every part that is not a plain word replaced. */
-export function publicAddress(value: string, origin: string, redact: (text: string) => string): string {
+/** Without parameters, and with every part that the system did not write in its code or its menu replaced: it may name a person. */
+export function publicAddress(value: string, origin: string, redact: (text: string) => string, names: FieldNames): string {
   try {
     const url = new URL(value);
-    const path = url.pathname.split('/').slice(0, 9).map(part => part === '' || /^(?:[a-z][a-z_-]{0,40}|v\d{1,2})$/i.test(part) ? part : '{…}').join('/');
+    const path = url.pathname.split('/').slice(0, 9).map(part => part === '' ? part : names.showPart(part)).join('/');
     return redact((url.origin === origin ? '' : url.host) + path).slice(0, 200);
   } catch { return '{…}'; }
 }
@@ -77,7 +80,16 @@ const COMMON_FIELDS = new Set(('_method _token action columns csrf_token data di
  */
 export class FieldNames {
   private readonly words = new Set<string>();
+  private readonly sections = new Set<string>();
   learn(source: string): void { for (const [word] of source.matchAll(/[\w$]+(?:-[\w$]+)*/g)) for (const item of [word, ...word.split('-')]) if (item.length <= 41) this.words.add(item); }
+  /** The address of a script or style file of the system. */
+  learnFile(pathname: string): void { for (const part of pathname.split('/')) if (part) this.words.add(part); }
+  /** The address of a section of the menu, or of one that the person chose. */
+  learnSection(pathname: string): void { for (const part of pathname.split('/')) if (part) this.sections.add(part.toLowerCase()); }
+  /** One part of an address. */
+  showPart(part: string): string { return /^(?:api|v\d{1,2})$/i.test(part) || this.sections.has(part.toLowerCase()) || (/^[a-z][\w.-]{0,60}$/i.test(part) && !/\d{3}/.test(part) && this.words.has(part)) ? part : '{…}'; }
+  /** "/clientes/anabel": a part after the first that the system never wrote. The link leads to one record, and its name may be a person's. */
+  leadsToRecord(pathname: string): boolean { return pathname.split('/').filter(Boolean).slice(1).some(part => this.showPart(part) !== part); }
   show(name: string): string { return COMMON_FIELDS.has(name) || (/^[a-z_$][\w$-]{0,40}$/i.test(name) && !/\d{3}/.test(name) && this.words.has(name)) ? name : '{…}'; }
 }
 
@@ -136,24 +148,34 @@ export function requestShape(body: string | null, contentType = '', known = new 
   }).map(name => name + ': texto'));
 }
 
+/** What was refused stays in memory as it was until the end, because the words of the system are learned along the way. */
 export class BlockedPageRequests {
   /** Address of the section that is open now. */
   page = '';
   readonly names = new FieldNames();
-  private readonly found = new Map<string, BlockedPageRequest>();
+  private readonly seen: Array<{ method: string; url: string; reason: BlockedRequestReason; page: string; body?: { data: string | null; type?: string } }> = [];
+  private kept = 0;
   total = 0;
   constructor(private readonly origin: string, private readonly redact: (text: string) => string) {}
-  add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }, codeFile = false): void {
+  add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }): void {
     this.total++;
-    const file = codeFile ? /\/([a-z][\w.-]{0,80}\.(?:js|mjs|css))$/i.exec(new URL(url).pathname)?.[1] : undefined;
-    // The name of a code file belongs to the system. What follows the "?" is never written.
-    const address = publicAddress(url, this.origin, this.redact).replace(/\{…\}$/, part => file && !/\d{4}/.test(file) ? this.redact(file) : part);
-    const page = this.page && publicAddress(this.page, this.origin, this.redact);
-    const shape = body && this.redact(requestShape(body.data, body.type, this.names)).slice(0, 1000);
-    const key = [method, address, reason, page, shape].join(' ');
-    const item = this.found.get(key);
-    if (item) item.count++;
-    else if (this.found.size < MAX_BLOCKED) this.found.set(key, { method, address, reason, count: 1, ...(page ? { page } : {}), ...(shape ? { shape } : {}) });
+    if (this.seen.length >= MAX_SEEN) return;
+    const size = body?.data?.length ?? 0;
+    const fits = size <= MAX_SHAPE_BYTES && this.kept + size <= MAX_KEPT_BYTES;
+    if (fits) this.kept += size;
+    this.seen.push({ method, url, reason, page: this.page, ...(body ? { body: fits ? body : { data: OVERSIZED } } : {}) });
   }
-  list(): BlockedPageRequest[] { return [...this.found.values()]; }
+  list(): BlockedPageRequest[] {
+    const found = new Map<string, BlockedPageRequest>();
+    for (const item of this.seen) {
+      const address = publicAddress(item.url, this.origin, this.redact, this.names);
+      const page = item.page && publicAddress(item.page, this.origin, this.redact, this.names);
+      const shape = item.body && this.redact(requestShape(item.body.data, item.body.type, this.names)).slice(0, 1000);
+      const key = [item.method, address, item.reason, page, shape].join(' ');
+      const known = found.get(key);
+      if (known) known.count++;
+      else if (found.size < MAX_BLOCKED) found.set(key, { method: item.method, address, reason: item.reason, count: 1, ...(page ? { page } : {}), ...(shape ? { shape } : {}) });
+    }
+    return [...found.values()];
+  }
 }

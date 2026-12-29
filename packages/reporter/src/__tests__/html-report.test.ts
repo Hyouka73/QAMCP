@@ -6,6 +6,7 @@ import type { IStorage } from '@qap/engine';
 import type { ExecutionResult } from '@qap/shared';
 
 import { generateHtmlReport } from '../generators/html-report.js';
+import { generateMarkdownReport } from '../generators/markdown-report.js';
 
 const storage = {} as IStorage;
 
@@ -36,6 +37,32 @@ function buildResult(overrides: Partial<ExecutionResult> = {}): ExecutionResult 
 }
 
 describe('generateHtmlReport (S5-003)', () => {
+  it('separa los pasos previos y no llama fallida a una prueba bloqueada', async () => {
+    const result = buildResult({ result: 'failed', summary: { total: 1, passed: 0, failed: 0, skipped: 0, not_run: 1 },
+      cases: [{ id: 'TC-B', title: 'Ver el saldo', result: 'not_run', not_run_reason: 'Bloqueada: no se completó el paso previo 1.',
+        steps: [{ action: 'navigate', status: 'failed', prior_case: 'TC-A@1' }] }] });
+    const html = await generateHtmlReport(result, { storage });
+    expect(html).toContain('[paso previo]');
+    expect(html).toMatch(/Resultado global: <span[^>]*>Bloqueado</);
+    const markdown = generateMarkdownReport(result);
+    expect(markdown).toContain('Resultado global: **Bloqueado**');
+    expect(markdown).toContain('Paso previo: **navigate**');
+    const plain = await generateHtmlReport(buildResult(), { storage });
+    expect(plain).not.toContain('[paso previo]');
+    expect(plain).not.toContain('Bloqueado');
+  });
+
+  it('no presenta como bloqueada una prueba que se detuvo después de cambiar algo', async () => {
+    const result = buildResult({ result: 'failed', summary: { total: 1, passed: 0, failed: 0, skipped: 0, not_run: 1 },
+      cases: [{ id: 'TC-B', title: 'Ver el recibo', result: 'not_run',
+        steps: [{ action: 'click', status: 'passed', prior_case: 'TC-A@1' }, { action: 'waitFor', status: 'failed', prior_case: 'TC-A@1' }] }] });
+    const texts = [await generateHtmlReport(result, { storage }), generateMarkdownReport(result)];
+    for (const text of texts) {
+      expect(text).toContain('Se detuvo después de pasos que pueden cambiar datos');
+      expect(text).not.toContain('Bloqueado');
+    }
+  });
+
   it('debe generar un HTML autocontenido con CSS y JS embebidos', async () => {
     const html = await generateHtmlReport(buildResult(), { storage });
 

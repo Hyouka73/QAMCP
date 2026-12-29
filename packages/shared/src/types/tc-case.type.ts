@@ -190,6 +190,10 @@ export interface TCCase {
       };
     };
     /**
+     * Case and version ("id@version") this step was taken from. It prepares the test and is not what it checks.
+     */
+    prior_case?: string;
+    /**
      * Optional description of what this step does
      */
     description?: string;

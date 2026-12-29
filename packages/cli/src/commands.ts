@@ -288,6 +288,7 @@ export function registerCommands(program: Command): void {
      .option('--max-bytes <bytes>', 'Cuota de runtime/runs; purga solo videos/trazas y preserva registros y pinned')
      .option('--max-entries <entradas>', 'Número máximo de corridas sin fijar y de ejecuciones a conservar (por defecto: sin límite)')
      .option('--include-screenshots', 'Incluir purga de capturas de pantalla de artefactos')
+     .option('--only-discovery-images', 'Elimina solo las imágenes de las secciones exploradas; no poda nada más')
      .option('--include-hashes', 'Incluir purga de snapshots DOM antiguos en caché')
      .option('--dry-run', 'Audita sin cambiar el proyecto; SQLite se inspecciona en copia temporal')
      .action(async (options: PruneCommandOptions) => {

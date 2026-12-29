@@ -178,6 +178,23 @@ describe('exploración en dos pasos', () => {
     expect(new Set(rig.hits)).toEqual(new Set(['/contratos']));
   }, 240_000);
 
+  it('no anota el nombre de la cuenta ni el de una persona enlazada en un submenú corriente', async () => {
+    const rig = await setup({
+      '/': `<nav><ul><li><a href="#">Rosalba Zepeda</a><ul><li><a href="/perfil">Rosalba Zepeda</a></li><li><a href="/logout">Salir</a></li></ul></li>
+        <li><button>Rosalba Zepeda</button><div><a href="/logout">Cerrar sesión</a></div></li><li class="user-panel"><a href="/inicio">Rosalba Zepeda</a></li>
+        <li><a href="#">Clientes</a><ul><li><a href="/clientes/activos">Activos</a></li><li><a href="/clientes/rosalba-zepeda">Rosalba Zepeda</a></li><li><a href="/clientes/rosalba">Expediente Rosalba</a></li></ul></li>
+        <li><a href="/finanzas/buro-de-credito">Buró de crédito</a></li><li><a href="/tesoreria">Tesorería</a></li></ul></nav><h1>Inicio</h1>`,
+      '/tesoreria': '<h1>Tesorería</h1>',
+    });
+    const start = await rig.call('qap_start', { base_url: rig.url });
+    const noted = (start.onboarding_inventory as Answer).enlaces_anotados as Answer[];
+    expect(noted.map(item => [item.nombre, item.direccion])).toEqual(expect.arrayContaining([['Activos', '/clientes/activos'], ['Buró de crédito', '/finanzas/buro-de-credito'], ['Tesorería', '/tesoreria']]));
+    await rig.visit([{ path: '/tesoreria', reason: 'Lo pidió' }]);
+    const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(item => item.isDirectory() ? files(join(folder, item.name)) : [join(folder, item.name)]);
+    const stored = files(join(rig.workspace, '.qa')).filter(file => !file.endsWith('.png')).map(file => readFileSync(file, 'utf8')).join('\n');
+    expect(JSON.stringify(start) + stored).not.toMatch(/rosalba|zepeda/i);
+  }, 240_000);
+
   it('no cuenta como vista una pantalla sin permiso, ni una cuyo código prohíbe el propio sistema', async () => {
     const rig = await setup({
       '/': '<nav><a href="/clientes">Clientes</a><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a><a href="/prestamos">Préstamos</a></nav><h1>Inicio</h1>',
@@ -328,6 +345,42 @@ describe('exploración en dos pasos', () => {
     expect((await rig.call(follow.tool, follow.parametros ?? {})).status, JSON.stringify(follow)).not.toBe('error');
   }, 240_000);
 
+  it('mira los casos sin regla de negocio sin preguntar y nunca los da por aprobados', async () => {
+    const pages: Record<string, string> = {
+      '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a><a href="/informes">Informes</a></nav><h1>Inicio</h1>',
+      '/pedidos': '<h1>Pedidos</h1><button>Nuevo</button>', '/clientes': '<h1>Clientes</h1><button>Alta</button>', '/informes': '<h1>Informes</h1><button>Exportar</button>',
+    };
+    const rig = await setup(pages);
+    await rig.call('qap_start', { base_url: rig.url });
+    await rig.visit(['/pedidos', '/clientes', '/informes'].map(path => ({ path, reason: 'Lo pidió' })));
+    await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba pedidos, clientes e informes' } });
+    // Since it was explored one section lost its button and another one stopped answering.
+    pages['/clientes'] = '<h1>Clientes</h1>';
+    delete pages['/informes'];
+    const seen: Answer[] = [];
+    let action: { tipo: string; tool: string; parametros?: Answer } | undefined;
+    for (let step = 0; step < 14; step++) {
+      action = (await rig.call('qap_status')).siguiente_accion as typeof action;
+      if (action!.tipo !== 'trabajo') break;
+      const answer = await rig.call(action!.tool, action!.parametros ?? {});
+      if (action!.tool === 'qap_test') seen.push(answer);
+    }
+    expect(action, JSON.stringify(action)).toMatchObject({ tipo: 'decision', tool: 'qap_status' });
+    const cases = seen.flatMap(answer => answer.casos as Answer[]);
+    expect(Object.fromEntries(cases.map(item => [item.direccion, item.estado])), JSON.stringify(seen))
+      .toEqual({ '/pedidos': 'sigue_igual', '/clientes': 'cambio', '/informes': 'no_se_pudo_ver' });
+    expect(cases.find(item => item.direccion === '/clientes')!.ya_no_hay).toEqual(['botón']);
+    for (const answer of seen) expect(answer).toMatchObject({ code: 'observed_to_confirm', functional_verdict: 'indeterminate' });
+    const status = await rig.call('qap_status');
+    expect(status.service_cases_summary).toMatchObject({ total: 3, pending_oracle: 3, approved_or_executed: 0 });
+    // What was known of the section that did not open is not lost.
+    const again = async () => ((await rig.call('qap_test', { module: 'informes', observar: true })).casos as Answer[])[0];
+    expect(await again()).toMatchObject({ estado: 'no_se_pudo_ver', motivo: expect.stringContaining('no abrió') });
+    pages['/informes'] = '<h1>Informes</h1><button>Exportar</button>';
+    expect(await again()).toMatchObject({ estado: 'sigue_igual' });
+    expect(await rig.call('qap_test', { module: 'pedidos', observar: true, case_ids: ['x'] })).toMatchObject({ code: 'invalid_arguments' });
+  }, 240_000);
+
   it('la petición no llega al disco, a los registros ni a la respuesta, tampoco cuando falla', async () => {
     const rig = await setup({ '/': '<nav><a href="/pedidos">Pedidos</a><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>', '/pedidos': '<h1>Pedidos</h1>', '/clientes': '<h1>Clientes</h1>' });
     const answers: Answer[] = [];
@@ -337,7 +390,11 @@ describe('exploración en dos pasos', () => {
     };
     await rig.call('qap_start', { base_url: rig.url });
     expect(await plan()).toMatchObject({ code: 'initial_inventory_required' });
-    await rig.visit([{ path: '/pedidos', reason: 'Lo pidió' }, { path: '/clientes', reason: 'Lo pidió' }]);
+    answers.push(await rig.visit([{ path: '/pedidos', reason: 'La persona pidió pedidos y su contraseña es girasolina' }, { path: '/clientes', reason: 'Hacen falta para un pedido' }]));
+    const docs = join(rig.workspace, '.qa/discovery/modules');
+    const noted = readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n');
+    expect(noted).toMatch(/\| Pedidos \| `\/pedidos` \| menu \| `visited` \| Elegida: Pedidos \|/);
+    expect(noted).toContain('Hacen falta para un pedido');
     expect(await plan({ modulos: ['girasolina'] })).toMatchObject({ code: 'sections_not_explored', sin_explorar: 1 });
     await plan({ peticion: ['girasolina'] });
     await plan({ peticion: 'girasolina '.repeat(200), modulos: 'girasolina' , nota: 'girasolina' });
@@ -351,4 +408,24 @@ describe('exploración en dos pasos', () => {
     const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
     expect(files(rig.base).map(file => readFileSync(file).toString('latin1')).join('\n') + JSON.stringify(answers)).not.toMatch(/girasolina|anabel/i);
   }, 240_000);
+
+  it('guarda cómo es cada sección, con los registros tapados, y cambia la imagen al volver', async () => {
+    const pages: Record<string, string> = {
+      '/': '<nav><a href="/clientes">Clientes</a></nav><h1>Inicio</h1>',
+      '/clientes': '<h1>Clientes activos</h1><h2 id="t"></h2><table><thead><tr><th>Nombre</th></tr></thead><tbody id="f"></tbody></table><button>Nuevo cliente</button><script src="/lista.js"></script>',
+      '/lista.js': "fetch('/api/clientes').then(r => r.json()).then(([c]) => { t.textContent = c.nombre; f.innerHTML = '<tr><td>' + c.nombre + '</td></tr>'; });",
+      '/api/clientes': '[{"nombre":"Persona Inventada"}]',
+    };
+    const rig = await setup(pages);
+    const first = await rig.call('qap_start', { base_url: rig.url });
+    const second = await rig.visit([{ path: '/clientes', reason: 'Lo pidió' }]);
+    expect((second.onboarding_inventory as Answer).secciones_vistas).toEqual([{ direccion: '/', imagen: true }, { direccion: '/clientes', imagen: true }]);
+    const docs = join(rig.workspace, '.qa/discovery');
+    const text = readdirSync(join(docs, 'modules')).map(name => readFileSync(join(docs, 'modules', name), 'utf8')).join('\n');
+    expect(text).toContain('- **Títulos:** Clientes activos\n- **Columnas:** Nombre\n- **Botones:** Nuevo cliente');
+    expect(text + JSON.stringify([first, second])).not.toContain('Persona Inventada');
+    const links = [...text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map(match => join(docs, 'modules', match[1]));
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(readFileSync(link).subarray(1, 4).toString()).toBe('PNG');
+  });
 });

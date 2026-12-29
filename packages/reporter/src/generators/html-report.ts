@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, readSync, realpathSync } from 'node:fs';
-import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
+import { blockedByPriorStep, onlyBlocked, redactSensitiveTexts, stoppedAfterChanges, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
 import type { IStorage } from '@qap/engine';
 
 import { openViewerFile } from '../server/viewer-files.js';
@@ -58,6 +58,8 @@ const STATUS_LABELS: Record<string, string> = {
   skipped: 'Omitido',
   not_run: 'No ejecutado',
   unverified: UNVERIFIED_LABEL,
+  blocked: 'Bloqueado',
+  changed: 'Se detuvo después de pasos que pueden cambiar datos',
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -115,6 +117,7 @@ function renderStep(
     <li class="step" data-step-status="${escapeHtml(step.status)}" data-step-index="${step.step_index ?? index}">
       <div class="step-header">
         <span class="step-index">#${index + 1}</span>
+        ${step.prior_case ? '<span class="step-duration">[paso previo]</span>' : ''}
         <span class="step-action">${escapeHtml(step.action)}</span>
         ${selector}
         <span class="step-duration">${duration}</span>
@@ -133,7 +136,7 @@ function renderStep(
 // -----------------------------------------------------------------------------
 
 function renderCase(caseItem: ExecutedCase, storage: IStorage, unverified: boolean): string {
-  const status = unverified ? 'unverified' : caseItem.result;
+  const status = unverified ? 'unverified' : stoppedAfterChanges(caseItem) ? 'changed' : blockedByPriorStep(caseItem) ? 'blocked' : caseItem.result;
   const steps = caseItem.steps ?? [];
   const stepsHtml = steps.map((step, i) => renderStep(step, i, caseItem.id, storage)).join('\n');
 
@@ -287,7 +290,7 @@ export async function generateHtmlReport(
 </head>
 <body>
   <h1>Reporte de ejecución: ${escapeHtml(result.module)}</h1>
-  <p>Entorno: <strong>${escapeHtml(result.env)}</strong> · Resultado global: ${statusBadge(unverified && result.result === 'error' ? 'unverified' : result.result)}</p>
+  <p>Entorno: <strong>${escapeHtml(result.env)}</strong> · Resultado global: ${statusBadge(unverified && result.result === 'error' ? 'unverified' : onlyBlocked(result) ? 'blocked' : result.result)}</p>
   ${result.scope === 'structural' ? `<p><strong>Alcance:</strong> ${STRUCTURAL_SCOPE_NOTE}</p>` : ''}
   ${attemptMetaHtml}
 

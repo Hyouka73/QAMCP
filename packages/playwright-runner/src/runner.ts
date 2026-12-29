@@ -5,7 +5,7 @@ import path from 'node:path';
 import { restrictChromiumPage, type StorageState } from '@qap/auth';
 import type { IRunner } from '@qap/engine';
 import { FileSystemStorage, LockManager, DependencyGraphResolver } from '@qap/knowledge';
-import { addressKey, isActionAddress, launchOwnBrowser, restoreTabStorage } from '@qap/shared';
+import { addressKey, isActionAddress, launchOwnBrowser, mayHaveChangedSomething, restoreTabStorage } from '@qap/shared';
 import type {
   TestPlan,
   TestOptions,
@@ -679,6 +679,7 @@ export class PlaywrightRunner implements IRunner {
         const contextVariables: Record<string, string> = {};
         let caseResult: CaseResult = 'passed';
         let errorMessage: string | undefined;
+        let blockedReason: string | undefined;
         let failureType: FailureType = 'assertion_failed';
         let failureScreenshotPath: string | undefined;
         const stepTrace: NonNullable<ExecutedCase['steps']> = [];
@@ -794,6 +795,7 @@ export class PlaywrightRunner implements IRunner {
               ...(activeStepRedactedCount > 0
                 ? { redacted_selectors_count: activeStepRedactedCount }
                 : {}),
+              ...(rawStep.prior_case ? { prior_case: rawStep.prior_case } : {}),
             };
             stepTrace.push(executedStepEntry);
             attemptTimeline.push({
@@ -821,9 +823,15 @@ export class PlaywrightRunner implements IRunner {
           totalPassed++;
           executedStatuses.set(caseId, 'passed');
         } catch (err: unknown) {
-          caseResult = 'failed';
-          totalFailed++;
-          executedStatuses.set(caseId, 'failed');
+          // A step taken from another case only prepares this one: if it does not work, nothing was tested.
+          const priorCase = testCase?.steps[activeStepIndex]?.prior_case;
+          caseResult = priorCase ? 'not_run' : 'failed';
+          if (priorCase) totalNotRun++; else totalFailed++;
+          executedStatuses.set(caseId, caseResult);
+          if (priorCase) blockedReason = `Bloqueada: no se completó el paso previo ${activeStepIndex + 1} (caso ${priorCase.split('@')[0]}). Lo que se quería probar no se llegó a comprobar.`;
+          if (priorCase && mayHaveChangedSomething([...stepTrace, { action: activeStepType }])) {
+            blockedReason = `Se detuvo en el paso previo ${activeStepIndex + 1} (caso ${priorCase.split('@')[0]}) después de pasos que pueden haber cambiado datos. Revisa el sistema antes de repetirla.`;
+          }
           const rawErrMessage = options.interactiveReadOnly
             ? 'El paso no se completó.'
             : err instanceof Error
@@ -902,6 +910,7 @@ export class PlaywrightRunner implements IRunner {
             ...(activeStepRedactedCount > 0
               ? { redacted_selectors_count: activeStepRedactedCount }
               : {}),
+            ...(priorCase ? { prior_case: priorCase } : {}),
           });
           attemptTimeline.push({
             step_index: activeStepIndex,
@@ -926,11 +935,11 @@ export class PlaywrightRunner implements IRunner {
           const classified = classifyError(err);
           failureType = classified.category;
 
-          if (classified.category === 'execution_timeout') {
+          if (classified.category === 'execution_timeout' && !priorCase) {
             timedOut = true;
           }
 
-          if (failFast) {
+          if (failFast && !priorCase) {
             const failFastCase: ExecutedCase = {
               id: caseId,
               title: caseTitle,
@@ -966,7 +975,7 @@ export class PlaywrightRunner implements IRunner {
             title: caseTitle,
             result: caseResult,
             duration_ms: Date.now() - caseStartMs,
-            ...(errorMessage ? { failure_type: failureType } : {}),
+            ...(blockedReason ? { not_run_reason: blockedReason } : errorMessage ? { failure_type: failureType } : {}),
             ...(stepTrace.length > 0 ? { steps: stepTrace } : {}),
             ...(caseScreenshots.length > 0 ? { screenshots: Array.from(new Set(caseScreenshots)) } : {}),
             ...(caseArtifactErrors.length > 0 ? { artifact_errors: caseArtifactErrors } : {}),
@@ -1371,7 +1380,12 @@ export class PlaywrightRunner implements IRunner {
         break;
       }
       case 'waitFor':
-        await executeWaitFor(page, step);
+        if (step.prior_case && step.assertion_type) {
+          // What an earlier case checked, with its own rule: if it is not true, this case is blocked.
+          const checked = await executeAssert(page, step);
+          stepExpected = checked.expected;
+          stepObserved = checked.observed;
+        } else await executeWaitFor(page, step);
         break;
       case 'screenshot': {
         try {

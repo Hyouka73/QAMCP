@@ -7,6 +7,7 @@ import { SchemaValidator, validateExpectedRequirement, type TCCase } from '@qap/
 import { hasReviewedInventoryVisibility } from '../application/discovery-case-evidence.js';
 import type { DiscoveryDossierScope } from '../application/discovery-dossier.js';
 import { stableStringify } from '../application/lineaged-case.js';
+import { knownFlows, priorCaseChanged, withPriorCases } from '../application/prior-cases.js';
 import type { RuleReviewInvocation } from '../client-elicitation-authorizers.js';
 import { reviewDigest } from '../host-review.js';
 
@@ -49,6 +50,8 @@ export async function verifyCaseApproval(root: string, module: string, cases: TC
     const requirements = deps.applicationService.listServiceRequirements(project.project_id, module);
     const receipts = [];
     for (const tc of cases) {
+      if (priorCaseChanged(tc, deps.applicationService.listServiceCases(project.project_id))) return { allowed: false, code: 'previous_case_changed',
+        message: 'Un caso previo cambió o dejó de estar aprobado. Propón de nuevo este caso con casos_previos para tomar sus pasos actuales, y apruébalo.' };
       const match = serviceCases.find(sc => sc.case_id === tc.id);
       if (!match) return { allowed: false, code: 'case_approval_required' };
       if (match.oracle_status === 'missing_oracle' ||
@@ -101,7 +104,11 @@ export async function caseWorkflow(
     !bound?.moduleBindings?.length &&
     deps.applicationService?.findActiveProjectByRoot(root)
   ) {
-    return runConversationalCaseWorkflow(root, module, command, deps, options);
+    const cases = deps.applicationService.listServiceCases(deps.applicationService.findActiveProjectByRoot(root)!.project_id);
+    const expanded = withPriorCases(command, cases);
+    if ('code' in expanded) return expanded;
+    const value = await runConversationalCaseWorkflow(root, module, expanded.command, deps, options);
+    return ['generate', 'propose_from_observations', 'review'].includes(String(command.action)) ? { ...value, ...knownFlows(cases) } : value;
   }
   if (!isObject(command) || !['generate','review'].includes(String(command.action)) || Object.keys(command).some(k => !['action','proposals'].includes(k))) return blocked('invalid_case_command');
   if (!bound) return blocked('knowledge_unbound');

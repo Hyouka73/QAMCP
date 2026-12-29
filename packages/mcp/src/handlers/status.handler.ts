@@ -12,6 +12,8 @@ import { readProfiles } from '@qap/auth';
 import { ApplicationServiceError } from '../application/application-service.js';
 import { sanitizeTargetPathname, type DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
 import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectInitialInventory } from '../application/initial-inventory.js';
+import { currentInventory as inventoryInUse, unobservedCases } from '../application/observe-pending.js';
+import { knownFlows } from '../application/prior-cases.js';
 import { pendingConfirmations } from '../application/plan-from-inventory.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
@@ -1057,12 +1059,15 @@ export class StatusHandler implements IMcpToolHandler {
     const moduleKey = (name: string) => resumeSnapshot?.modules.find(module =>
       module.title.toLowerCase() === String(name).toLowerCase())?.key ?? normalizeSlug(String(name));
     const baseUrl = resumeSnapshot?.environment?.base_url;
+    // The sections read before the plan are already known: they are not explored again, also when they do not open today.
+    const explored = currentPhase === 'WORKING' ? await inventoryInUse(rootDir, this.dependencies).catch(() => undefined) : undefined;
+    const wasExplored = (path: string) => Boolean(explored?.dossier.routes.some(route => route.state === 'visited' && route.authorized_pathname === path));
     const modulesWithInventory = new Set<string>();
     if (baseUrl) {
       for (const item of lifecycleState.session?.plan ?? []) {
         try {
           const target = new URL(item.path, baseUrl).href;
-          if (resumeSnapshot?.partial_inventories?.some(inventory => inventory.target_url === target && inventory.views_count > 0)) {
+          if (wasExplored(new URL(target).pathname) || resumeSnapshot?.partial_inventories?.some(inventory => inventory.target_url === target && inventory.views_count > 0)) {
             modulesWithInventory.add(item.module);
           }
         } catch { /* An invalid plan route cannot match a persisted inventory. */ }
@@ -1164,6 +1169,8 @@ export class StatusHandler implements IMcpToolHandler {
     const expiredProfile = recoveredProfiles?.find((p) => p.needs_revalidation);
 
     const pendingOracleCases = serviceCases.filter((c) => c.conformity_status === 'pending_oracle');
+    const toObserve = unobservedCases(rootDir, pendingOracleCases, explored);
+    const observable = pendingOracleCases.some(item => wasExplored(item.observation.route));
     const recoverablePublications = activeAppProject && appService
       ? appService.listRecoverablePublications(activeAppProject.project_id)
       : [];
@@ -1193,6 +1200,20 @@ export class StatusHandler implements IMcpToolHandler {
         tipo: 'decision',
         descripcion: `Hay una discrepancia en '${firstDisc.field}' entre ${firstDisc.source_a} y ${firstDisc.source_b}; confirma qué valor conservar antes de continuar.`,
         tool: 'qap_project',
+      };
+    } else if (guidance.siguiente_accion.tipo !== 'trabajo' && toObserve.length > 0 && currentPhase === 'WORKING') {
+      guidance.siguiente_accion = {
+        tipo: 'trabajo',
+        descripcion: `Mira la sección '${toObserve[0].module_key}': no hay una regla que diga qué debe pasar, así que queda como observado, por confirmar. No preguntes nada todavía.`,
+        tool: 'qap_test',
+        module: toObserve[0].module_key,
+        parametros: { targetPath: rootDir, module: toObserve[0].module_key, observar: true },
+      };
+    } else if (guidance.siguiente_accion.tipo !== 'trabajo' && observable && currentPhase === 'WORKING') {
+      guidance.siguiente_accion = {
+        tipo: 'decision',
+        descripcion: `Ya se miraron las secciones pedidas. Cuenta qué se vio, qué cambió y qué no se pudo ver, sin llamarlo prueba aprobada, y al final pregunta juntas las dudas de por_confirmar. Hay ${pendingOracleCases.length} caso(s) sin regla de negocio.`,
+        tool: 'qap_status',
       };
     } else if (guidance.siguiente_accion.tipo !== 'trabajo' && pendingOracleCases.length > 0 && currentPhase === 'WORKING') {
       guidance.siguiente_accion = {
@@ -1267,6 +1288,7 @@ export class StatusHandler implements IMcpToolHandler {
       ...(pendingLoginAccess ? { pending_login_access: true } : {}),
       ...(coverage ? { onboarding_inventory: { ...coverage, revision_id: currentInventory?.revision_id } } : {}),
       ...(planned && pending.length ? { por_confirmar: pending } : {}),
+      ...(planned ? knownFlows(serviceCases) : {}),
       siguiente_accion: guidance.siguiente_accion,
       scan,
       hallazgos_workspace: hallazgos,

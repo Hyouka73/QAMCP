@@ -419,6 +419,11 @@ describe('acceso por el chat en una carpeta nueva', () => {
     const plan = await rig.call('qap_session_plan', { desde_inventario: { peticion: 'Prueba los pedidos, entra con ' + USER + ' y ' + PASSWORD } });
     expect(plan, JSON.stringify(plan)).toMatchObject({ fase: 'WORKING', auth: { required: true, source: 'inferred', profile: autenticacion.profile } });
     expect((plan.plan as { path: string }[]).map(item => item.path)).toEqual(['/pedidos']);
+    // The section is looked at again with the saved access: no question and no new sign-in.
+    await rig.call('qap_plan', { module: 'pedidos', case_workflow: { action: 'propose_from_observations' } });
+    const seen = await rig.call('qap_test', { module: 'pedidos', observar: true });
+    expect(seen, JSON.stringify(seen)).toMatchObject({ code: 'observed_to_confirm', functional_verdict: 'indeterminate', casos: [{ direccion: '/pedidos', estado: 'sigue_igual' }] });
+    expect(rig.posts).toEqual([USER]);
     expect(rig.forms).toHaveLength(1);
     expect(written(rig.base)).not.toContain('Qz7291');
   }, 240_000);

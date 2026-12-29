@@ -70,6 +70,7 @@ const ES_FORMS = ['active', 'anulacion', 'baja', 'borrado', 'cierre', 'depuracio
   // Money that moves. In a financial system these sections usually carry out the operation, so they are left out even as a list.
   ...('bonificacion bonificaciones castigos condonacion condonaciones desembolsos dispersion dispersiones refinanciamiento refinanciamientos ' +
     'reversa reversas reverso reversos reversion reversiones traspaso traspasos ' +
+    'abono abonos asignacion asignaciones bloqueo bloqueos cargo cargos cobro cobros conciliacion conciliaciones desbloqueo desbloqueos reactivacion reactivaciones ' +
     'ajuste ajustes autorizacion autorizaciones capitalizacion capitalizaciones devolucion devoluciones disposicion disposiciones domiciliacion domiciliaciones ' +
     'liquidacion liquidaciones prorroga prorrogas quita quitas reembolso reembolsos reestructura reestructuracion reestructuraciones reestructuras ' +
     'renovacion renovaciones retiro retiros spei timbrado timbrados transferencia transferencias').split(' ')];
@@ -161,7 +162,7 @@ const EMBEDDED = new RegExp(`(?<!pr(?=elimin))(?<!(?:gr|m)(?=anul))(?:${EMBEDDED
 /** "clienteelimina": the same verbs closing a longer word. */
 const EMBEDDED_END = /(?:(?<!pr)elimin[ae]|suprime|purga|depura|desactiva|reenvia|rechaza|revoca|restablece|reinicia|ejecuta|notifica|transfiere|destruye|aprueba|timbra)$/;
 /** Several words that only act together. */
-const PHRASE = /(?:^| )(?:post payments?|(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio)|(?:apertura|corte|cierre)s? de (?:caja|turno|dia)|aperturas? cierres?)(?: |$)/;
+const PHRASE = /(?:^| )(?:post payments?|(?:charge|log|opt|power|shut|switch|turn|write) (?:back|down|off|on|out)|sign ?in as|(?:leer|read) (?:todo|todos|all)|(?:re)?envio de|(?:generacion|ejecucion|aplicacion) de|abrir (?:caja|turno|periodo|mes|ejercicio)|(?:apertura|corte|cierre)s? de (?:caja|turno|dia)|aperturas? cierres?|(?:cesion|cesiones|compras?|ventas?) de (?:la )?cartera)(?: |$)/;
 const CLITIC = /(?:me|se|(?<!n)te)?(?:lo|la|los|las)?$/;
 const EN_SUFFIX = /(?:all|it|me|now)$/;
 

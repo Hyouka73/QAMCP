@@ -1346,6 +1346,7 @@ export class Block3ExecutionRepo {
             ...(st.redacted_selectors_count !== undefined
               ? { redacted_selectors_count: st.redacted_selectors_count }
               : {}),
+            ...(st.prior_case ? { prior_case: st.prior_case } : {}),
             message: st.message ?? undefined,
             evidence_paths: st.screenshot ? [st.screenshot] : [],
           }));

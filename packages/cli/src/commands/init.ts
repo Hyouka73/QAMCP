@@ -103,11 +103,13 @@ export async function handleInitCommand(options: InitOptions): Promise<void> {
 
   writeFileSync(contextYamlPath, YAML.stringify(contextData), 'utf-8');
 
-  // 6. Generar .qa/.gitignore ignorando EXCLUSIVAMENTE 'executions/' y 'cache/'
+  // 6. Generar .qa/.gitignore ignorando EXCLUSIVAMENTE 'executions/', 'cache/', 'discovery/' y 'observaciones/'
   const gitignorePath = join(rootQaDir, '.gitignore');
   const gitignoreContent = `# Generado automáticamente por QAP CLI
 executions/
 cache/
+discovery/
+observaciones/
 `;
 
   writeFileSync(gitignorePath, gitignoreContent, 'utf-8');

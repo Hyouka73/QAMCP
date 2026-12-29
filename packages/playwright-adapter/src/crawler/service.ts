@@ -13,6 +13,8 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
+import { PageData, takeSnapshot } from './page-snapshot.js';
+import { isPlainScreenText, namesScreenPart, ScreenTexts } from './screen-words.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits, sectionAssetLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
   type CrawlerDependencies, type CrawlerLimits, type CrawlerRoute, type ObservedView, type UnopenedMenu, type UnopenedMenuItem } from './types.js';
@@ -160,9 +162,12 @@ export class BlackBoxCrawler {
     const enqueued = new Set(queue.map(item => item.url));
     const attempted = new Set((inventory?.inspectedPathnames ?? []).map(path => new URL(path, target.origin).href));
     const redact = this.dependencies.redact ?? ((text: string) => text);
-    // An address that contains a known secret is counted but never written down.
+    const refused = new BlockedPageRequests(target.origin, redact);
+    refused.names.learnSection(target.pathname);
+    for (const item of queue) refused.names.learnSection(new URL(item.url).pathname);
+    // An address that contains a known secret, or that leads to one record, is counted but never written down.
     const printable = (url: URL) => {
-      try { const path = decodeURIComponent(url.pathname); return redact(path) === path; } catch { return false; }
+      try { const path = decodeURIComponent(url.pathname); return redact(path) === path && !(inventory && refused.names.leadsToRecord(path)); } catch { return false; }
     };
     const recordNavigation = (url: URL, depth: number) => {
       const route = record(url.href, depth);
@@ -176,7 +181,19 @@ export class BlackBoxCrawler {
     const transportLimits: ReconLimits = { max_requests: limits.max_requests, max_received_bytes: limits.max_bytes,
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
-    const refused = new BlockedPageRequests(target.origin, redact);
+    const pageData = new PageData();
+    const screenTexts = new ScreenTexts();
+    const isScreenText = (text: string) => isPlainScreenText(text) || screenTexts.has(text);
+    /** The name that may be the one of the person who is signed in is written down only if it is a text of the screen. */
+    const menuName = (link: { text: string; name: { names: readonly string[] }; account: boolean }) => {
+      const name = link.text || link.name.names[0];
+      return name && link.account && !isScreenText(name) ? undefined : name;
+    };
+    /** "/clientes/rosalba" in a common submenu: nothing in its name nor in its address says that it is a section. */
+    const mayBeRecord = (link: { text: string }, url: URL) => {
+      if (isScreenText(link.text)) return false;
+      try { return decodeURIComponent(url.pathname).split('/').filter(Boolean).slice(1).some(part => refused.names.showPart(part) !== part && !namesScreenPart(part)); } catch { return true; }
+    };
     /** One for each section, the last one for the section that is open. */
     const assetBudgets = [emptyBudget()];
     const dataBudget = emptyBudget();
@@ -304,6 +321,7 @@ export class BlackBoxCrawler {
               if (data.status === 401) spaAuthFailed = true;
               // One forbidden list is a missing permission, not a lost session.
               if (data.status === 403) refused.add(req.method(), req.url(), 'sin_permiso');
+              if (req.method() === 'GET' && !['script', 'stylesheet'].includes(resource)) pageData.add(data.body.toString());
               await route.fulfill({ status: data.status, body: data.body,
                 headers: { 'content-type': data.headers['content-type'] ?? 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
               return;
@@ -330,7 +348,8 @@ export class BlackBoxCrawler {
                   target.origin,
                 );
                 if (inventory && subCapture.issue) {
-                  refused.add('GET', req.url(), subCapture.issue === 'BODY_LIMIT' ? 'limite' : 'sin_respuesta', undefined, asset);
+                  if (asset) refused.names.learnFile(reqUrl.pathname);
+                  refused.add('GET', req.url(), subCapture.issue === 'BODY_LIMIT' ? 'limite' : 'sin_respuesta');
                   if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
                 }
                 if (subCapture.status === 401 || subCapture.status === 403) {
@@ -340,7 +359,11 @@ export class BlackBoxCrawler {
                   ? subCapture.headers['content-type']
                   : (reqUrl.pathname.endsWith('.js') ? 'application/javascript; charset=utf-8'
                     : reqUrl.pathname.endsWith('.json') ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
-                if (inventory && subCapture.status === 200 && req.resourceType() === 'script' && /\.(?:js|mjs)$/i.test(reqUrl.pathname)) refused.names.learn(subCapture.body.toString());
+                if (inventory && subCapture.status === 200 && req.resourceType() === 'script' && /\.(?:js|mjs)$/i.test(reqUrl.pathname)) {
+                  const source = subCapture.body.toString();
+                  refused.names.learn(source);
+                  screenTexts.learn(source);
+                }
                 await route.fulfill({
                   status: subCapture.status,
                   body: subCapture.body,
@@ -355,7 +378,8 @@ export class BlackBoxCrawler {
             // A page without part of its code may ask for nothing, and it would look like an empty section.
             if (inventory && ['script', 'stylesheet'].includes(req.resourceType())) {
               const file = new URL(req.url());
-              refused.add('GET', file.href, file.origin === target.origin ? failure ?? 'parece_accion' : 'otro_dominio', undefined, file.origin === target.origin);
+              if (file.origin === target.origin) refused.names.learnFile(file.pathname);
+              refused.add('GET', file.href, file.origin === target.origin ? failure ?? 'parece_accion' : 'otro_dominio');
               if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
             }
           }
@@ -406,7 +430,7 @@ export class BlackBoxCrawler {
             if (allowEntryRedirect) {
               // Servlet containers may include a session ID before the client has cookies.
               next.pathname = next.pathname.replace(/;jsessionid=[a-z\d._-]+(?=\/|$)/gi, '');
-              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !addressRisk(path))) entryRedirects.add(next.href);
+              if (/^\/[a-z\d/_.~-]*$/i.test(next.pathname) && safeNavigation(next, path => !addressRisk(path))) { entryRedirects.add(next.href); refused.names.learnSection(next.pathname); }
             }
             const destination = recordNavigation(next, item.depth);
             if (entryRedirects.has(next.href) && destination.authorized_index === undefined) {
@@ -456,6 +480,7 @@ export class BlackBoxCrawler {
           refused.page = current.href;
           assetBudgets.push(emptyBudget());
           codeStopped = spaMode && unreadablePolicy(capture.headers);
+          pageData.unknown = false;
           spaAuthFailed = false;
           result.budget.pages++;
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
@@ -499,6 +524,11 @@ export class BlackBoxCrawler {
             evidence_id: evidenceId, controls: dom.controls, links: [], menus: dom.menus,
             headings: dom.headings, forms: dom.forms, truncated: dom.truncated };
           route.state = 'visited'; route.view_id = view.id; result.views.push(view);
+          // The menu names the sections of the system. Any other link is compared with them.
+          if (inventory) for (const link of dom.links) {
+            if (link.part !== 'seccion') continue;
+            try { const url = new URL(link.href); if (url.origin === target.origin && publicPath(url) && !mayBeRecord(link, url)) refused.names.learnSection(url.pathname); } catch { /* Not an address. */ }
+          }
           const candidates = new Map<string, number>();
           // One risky name is enough, even if another link to the same address looks harmless.
           const risks = new Map<string, NonNullable<ReturnType<typeof linkRisk>>>();
@@ -525,7 +555,7 @@ export class BlackBoxCrawler {
             const shown = name && !/\d{4}|@/.test(name) ? redact(name).slice(0, 120) : undefined;
             unopened.items.push({ kind, ...(shown ? { name: shown } : {}), ...(name && addressRisk(name) === 'ACTION_LINK_NOT_VISITED' ? { action: true } : {}) });
           };
-          if (inventory) for (const item of dom.unopened.items) leaveOut(item.name, item.kind, false);
+          if (inventory) for (const item of dom.unopened.items) leaveOut(item.account && !isScreenText(item.name) ? undefined : item.name, item.kind, false);
           for (const link of dom.links) {
             let linked: URL;
             try { linked = new URL(link.href); linked.hash = ''; linked = parseUrl(linked.href); }
@@ -538,16 +568,16 @@ export class BlackBoxCrawler {
             }
             if (inventory && linked.origin === target.origin && isAuthPath(linked.pathname)) continue;
             const samePage = linked.href === current.href;
-            if (inventory && link.menu && samePage && link.hash) leaveOut(link.text || link.name.names[0], link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
+            if (inventory && link.menu && samePage && link.hash) leaveOut(link.part === 'rastro' ? undefined : menuName(link), link.hash === '#' ? 'sin_direccion' : 'direccion_interna');
             const candidate = inventory && link.row ? record(linked.href, item.depth + 1) : recordNavigation(linked, item.depth + 1);
-            if (inventory && !link.row && linked.origin === target.origin && printable(linked)) {
-              const name = link.text || link.name.names[0];
+            if (inventory && !link.row && link.part !== 'rastro' && linked.origin === target.origin && printable(linked)) {
+              const name = menuName(link);
               // "/clientes/17" is one record: its name may belong to a person.
               if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
               if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
             }
             if (inventory?.followObservedNavigation && !inventory.noteLinksOnly && link.navigation && !link.download &&
-              linked.origin === target.origin && inventoryPath(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
+              linked.origin === target.origin && inventoryPath(linked) && printable(linked) && !unsafeLinks.has(linkKey(linked))) discoveredNavigation.add(linked.href);
             const risk = linked.origin === target.origin && !linked.search && linked.href !== target.href ? risks.get(linkKey(linked)) : undefined;
             if (risk && candidate.state === 'candidate') {
               candidate.state = 'blocked'; candidate.reason = risk; delete candidate.resumable;
@@ -577,7 +607,7 @@ export class BlackBoxCrawler {
               : candidate.observed_public_pathname !== undefined && (candidate.link_place !== undefined || permitted);
             if (inventory && link.menu && !samePage && !offered) {
               const kind = linked.origin !== target.origin ? 'otro_sitio' : linked.search ? 'con_parametros' : 'no_publicable';
-              leaveOut(kind === 'no_publicable' ? undefined : link.text || link.name.names[0], kind);
+              leaveOut(kind === 'no_publicable' || link.part === 'rastro' ? undefined : menuName(link), kind);
             }
             view.links.push({ target: candidate.route, control_index: link.control_index, authorized: permitted,
               ...(link.label ? { label: redact(link.label) } : {}) });
@@ -606,6 +636,11 @@ export class BlackBoxCrawler {
             if (item.depth > 0 || inventory.frontier) { route.state = 'inconclusive'; route.reason = 'PAGE_CODE_FORBIDDEN'; }
           }
           this.observe(input, result, view, evidenceId);
+          // Last, because it leaves the page covered.
+          if (inventory && route.state === 'visited' && !navigationSignal.aborted) {
+            const snapshot = await takeSnapshot(page, pageData, redact, Math.min(5000, limits.navigation_timeout_ms), screenTexts).catch(() => undefined);
+            if (snapshot) (result.snapshots ??= []).push({ view_id: view.id, ...snapshot });
+          }
         } catch (error) {
           route.state = 'inconclusive';
           route.reason = error instanceof ReconnaissanceError ? error.code : navigationSignal.aborted ? 'TIMEOUT'

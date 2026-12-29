@@ -70,6 +70,11 @@
         "additionalProperties": false,
         "required": ["type"],
         "properties": {
+          "prior_case": {
+            "type": "string",
+            "pattern": "^[^@\\s]{1,120}@[1-9]\\d{0,8}$",
+            "description": "Case and version (id@version) this step was taken from. It prepares the test and is not what it checks"
+          },
           "type": {
             "type": "string",
             "enum": ["navigate", "fill", "click", "assert", "waitFor", "screenshot", "capture", "switch_auth", "evaluate", "intercept_network"],
@@ -238,8 +243,10 @@
           },
           {
             "if": {
-              "properties": { "type": { "const": "assert" } },
-              "required": ["type"]
+              "anyOf": [
+                { "properties": { "type": { "const": "assert" } }, "required": ["type"] },
+                { "properties": { "type": { "const": "waitFor" } }, "required": ["type", "prior_case", "assertion_type"] }
+              ]
             },
             "then": {
               "required": ["selector", "assertion_type"],
@@ -268,7 +275,8 @@
           {
             "if": {
               "properties": { "type": { "const": "waitFor" } },
-              "required": ["type"]
+              "required": ["type"],
+              "not": { "required": ["prior_case", "assertion_type"] }
             },
             "then": {
               "oneOf": [

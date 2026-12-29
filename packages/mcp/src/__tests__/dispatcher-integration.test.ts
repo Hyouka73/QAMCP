@@ -147,6 +147,7 @@ describe('real MCP client/server via linked transports', () => {
     expect(discover.properties?.tenant_id).toMatchObject({ type: 'string' });
     expect(discover.properties?.environment).toMatchObject({ type: 'string' });
     expect(discover.properties?.visit).toMatchObject({ type: 'array', items: { required: ['path', 'reason'] } });
+    expect(tools.find(t => t.name === 'qap_prune')!.inputSchema.properties?.onlyDiscoveryImages).toMatchObject({ type: 'boolean', default: false });
     const plan = tools.find(t => t.name === 'qap_plan')!.inputSchema;
     expect(plan.properties?.case_workflow).toMatchObject({
       type: 'object',
@@ -216,6 +217,11 @@ describe('real MCP client/server via linked transports', () => {
     properties('qap_test').module.description = 'Módulo del plan vigente';
     properties('qap_test').headed.description =
       'Si es true, abre una ventana del navegador durante la ejecución. Úsalo solo si la persona pidió verla: QAP le pregunta antes, porque en Windows puede contar como un fallo de contraseña';
+    // Cases without a business rule are looked at, never approved.
+    properties('qap_test').observar = {
+      type: 'boolean',
+      description: 'Si es true, vuelve a mirar las secciones de los casos sin regla de negocio y las compara con lo ya explorado. Queda como observado, por confirmar: nunca cuenta como prueba aprobada. Va solo con module',
+    };
     // One request is enough: the plan comes from what the person asked for and what was already explored.
     properties('qap_session_plan').desde_inventario = {
       type: 'object',
@@ -290,6 +296,11 @@ describe('real MCP client/server via linked transports', () => {
         const properties = { ...tool.inputSchema.properties };
         delete properties.case_ids;
         return { ...tool, description: prior.description, inputSchema: { ...tool.inputSchema, properties } };
+      }
+      if (tool.name === 'qap_prune') {
+        const properties = { ...tool.inputSchema.properties };
+        delete properties.onlyDiscoveryImages;
+        return { ...tool, inputSchema: { ...tool.inputSchema, properties } };
       }
       if (tool.name === 'qap_report') {
         const properties = { ...tool.inputSchema.properties };
