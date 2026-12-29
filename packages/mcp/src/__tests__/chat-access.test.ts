@@ -468,6 +468,8 @@ describe('acceso por el chat en una carpeta nueva', () => {
     writeFileSync(profiles, readFileSync(profiles, 'utf8').replace(/("verified_at": ?")[^"]+/, '$12026-01-01T00:00:00.000Z'));
     for (let i = 0; i < 3; i++) expect(await test()).toMatchObject({ status: 'blocked', code: 'auth_session_expired', siguiente_accion: { tool: 'qap_start' } });
     expect(executions()).toBe(kept);
+    // An ended session is not left on disk.
+    expect(readdirSync(rig.base, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.session.json'))).toEqual([]);
     expect(rig.posts).toEqual([USER]);
 
     expect(await rig.start()).toMatchObject({ autenticacion: { status: 'renewed' } });
@@ -481,6 +483,11 @@ describe('acceso por el chat en una carpeta nueva', () => {
       return statSync(path).isFile() && /valid-\d/.test(readFileSync(path, 'latin1'));
     });
     expect(holders.filter(name => !/^host[\\/].*sessions[\\/][^\\/]+\.session\.json$/.test(name))).toEqual([]);
+
+    // An access that is not there is told before asking the person for anything.
+    const questions = rig.forms.length, visits = rig.opened.length;
+    expect(await rig.call('qap_test', { ...next.parametros, profile: 'otra-cuenta' })).toMatchObject({ status: 'blocked' });
+    expect([rig.forms.length, rig.opened.length]).toEqual([questions, visits]);
 
     // A session given for another address is not used.
     writeFileSync(profiles, readFileSync(profiles, 'utf8').replace(/("login_origin": ?")[^"]+/, '$1http://127.0.0.1:9'));

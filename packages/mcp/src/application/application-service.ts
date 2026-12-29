@@ -2786,7 +2786,7 @@ export class QapApplicationService {
   saveProfileSession(
     projectId: string,
     profileId: string,
-    sessionState: { cookies: unknown[]; origins?: unknown[] },
+    sessionState: { cookies: unknown[]; origins?: unknown[]; signal?: unknown },
     options?: { ttlMs?: number; verifiedAt?: string },
   ): AuthProfileRecord {
     return this.#operations.run(() => {
@@ -2889,11 +2889,15 @@ export class QapApplicationService {
       const now = new Date().toISOString();
       const profile = parseProfileRow(row);
       this.#store.run(
-        `UPDATE profiles SET status = 'expired', updated_at = ? WHERE profile_id = ? AND project_id = ?`,
+        `UPDATE profiles SET status = 'expired', session_artifact_id = NULL, updated_at = ? WHERE profile_id = ? AND project_id = ?`,
         now,
         profile.profile_id,
         projectId,
       );
+      // It serves for nothing any more, so it is not left on disk. The mark above already forbids its use.
+      if (this.artifacts.removeProjectSession(projectId, `${profile.profile_id}.session.json`)) {
+        this.#store.run("DELETE FROM owned_artifacts WHERE project_id = ? AND category = 'sessions' AND relative_path = ?", projectId, `sessions/${profile.profile_id}.session.json`);
+      }
       const updated = this.#store.get<Record<string, unknown>>(
         'SELECT * FROM profiles WHERE profile_id = ? AND project_id = ?',
         profile.profile_id,

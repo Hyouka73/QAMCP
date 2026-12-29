@@ -98,6 +98,16 @@ export class ManagedArtifactStore {
     };
   }
 
+  /** False if it could not be removed: another process may be reading it. */
+  removeProjectSession(projectId: string, relativeName: string): boolean {
+    const dir = join(this.projectDir(projectId), 'sessions');
+    const target = resolveContainedPath(dir, relativeName);
+    try {
+      if (existsSync(target)) safeDeleteOwnedPath(target, dir);
+      return true;
+    } catch { return false; }
+  }
+
   readProjectArtifact(projectId: string, relativePath: string): Buffer | null {
     const base = this.projectDir(projectId);
     const safeTarget = resolveContainedPath(base, relativePath);
