@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { restrictChromiumPage, type StorageState } from '@qap/auth';
+import { readSessionSignal, restrictChromiumPage, type SessionSignal, type StorageState } from '@qap/auth';
 import type { IRunner } from '@qap/engine';
 import { FileSystemStorage, LockManager, DependencyGraphResolver } from '@qap/knowledge';
 import { addressKey, isActionAddress, launchOwnBrowser, mayHaveChangedSomething, restoreTabStorage } from '@qap/shared';
@@ -126,7 +126,7 @@ export interface PlaywrightRunnerOptions extends TestOptions {
    * A run with the saved session of a person, in `readOnlyOrigin`. Keeps the steps and their result, never an image, a video, a trace or
    * the text of a page. If the session ends, nothing else runs.
    */
-  privateSession?: { onEnded: () => void };
+  privateSession?: { signal: SessionSignal; onEnded: () => void };
   /** Pathnames that an exploration noted as actions. Pages with these or other action addresses are never opened. */
   actionPathnames?: readonly string[];
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
@@ -176,6 +176,7 @@ function structuralNavigationObserved(current: string, requested: string | undef
 }
 
 const SESSION_ENDED = 'Bloqueada: la sesión guardada caducó antes de terminar.';
+const SESSION_UNKNOWN = 'Bloqueada: QAP no pudo confirmar que la sesión siguiera abierta, así que no da un veredicto.';
 const REQUEST_STOPPED = 'Bloqueada: la pantalla necesitaba una petición que QAP no permite, así que no se sabe si el sistema cumple.';
 
 export class PlaywrightRunner implements IRunner {
@@ -325,8 +326,10 @@ export class PlaywrightRunner implements IRunner {
       }
 
       const noted = new Set((options.actionPathnames ?? []).map(addressKey));
-      const refusesPage = (url: string): boolean => isActionAddress(url) ||
-        noted.has(addressKey(new URL(url, 'http://relative.invalid').pathname));
+      const landing = options.privateSession?.signal.url;
+      // The page where the sign-in landed was already opened by signing in.
+      const refusesPage = (url: string): boolean => url !== landing && (isActionAddress(url) ||
+        noted.has(addressKey(new URL(url, 'http://relative.invalid').pathname)));
 
       // Inspect capability blocks before resolving any session or launching a browser.
       for (const caseId of initialCaseIds) {
@@ -581,6 +584,7 @@ export class PlaywrightRunner implements IRunner {
       }
       const watch = options.privateSession && options.readOnlyOrigin ? new SessionWatch(page, options.readOnlyOrigin) : undefined;
       let sessionEnded = false;
+      let sessionUnknown = false;
       if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true, undefined, refusesPage, false, watch?.refuses, watch?.closedSocket);
       if (options.interactiveReadOnly) {
         const [origin] = options.allowedOrigins ?? [];
@@ -625,7 +629,7 @@ export class PlaywrightRunner implements IRunner {
       for (let i = 0; i < caseIds.length; i++) {
         const caseId = caseIds[i];
 
-        if (options.signal?.aborted || sessionEnded) {
+        if (options.signal?.aborted || sessionEnded || sessionUnknown) {
           for (let j = i; j < caseIds.length; j++) {
             const unrunId = caseIds[j];
             totalNotRun++;
@@ -633,7 +637,7 @@ export class PlaywrightRunner implements IRunner {
               id: unrunId,
               title: unrunId,
               result: 'not_run',
-              not_run_reason: sessionEnded ? SESSION_ENDED : 'Ejecución cancelada por AbortSignal',
+              not_run_reason: sessionEnded ? SESSION_ENDED : sessionUnknown ? SESSION_UNKNOWN : 'Ejecución cancelada por AbortSignal',
               duration_ms: 0,
             });
           }
@@ -700,6 +704,15 @@ export class PlaywrightRunner implements IRunner {
         const stepTrace: NonNullable<ExecutedCase['steps']> = [];
         const caseScreenshots: string[] = [];
         const caseArtifactErrors: string[] = [];
+        let sessionAsked = false;
+        // The same sign that was seen when the session was saved. Without it no result says anything about the system.
+        const askSession = async () => {
+          if (!watch || !options.privateSession || sessionAsked || options.signal?.aborted) return;
+          sessionAsked = true;
+          const { status } = await readSessionSignal(page, options.privateSession.signal, options.privateSession.signal);
+          sessionEnded = status === 'closed';
+          sessionUnknown = status === 'unknown' && !options.signal?.aborted;
+        };
         let activeStepIndex = 0;
         let activeStepType = 'execute';
         let activeStepSelector: string | null = null;
@@ -846,17 +859,22 @@ export class PlaywrightRunner implements IRunner {
               ...(stepRes?.artifact_error ? { artifact_error: stepRes.artifact_error } : {}),
             });
           }
+          await askSession();
+          if (sessionEnded || sessionUnknown) throw new Error(sessionEnded ? SESSION_ENDED : SESSION_UNKNOWN);
           totalPassed++;
           executedStatuses.set(caseId, 'passed');
         } catch (err: unknown) {
           // A step taken from another case only prepares this one: if it does not work, nothing was tested.
           const priorCase = testCase?.steps[activeStepIndex]?.prior_case;
+          const answered = watch?.status ?? 0;
           if (watch) {
             // Before the page changes again. The session is asked first, because the rest may be its consequence.
-            sessionEnded = await watch.ended(true);
+            const refused = watch.stopped;
+            sessionEnded ||= !sessionUnknown && await watch.ended(true);
+            if (!sessionEnded) await askSession();
             if (sessionEnded) options.privateSession?.onEnded();
-            stopped = sessionEnded ? SESSION_ENDED : options.signal?.aborted ? 'Ejecución cancelada por AbortSignal'
-              : activeStepType === 'navigate' ? 'Bloqueada: QAP no pudo abrir la pantalla.' : watch.stopped ? REQUEST_STOPPED : undefined;
+            stopped = sessionEnded ? SESSION_ENDED : sessionUnknown ? SESSION_UNKNOWN : options.signal?.aborted ? 'Ejecución cancelada por AbortSignal'
+              : activeStepType === 'navigate' ? 'Bloqueada: QAP no pudo abrir la pantalla.' : refused ? REQUEST_STOPPED : undefined;
           }
           caseResult = priorCase || stopped ? 'not_run' : 'failed';
           if (caseResult === 'not_run') totalNotRun++; else totalFailed++;
@@ -867,7 +885,7 @@ export class PlaywrightRunner implements IRunner {
           }
           if (stopped) blockedReason = stopped;
           const rawErrMessage = watch
-            ? stopped ?? `La pantalla no mostró lo que el caso esperaba.${watch.status >= 400 ? ` El sistema respondió ${watch.status}.` : ''}`
+            ? stopped ?? `La pantalla no mostró lo que el caso esperaba.${answered >= 400 ? ` El sistema respondió ${answered}.` : ''}`
             : options.interactiveReadOnly
             ? 'El paso no se completó.'
             : err instanceof Error

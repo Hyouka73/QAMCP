@@ -16,7 +16,7 @@ El `qap_test` público ejecuta casos con la sesión guardada de un acceso (desde
 - El permiso de la persona para esa sección, carpeta, sistema y acceso, y cada caso con su regla confirmada y su aprobación.
 - Solo pasos de abrir, esperar y comprobar, sin ventana visible y fuera de producción.
 
-De esas ejecuciones se guardan los pasos y su resultado, nunca imágenes, vídeo, traza ni texto de la pantalla. Si la sesión caduca, la prueba queda bloqueada, no se guarda como resultado y `qap_test` no envía la contraseña. Si falta algo, responde `structural_session_unavailable` como antes. Cubierto en `chat-access.test.ts` y en `private-session-chromium.test.ts` de `@qap/playwright-runner`.
+De esas ejecuciones se guardan los pasos y su resultado, nunca imágenes, vídeo, traza ni texto de la pantalla. Antes de dar cada resultado, QAP abre otra vez la pantalla a la que llevó el acceso y comprueba que siga siendo la misma que vio al guardar la sesión, sin contar lo que también se ve sin entrar. Si no lo es, la sesión caducó: la prueba queda bloqueada, no se guarda como resultado, la sesión se borra y `qap_test` no envía la contraseña. Si esa pantalla no responde, o no tiene nada propio que la distinga, la prueba también queda bloqueada, sin dar la sesión por terminada. Si falta algo, responde `structural_session_unavailable` como antes. Cubierto en `chat-access.test.ts` y en `private-session-chromium.test.ts` de `@qap/playwright-runner`.
 
 Sin acceso, solo emite un veredicto funcional para una página sin JavaScript en `127.0.0.1`, con un único caso de dos pasos que coincida con un pin configurado por el host. Ese pin solo se acepta por entorno con `NODE_ENV=test`.
 

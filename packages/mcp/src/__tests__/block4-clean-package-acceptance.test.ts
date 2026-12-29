@@ -617,6 +617,8 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
             },
           ],
           origins: [],
+          // The sign that the real sign-in left with its session.
+          signal: (origProfile!.session as { signal?: unknown }).signal,
         };
         env.service.saveProfileSession(projAId, profileRec.profile_id, validStorageState, {
           ttlMs: 3_600_000,

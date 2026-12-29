@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,7 +17,9 @@ const PERSON = 'Rosalba Zepeda';
 
 describe('una ejecución con la sesión guardada de una persona', () => {
   let system: Server, outside: Server, base: string, other: string, root: string;
-  let alive = true;
+  let alive = true, down = false;
+  /** What this system answers, at the same address, once the session is over. */
+  let ending: [number, string] | undefined;
   const seen: string[] = [], leaked: string[] = [];
   const listen = async (handler: (request: IncomingMessage, response: ServerResponse) => void) => {
     const server = createServer(handler);
@@ -32,6 +35,8 @@ describe('una ejecución con la sesión guardada de una persona', () => {
       const html = (body: string, status = 200, headers = {}) => { response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }).end(body); };
       if (url === '/login') { html('<form><input type="password"></form>'); return; }
       if (url === '/rota') { html('<h1>Error</h1>', 500); return; }
+      if (url === '/inicio' && down) { html('<h1>Error</h1>', 503); return; }
+      if (ending && !alive) { html(ending[1], ending[0]); return; }
       if (!alive || !request.headers.cookie?.includes(SECRET)) {
         if (url.startsWith('/api')) response.writeHead(401).end(); else html('', 302, { location: '/login' });
         return;
@@ -51,18 +56,20 @@ describe('una ejecución con la sesión guardada de una persona', () => {
     for (const server of [system, outside]) await new Promise(done => { server.close(done); });
     rmSync(root, { recursive: true, force: true });
   });
-  afterEach(() => { alive = true; seen.length = 0; vi.restoreAllMocks(); });
+  afterEach(() => { alive = true; down = false; ending = undefined; seen.length = 0; vi.restoreAllMocks(); });
 
   const files = (dir: string): string => readdirSync(dir).map(name => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? files(path) : `${name}\n${readFileSync(path, 'latin1')}\n${readFileSync(path, 'utf8')}`;
   }).join('\n');
+  const signal = () => ({ url: `${base}/inicio`, selector: 'body', notice: false, refused: false,
+    marks: [createHash('sha256').update(`t Ficha de ${PERSON}`).digest('hex').slice(0, 16)] });
   const run = async (...cases: TCStep[][]) => {
     const onEnded = vi.fn();
     const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const ids = cases.map((_steps, index) => `caso-${index + 1}`);
     const prepared = await new PlaywrightRunner().prepare({ modules: ['clientes'], cases: ids }, {
-      projectRoot: root, headless: true, registerSignalHandlers: false, attemptId: 'att_sesion', readOnlyOrigin: base, privateSession: { onEnded }, allowImplicitAuth: false,
+      projectRoot: root, headless: true, registerSignalHandlers: false, attemptId: 'att_sesion', readOnlyOrigin: base, privateSession: { signal: signal(), onEnded }, allowImplicitAuth: false,
       storageState: { cookies: [{ name: 'sid', value: SECRET, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] },
       storageResolver: (_module, id) => Promise.resolve({ _version: '1', id, name: id, module: 'clientes', steps: cases[ids.indexOf(id)] } as never),
     });
@@ -96,6 +103,31 @@ describe('una ejecución con la sesión guardada de una persona', () => {
     expect(seen.filter(line => !line.startsWith('GET'))).toEqual([]);
   }, 60_000);
 
+  it.each<[string, number, string]>([
+    ['una portada pública', 200, '<h1>Bienvenido</h1><a href="/planes">Planes</a>'],
+    ['un acceso que pide primero el usuario', 200, '<form><input name="usuario"><button>Siguiente</button></form>'],
+    ['un aviso de sesión terminada', 200, '<h1>Tu sesión expiró</h1>'],
+    ['un aviso que deja el menú a la vista', 200, `<h1>Ficha de ${PERSON}</h1><p>Tu sesión ha caducado</p>`],
+    ['403', 403, '<h1>Sin permiso</h1>'], ['419', 419, '<h1>Página vencida</h1>'],
+  ])('con la sesión terminada y %s en la misma dirección, no aprueba ni falla', async (_name, status, body) => {
+    ending = [status, body];
+    alive = false;
+    const absent = check({ selector: '.error', assertion_type: 'not_visible', expected: undefined });
+    const { result, onEnded } = await run([open('/datos'), absent], [open('/datos'), check({ expected: 'cien' })]);
+    expect(result.summary).toMatchObject({ passed: 0, failed: 0, not_run: 2 });
+    expect(result.cases.map(item => item.not_run_reason)).toEqual([expect.stringContaining('caducó'), expect.stringContaining('caducó')]);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(seen.filter(line => line === 'GET /datos')).toHaveLength(1);
+  }, 60_000);
+
+  it('si el sistema no responde al confirmar la sesión, bloquea sin darla por terminada', async () => {
+    down = true;
+    const { result, onEnded } = await run([open('/datos'), check()], [open('/datos'), check()]);
+    expect(result.summary).toMatchObject({ passed: 0, failed: 0, not_run: 2 });
+    expect(result.cases[0].not_run_reason).toContain('no pudo confirmar');
+    expect(onEnded).not.toHaveBeenCalled();
+  }, 60_000);
+
   it.each(['/escribe', '/accion', '/disfraz'])('una petición que QAP no permite (%s) no llega, y no convierte la prueba en un fallo ni en un acierto', async path => {
     const { result, onEnded } = await run([open(path), check(), check({ selector: '#saldo', expected: 'cien' })], [open(path), check({ selector: '.error', assertion_type: 'not_visible', expected: undefined })]);
     expect(result.summary).toMatchObject({ passed: 0, failed: 0, not_run: 2 });
@@ -112,7 +144,7 @@ describe('una ejecución con la sesión guardada de una persona', () => {
 
   it('sin sesión guardada no se ejecuta nada', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const prepared = await new PlaywrightRunner().prepare({ modules: ['clientes'], cases: ['uno'] }, { projectRoot: root, readOnlyOrigin: base, privateSession: { onEnded: () => undefined },
+    const prepared = await new PlaywrightRunner().prepare({ modules: ['clientes'], cases: ['uno'] }, { projectRoot: root, readOnlyOrigin: base, privateSession: { signal: signal(), onEnded: () => undefined },
       allowImplicitAuth: false, registerSignalHandlers: false, storageResolver: () => Promise.resolve({ _version: '1', id: 'uno', name: 'uno', module: 'clientes', steps: [open('/datos'), check()] } as never) });
     expect(prepared.result.summary).toMatchObject({ passed: 0, failed: 0, not_run: 1 });
     discardProvisionalExecution(prepared);

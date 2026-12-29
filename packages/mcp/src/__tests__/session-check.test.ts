@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { SIGN_IN_BROWSER_ARGS } from '@qap/auth';
+import { readSessionSignal, SIGN_IN_BROWSER_ARGS } from '@qap/auth';
 import type { AuthProfile } from '@qap/shared';
 import { chromium } from 'playwright-core';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ afterEach(() => { server?.closeAllConnections(); server?.close(); server = undef
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** A dashboard with a sign-in. `panel` answers the page inside; `visit` counts its loads with a session. */
-async function system(options: { tab?: boolean; panel: (response: ServerResponse, visit: number) => unknown }) {
+async function system(options: { tab?: boolean; public?: string; panel: (response: ServerResponse, visit: number) => unknown }) {
   const log: string[] = [];
   let visits = 0;
   const answer = async (request: IncomingMessage, response: ServerResponse) => {
@@ -33,7 +33,7 @@ async function system(options: { tab?: boolean; panel: (response: ServerResponse
     if (request.url === '/login') {
       return html(`<form method="post" action="/login" ${options.tab ? `onsubmit="event.preventDefault(); fetch('/entrar', { method: 'POST', body: new URLSearchParams(new FormData(this)) })
         .then(r => r.text()).then(t => { sessionStorage.setItem('token', t); sessionStorage.setItem('recordar', 'x' + this.password.value); location.href = '/panel'; })"` : ''}>
-        <input name="email"><input type="password" name="password"><button type="submit">Iniciar sesión</button></form>`);
+        <input name="email"><input type="password" name="password"><button type="submit">Iniciar sesión</button></form>${options.public ?? ''}`);
     }
     if (request.url !== '/panel') return response.writeHead(404).end();
     if (options.tab) return html('<script>if (!sessionStorage.getItem("token")) location.replace("/login")</script><h1>Panel</h1>');
@@ -74,6 +74,24 @@ it('un acceso lento no deja sin tiempo a la comprobación', async () => {
   // The sign-in takes more than four seconds, and so does its check: together they exceed this limit.
   expect(await enter(7500)).toMatchObject({ verificationPath: '/panel' });
 }, 60_000);
+
+it('la señal guardada no cuenta lo que también ve quien no ha entrado', async () => {
+  const shared = '<footer><a href="/ayuda">Ayuda</a><a href="/contacto">Contacto</a><a href="/precios">Precios</a></footer>';
+  const inside = '<nav><a href="/creditos">Créditos</a></nav><h1>Panel de Rosalba</h1>' + shared;
+  let open = true;
+  const { enter } = await system({ public: shared, panel: response => page(response, open ? inside : shared) });
+  const result = await enter();
+  expect(result.signal).toMatchObject({ url: expect.stringMatching(/\/panel$/), notice: false, refused: false });
+  expect(result.signal!.marks).toHaveLength(2);
+  expect(JSON.stringify(result.signal)).not.toMatch(/Rosalba|creditos/);
+  const browser = await chromium.launch();
+  try {
+    const ask = async () => readSessionSignal(await (await browser.newContext({ storageState: result.state })).newPage(), result.signal!, result.signal, 1000);
+    expect(await ask()).toMatchObject({ status: 'open' });
+    open = false;
+    expect(await ask()).toEqual({ status: 'closed' });
+  } finally { await browser.close(); }
+}, 90_000);
 
 it('una portada que tarda más de diez segundos no cuenta como acceso fallido', async () => {
   const { enter, log } = await system({ panel: async (response, visit) => { if (visit === 1) await wait(10_500); page(response, FLOATING); } });

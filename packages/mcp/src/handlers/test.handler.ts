@@ -570,8 +570,27 @@ export class TestHandler implements IMcpToolHandler {
     }
 
     // The person is not asked for a run that cannot start.
-    if (withSession && appProject && appService && appService.readProfileSession(appProject.project_id, args.profile!)?.expired) {
-      return endedSession(moduleName, environment, args.profile!, rootDir);
+    const accesses = appSnapshot?.profiles.filter(profile => profile.env_id === activeEnvironment?.env_id) ?? [];
+    const withoutSession = (): CallToolResult => {
+      const usable = accesses.filter(profile => profile.status !== 'revoked').map(profile => profile.label);
+      return result({ status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false, module: moduleName,
+        message: args.headed ? 'Las pruebas con una sesión guardada no se ejecutan con la ventana del navegador a la vista.'
+          : args.profile ? 'No hay una sesión guardada de ese acceso para la dirección exacta de este sistema.'
+            : 'Este sistema pide acceso. Indica en profile con cuál se ejecuta la prueba.',
+        ...(usable.length && !args.profile ? { accesos: usable } : {}), desbloquear_con: args.profile && !args.headed ? 'qap_start' : 'qap_test' }, true);
+    };
+    if (this.options.restrictPublicExecution && appProject && appService && envOrigin) {
+      if (withSession) {
+        const saved = appService.readProfileSession(appProject.project_id, args.profile!);
+        if (!saved) return withoutSession();
+        const usable = !saved.revoked && saved.session && activeEnvironment ? sessionForOrigin(rootDir, saved, activeEnvironment, envOrigin) : undefined;
+        if (saved.expired || (!saved.revoked && !saved.session) || (usable && !usable.signal)) {
+          // A session saved without its sign cannot be confirmed later, so it is renewed.
+          try { protectedAction(() => appService.expireProfileSession(appProject.project_id, args.profile!)); } catch { /* qap_start checks it again. */ }
+          return endedSession(moduleName, environment, args.profile!, rootDir);
+        }
+        if (!saved.revoked && !usable) return withoutSession();
+      } else if (args.headed || accesses.length > 0) return withoutSession();
     }
 
     const staticAuths = this.options.testAuthorizations ?? [];
@@ -923,19 +942,11 @@ export class TestHandler implements IMcpToolHandler {
       if (!envOrigin || !appProject || !appService || !bound || !admitted) {
         return result({ status: 'blocked', code: 'execution_authorization_required' }, true);
       }
-      const accesses = appSnapshot?.profiles.filter(profile => profile.env_id === activeEnvironment?.env_id) ?? [];
       if (withSession) {
         const saved = appService.readProfileSession(appProject.project_id, args.profile!);
         session = saved && activeEnvironment && admittedLoginId ? sessionForOrigin(rootDir, saved, activeEnvironment, envOrigin) : undefined;
       }
-      if (!session && (args.headed || args.profile || lifecycle.session?.auth?.required || accesses.length > 0)) {
-        const usable = accesses.filter(profile => profile.status !== 'revoked').map(profile => profile.label);
-        return result({ status: 'blocked', code: 'structural_session_unavailable', downgraded_to_anonymous: false, module: moduleName,
-          message: args.headed ? 'Las pruebas con una sesión guardada no se ejecutan con la ventana del navegador a la vista.'
-            : args.profile ? 'No hay una sesión guardada de ese acceso para la dirección exacta de este sistema.'
-              : 'Este sistema pide acceso. Indica en profile con cuál se ejecuta la prueba.',
-          ...(usable.length && !args.profile ? { accesos: usable } : {}), desbloquear_con: args.profile && !args.headed ? 'qap_start' : 'qap_test' }, true);
-      }
+      if ((!session?.signal) && (args.headed || args.profile || lifecycle.session?.auth?.required || accesses.length > 0)) return withoutSession();
       if (session) {
         if (![...snapshotMap.values()].every(testCase => runsWithSession(testCase, envOrigin))) {
           return result({ status: 'blocked', code: 'session_case_not_allowed', module: moduleName, desbloquear_con: 'qap_plan',
@@ -1025,8 +1036,8 @@ export class TestHandler implements IMcpToolHandler {
         // Only the sanitized steps are kept: no image, video, trace or page text.
         interactiveReadOnly: true, structuralNavigationUrls: structuralUrls, structuralScope: true,
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
-      } : session && envOrigin ? {
-        readOnlyOrigin: envOrigin, privateSession: { onEnded: () => { sessionEnded = true; } },
+      } : session?.signal && envOrigin ? {
+        readOnlyOrigin: envOrigin, privateSession: { signal: session.signal, onEnded: () => { sessionEnded = true; } },
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),

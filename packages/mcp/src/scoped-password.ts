@@ -203,7 +203,7 @@ export async function authenticateScopedPassword(
   profile.verified_at = new Date().toISOString();
   profile.verified_route = captured.verificationPath;
   attempts.accepted();
-  service.saveProfileSession(projectId, row.profile_id, captured.state, { verifiedAt: profile.verified_at });
+  service.saveProfileSession(projectId, row.profile_id, { ...captured.state, ...(captured.signal ? { signal: captured.signal } : {}) }, { verifiedAt: profile.verified_at });
   persist();
     if (row.credential_ref_key && row.credential_ref_key !== temporaryAccount &&
         (row.credential_ref_key !== account || row.status !== 'pending')) {

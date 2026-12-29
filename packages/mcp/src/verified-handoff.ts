@@ -1,5 +1,5 @@
-import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, restrictChromiumPage, SIGN_IN_BROWSER_ARGS,
-  type AutoLoginFailureReason, type AuthCredentials, type StorageState } from '@qap/auth';
+import { authBrowserDiagnosticsEnabled, executeAutoLogin, fillLoginInput, InteractiveLoginRequired, ownSignal, readPublicMarks, readSessionSignal, restrictChromiumPage, SIGN_IN_BROWSER_ARGS,
+  type AutoLoginFailureReason, type AuthCredentials, type SessionSignal, type StorageState } from '@qap/auth';
 import { isAuthPath, launchOwnBrowser, restoreTabStorage, type AuthProfile, type TabStorage } from '@qap/shared';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
@@ -217,8 +217,9 @@ export function captureVerifiedPassword(
   { origin, loginUrl, timeoutMs, verificationUrl, selector }: Omit<HandoffRequest, 'verificationUrl' | 'selector'> &
     { verificationUrl?: string; selector?: string },
   profile: AuthProfile, credentials: AuthCredentials, signal: AbortSignal, onSubmit?: () => void,
-): Promise<CaptureResult & { verificationPath?: string }> {
+): Promise<CaptureResult & { verificationPath?: string; signal?: SessionSignal }> {
   let verificationPath: string | undefined;
+  let sign: SessionSignal | undefined;
   return withHeadlessBrowser({ timeoutMs }, signal, async (browser, restart) => {
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
     let landing: string | undefined;
@@ -269,8 +270,20 @@ export function captureVerifiedPassword(
     if (signedIn === undefined) {
       return { code: 'authentication_required', failureReason: 'verification_route_unavailable', ...(sessionCheck ? { sessionCheck } : {}) };
     }
-    return signedIn ? { state } : { code: 'authentication_required', failureReason: 'session_rejected_on_verification_route' };
-  }).then(result => result.state ? { ...result, verificationPath } : result);
+    if (!signedIn) return { code: 'authentication_required', failureReason: 'session_rejected_on_verification_route' };
+    // Kept with the session, to know later whether it is still open.
+    const visit = async <T>(session: StorageState | undefined, look: (page: Page) => Promise<T>): Promise<T> => {
+      restart();
+      const { context: tab, page } = await isolatedPage(browser, origin, session, true);
+      try { return await look(page); } finally { await tab.close().catch(() => undefined); }
+    };
+    const look = () => visit(state, page => readSessionSignal(page, { url: request.verificationUrl, selector: request.selector }));
+    let seen = await look();
+    if (seen.status === 'unknown') seen = await look();
+    if (seen.status !== 'open') return { code: 'authentication_required', failureReason: 'verification_route_unavailable' };
+    sign = ownSignal(seen.signal, await visit(undefined, page => readPublicMarks(page, [request.verificationUrl, new URL('/', origin).href, loginUrl])));
+    return { state };
+  }).then(result => result.state ? { ...result, verificationPath, signal: sign } : result);
 }
 
 /** Follows the entry page to the visible password field. Reads only, and stays in the same origin. */
