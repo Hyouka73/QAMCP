@@ -161,6 +161,7 @@ export class ClientElicitationTestAuthorizer implements ITestAuthorizer {
       ...(request.profileLabel ? ['Acceso: ' + request.profileLabel] : []),
       '',
       'Las pruebas abren páginas, esperan y comprueban lo que muestran. No permite crear, modificar, borrar, pagar ni enviar.',
+      ...(request.profileLabel ? ['QAP guarda en esta carpeta una imagen de cada pantalla con los datos tapados.'] : []),
       'Vale solo para esta sección, carpeta, sistema y acceso, hasta que lo quites.',
     ].join('\n'), signal);
     authorizationDiagnostic('test_execution_consent', { outcome: response.outcome, reason: response.reason });

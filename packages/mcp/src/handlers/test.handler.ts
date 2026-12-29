@@ -16,8 +16,11 @@ import {
   isPostCommitPublicationError,
   type ProvisionalExecution,
   type ProvisionalMcpFinalization,
+  type CoveredImages,
   type PlaywrightRunnerOptions,
 } from '@qap/playwright-runner';
+import { CoveredCamera } from '@qap/playwright-adapter';
+import type { Page } from 'playwright-core';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import {
@@ -42,6 +45,8 @@ import {
   type StateDependencies,
 } from './state-services.js';
 import { planBudget, verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
+import { keepDiscoveryOutOfGit } from '../application/discovery-images.js';
+import { projectRedaction } from '../chat-access.js';
 import { runsWithSession, sessionForOrigin } from '../application/session-run.js';
 import { evaluateFixtureEffect, hasPhysicalVerdictEvidence, isInternallyConsistentExecution } from './execution-evidence.js';
 
@@ -58,6 +63,13 @@ const endedSession = (module: string, environment: string, profile: string, targ
   message: 'La sesión guardada caducó. La prueba queda bloqueada, no fallida, y no se guardó ningún resultado.',
   desbloquear_con: 'qap_start', siguiente_accion: { tipo: 'trabajo', tool: 'qap_start', parametros: { targetPath },
     descripcion: 'QAP renueva el acceso una sola vez con la contraseña guardada. Después repite la prueba una vez.' } }, true);
+
+/** How many screens have their covered image, and how many could not be covered. */
+function coveredImages(execution: ExecutionResult): Record<string, unknown> {
+  const steps = execution.cases.flatMap(item => item.steps ?? []);
+  const guardadas = steps.filter(step => step.screenshot).length;
+  return { capture: guardadas ? 'covered' : 'suppressed', imagenes: { guardadas, sin_guardar: steps.filter(step => step.artifact_error).length } };
+}
 
 const STRUCTURAL_ASSERTIONS = new Set(['visible', 'not_visible', 'exists', 'not_exists']);
 const READ_ONLY_STEPS = new Set(['navigate', 'waitFor', 'assert', 'screenshot', 'capture']);
@@ -1012,6 +1024,10 @@ export class TestHandler implements IMcpToolHandler {
     const browserMode = args.headed === true ? 'headed' : 'headless';
     let unevaluatedScript = false;
     let sessionEnded = false;
+    // Without the list of passwords to hide there are no images.
+    const redact = session && appService && appProject ? await projectRedaction(appService, appProject.project_id, rootDir).catch(() => undefined) : undefined;
+    const camera = (page: Page): CoveredImages => redact ? new CoveredCamera(page, envOrigin!, redact) : { opened: () => undefined, take: () => Promise.resolve(undefined) };
+    if (session) keepDiscoveryOutOfGit(rootDir);
     const runnerOptions: PlaywrightRunnerOptions = {
       projectRoot: rootDir,
       environment,
@@ -1037,7 +1053,7 @@ export class TestHandler implements IMcpToolHandler {
         interactiveReadOnly: true, structuralNavigationUrls: structuralUrls, structuralScope: true,
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : session?.signal && envOrigin ? {
-        readOnlyOrigin: envOrigin, privateSession: { signal: session.signal, onEnded: () => { sessionEnded = true; } },
+        readOnlyOrigin: envOrigin, privateSession: { signal: session.signal, onEnded: () => { sessionEnded = true; }, camera },
         recordVideo: false, recordTrace: false, captureFocusedOnAssert: false,
       } : appProject && envOrigin ? { readOnlyOrigin: envOrigin } : {}),
       ...(attemptId ? { attemptId } : {}),
@@ -1629,7 +1645,7 @@ export class TestHandler implements IMcpToolHandler {
     // 11. Final Structured MCP Response (Distinguishing PASS, FAIL, PARTIAL)
     return result({
       status: executionResult.result === 'passed' ? 'success' : 'completed',
-      ...(session ? { capture: 'suppressed' } : {}),
+      ...(session ? coveredImages(executionResult) : {}),
       ...(fixture ? { functional_verdict: executionResult.result === 'passed' ? 'pass' : 'fail',
         scope: 'functional_effect', evidence: 'assertion_timeline' } : {}),
       result: executionResult.result,

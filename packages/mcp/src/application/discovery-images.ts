@@ -5,7 +5,7 @@ import { imageFolder, type DiscoveryDossierCanonical } from './discovery-dossier
 import { atomicWritePrivateFile, resolveContainedPath } from './safe-storage.js';
 
 const IMAGES = '.qa/discovery/imagenes';
-const IGNORED = ['discovery/', 'observaciones/'];
+const IGNORED = ['discovery/', 'observaciones/', 'runtime/'];
 
 /** What is explored describes a system of the person: it stays on this machine, also in projects created before this rule. */
 export function keepDiscoveryOutOfGit(root: string): void {

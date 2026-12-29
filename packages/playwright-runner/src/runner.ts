@@ -99,6 +99,9 @@ export function isUrlAllowedByPolicy(urlStr: string, allowedOrigins: string[]): 
   return false;
 }
 
+/** Images with the data of the page covered. `take` leaves the page of no use, so it is the last thing that is done with it. */
+export interface CoveredImages { opened(): void; take(): Promise<Buffer | undefined> }
+
 export interface PlaywrightRunnerOptions extends TestOptions {
   fail_fast?: boolean;
   /** Override opcional para pruebas: si se pasa, se usa en vez de cargar vía FileSystemStorage. */
@@ -123,10 +126,10 @@ export interface PlaywrightRunnerOptions extends TestOptions {
   /** Exact origin and GET/HEAD transport for an evidenced canonical read-only run. */
   readOnlyOrigin?: string;
   /**
-   * A run with the saved session of a person, in `readOnlyOrigin`. Keeps the steps and their result, never an image, a video, a trace or
-   * the text of a page. If the session ends, nothing else runs.
+   * A run with the saved session of a person, in `readOnlyOrigin`. Keeps the steps and their result, never a video, a trace or the
+   * text of a page. `camera` gives one covered image of each screen, or nothing. If the session ends, nothing else runs.
    */
-  privateSession?: { signal: SessionSignal; onEnded: () => void };
+  privateSession?: { signal: SessionSignal; onEnded: () => void; camera?: (page: Page) => CoveredImages };
   /** Pathnames that an exploration noted as actions. Pages with these or other action addresses are never opened. */
   actionPathnames?: readonly string[];
   verifiedSession?: { state: StorageState; verificationUrl: string; selector: string };
@@ -585,6 +588,35 @@ export class PlaywrightRunner implements IRunner {
       const watch = options.privateSession && options.readOnlyOrigin ? new SessionWatch(page, options.readOnlyOrigin) : undefined;
       let sessionEnded = false;
       let sessionUnknown = false;
+      const camera = watch ? options.privateSession?.camera?.(page) : undefined;
+      let covered = false;
+      type Entry = { screenshot?: string | null; artifact_error?: string | null } | undefined;
+      const note = (entries: Entry[], message: string) => { for (const entry of entries) if (entry) entry.artifact_error = message; };
+      /** The screen as the last step left it. It never changes the verdict: without a safe image, the step says so. */
+      const picture = async (entries: Entry[], shots: string[]) => {
+        if (!camera || covered || !entries[0]) return;
+        covered = true;
+        try {
+          const image = await watch!.ended(false) || new URL(page.url()).origin !== options.readOnlyOrigin ? undefined : await camera.take();
+          if (!image) { note(entries, 'No se guardó la imagen: no se pudo asegurar que todos los datos quedaran tapados.'); return; }
+          ensureConfinedDir(artifactRoot, runtimeArtifactsDirRel);
+          const file = `${runtimeArtifactsDirRel}/pantalla-${allScreenshots.length + 1}.png`;
+          fs.writeFileSync(resolveConfinedArtifactPath(artifactRoot, file), image, { flag: 'wx', mode: 0o600 });
+          for (const entry of entries) if (entry) entry.screenshot = file;
+          shots.push(file);
+          allScreenshots.push(file);
+        } catch { note(entries, 'No se guardó la imagen: no se pudo tomar.'); }
+      };
+      /** Before leaving a screen. The next one always starts in a page that was not covered. */
+      const leave = async (next: string | undefined, entries: Entry[], shots: string[]) => {
+        if (!camera) return;
+        const [here, there] = [page.url(), next ?? ''].map(url => url.split('#')[0]);
+        if (!covered && here === there && next?.includes('#')) note(entries, 'No se guardó la imagen: el paso siguiente sigue en la misma pantalla.');
+        else await picture(entries, shots);
+        if (covered) await page.goto('about:blank').catch(() => undefined);
+        covered = false;
+        camera.opened();
+      };
       if (options.readOnlyOrigin) await restrictChromiumPage(page, options.readOnlyOrigin, true, undefined, refusesPage, false, watch?.refuses, watch?.closedSocket);
       if (options.interactiveReadOnly) {
         const [origin] = options.allowedOrigins ?? [];
@@ -751,7 +783,10 @@ export class PlaywrightRunner implements IRunner {
             if (options.interactiveReadOnly && step.type !== 'navigate' && step.type !== 'assert') {
               throw new Error('Paso fuera de la politica de observacion.');
             }
-            if (step.type === 'navigate') watch?.opening();
+            if (step.type === 'navigate') {
+              await leave(step.url, [stepTrace.at(-1), stepTrace.length ? attemptTimeline.at(-1) : undefined], caseScreenshots);
+              watch?.opening();
+            }
             const stepRes = await this.executeStep(page, step, screenshotsDir, contextVariables, {
               caseId,
               stepIndex: sIdx,
@@ -859,6 +894,8 @@ export class PlaywrightRunner implements IRunner {
               ...(stepRes?.artifact_error ? { artifact_error: stepRes.artifact_error } : {}),
             });
           }
+          // Before asking for the session, which leaves this screen.
+          await picture([stepTrace.at(-1), attemptTimeline.at(-1)], caseScreenshots);
           await askSession();
           if (sessionEnded || sessionUnknown) throw new Error(sessionEnded ? SESSION_ENDED : SESSION_UNKNOWN);
           totalPassed++;
@@ -867,10 +904,12 @@ export class PlaywrightRunner implements IRunner {
           // A step taken from another case only prepares this one: if it does not work, nothing was tested.
           const priorCase = testCase?.steps[activeStepIndex]?.prior_case;
           const answered = watch?.status ?? 0;
+          const shown: NonNullable<Entry> = {};
           if (watch) {
             // Before the page changes again. The session is asked first, because the rest may be its consequence.
             const refused = watch.stopped;
             sessionEnded ||= !sessionUnknown && await watch.ended(true);
+            if (!sessionEnded && !options.signal?.aborted && activeStepType !== 'navigate') await picture([shown], caseScreenshots);
             if (!sessionEnded) await askSession();
             if (sessionEnded) options.privateSession?.onEnded();
             stopped = sessionEnded ? SESSION_ENDED : sessionUnknown ? SESSION_UNKNOWN : options.signal?.aborted ? 'Ejecución cancelada por AbortSignal'
@@ -986,6 +1025,8 @@ export class PlaywrightRunner implements IRunner {
               : {}),
             ...(failureArtifactError ? { artifact_error: failureArtifactError } : {}),
           });
+
+          for (const entry of [stepTrace.at(-1), attemptTimeline.at(-1)]) if (entry) Object.assign(entry, shown);
 
           const classified = classifyError(err);
           failureType = classified.category;
