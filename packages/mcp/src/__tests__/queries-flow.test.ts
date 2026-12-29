@@ -131,6 +131,10 @@ describe('consultas que viajan como envío', { timeout: 120_000 }, () => {
     const log = new OperationLog(host);
     try { expect(log.notes(scope())).toMatchObject([{ que: 'consulta', direccion: '/contratos/lista', respuesta: 200 }]); } finally { log.close(); }
     for (const secret of ['secretisimo', '77123', TOKEN]) expect(onDisk() + JSON.stringify([forms, end, await permissions({ accion: 'consultar' })])).not.toContain(secret);
+    // El registro se ve en el chat, también después de retirar el permiso.
+    const record = { consultas_que_viajan_como_envio: { registro_de_envios: [{ que: 'consulta', direccion: '/contratos/lista', respuesta: 200 }] } };
+    expect(await permissions({ accion: 'consultar' })).toMatchObject(record);
+    expect(await permissions({ accion: 'retirar_consultas' })).toMatchObject(record);
     // La clave está en el almacén del sistema, no en la carpeta.
     expect(secrets.size).toBe(1);
     expect(onDisk()).not.toContain([...secrets.values()][0].password);

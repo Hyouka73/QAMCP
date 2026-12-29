@@ -1,10 +1,11 @@
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 
+import { OperationLog } from '../effects/operation-log.js';
 import { ANSWER_TIMEOUT_MS } from '../roles/chat-test-authorizer.js';
 import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
 
-import { queriesProblem } from './query-gate.js';
+import { queriesEnabled, queriesProblem } from './query-gate.js';
 import type { QueryGrant } from './query-grant.js';
 
 type Answer = Record<string, unknown> & { readonly status: 'ok' | 'blocked' };
@@ -23,13 +24,22 @@ function describe(item: QueryGrant): string {
   return `${item.address} (${details.join('; ')})`;
 }
 
-export async function listQueries(store: PermissionStore, scope: PermissionScope): Promise<Record<string, unknown>> {
+/** Cada envío que salió, con su respuesta y sin valores. Sigue a la vista después de retirar el permiso. */
+function sentQueries(store: PermissionStore, scope: PermissionScope): Array<Record<string, unknown>> {
+  const log = new OperationLog(store.location);
+  try { return log.notes(scope).filter(item => item.que === 'consulta' && item.cuenta === scope.account).slice(-50); } finally { log.close(); }
+}
+
+export async function listQueries(store: PermissionStore, scope: PermissionScope, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, unknown>> {
   const all = await store.queries(scope);
-  if (!all.length) return {};
+  const enabled = queriesEnabled(scope.origin, env);
+  if (!all.length && !enabled) return {};
+  let sent: Record<string, unknown> = {};
+  if (enabled) try { sent = { registro_de_envios: sentQueries(store, scope) }; } catch { sent = { aviso: 'No se pudo leer el registro de envíos.' }; }
   return { consultas_que_viajan_como_envio: {
     aceptadas: all.filter(item => item.accepted).map(item => ({ consulta: item.queryId, que: describe(item), hasta: new Date(item.expiresAt).toISOString(), enviadas: item.sent,
       ...(item.fingerprints.length ? {} : { aviso: 'Empezará a valer en la próxima exploración. Si QAP se reinició desde que se propuso, hay que explorar y preguntar otra vez.' }) })),
-    por_preguntar: all.filter(item => !item.accepted).length } };
+    por_preguntar: all.filter(item => !item.accepted).length, ...sent } };
 }
 
 interface Question {
