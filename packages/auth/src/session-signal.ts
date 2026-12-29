@@ -8,14 +8,28 @@ export interface SessionSignal {
   readonly url: string;
   readonly selector: string;
   readonly marks: readonly string[];
-  /** It already looked like an ended session, or was refused some of its data, with the session just opened. */
-  readonly notice: boolean;
+  /** What it already said about sessions, and whether it was refused some of its data, with the session just opened. */
+  readonly notices: readonly string[];
   readonly refused: boolean;
 }
 export type SignalResult = { readonly status: 'open'; readonly signal: SessionSignal } | { readonly status: 'closed' | 'unknown' };
 
 const LOCKED = 'input[type="password"]:visible, input[autocomplete="current-password"]:visible, input[autocomplete="one-time-code"]:visible, iframe[src*="captcha" i]:visible';
-const NOTICE = /\b(?:sesi[oó]n|session|p[aá]gina|page)\b.{0,40}\b(?:expir(?:[oó]|ad[ao]|ed)|caduc(?:[oó]|ad[ao])|termin(?:[oó]|ad[ao])|finaliz(?:[oó]|ad[ao])|cerrad[ao]|vencid[ao]|venci[oó]|timed out|ended)(?![\p{L}])/iu;
+const ENDS = '(?![\\p{L}])';
+const SESSION = '(?<![\\p{L}])(?:sesi[oó]n|session)(?:\\s+(?:de\\s+usuario|ya|se|ha|has|fue|est[aá]|is|was))*\\s+';
+const phrase = (...parts: string[]) => new RegExp(parts.map(part => `(?:${part})${ENDS}`).join('|'), 'giu');
+/** "Sesión de caja cerrada" is about something else, so nothing may come between the session and what happened to it. */
+const ENDED = phrase(
+  `${SESSION}(?:expir[oó]|expirad[ao]|expired|caduc[oó]|caducad[ao]|timed\\s+out)`,
+  `(?<![\\p{L}])(?:tu|su|your)\\s+${SESSION}(?:termin[oó]|terminad[ao]|finaliz[oó]|finalizad[ao]|cerr[oó]|cerrad[ao]|venci[oó]|vencid[ao]|ended|closed)`,
+  '(?<![\\p{L}])(?:p[aá]gina|page)(?:\\s+(?:ya|ha|has))*\\s+(?:expir[oó]|expirad[ao]|expired|caduc[oó]|caducad[ao])',
+  '(?<![\\p{L}])vuelv[ae]\\s+a\\s+(?:identificar(?:te|se)|autenticar(?:te|se)|iniciar\\s+(?:tu\\s+|su\\s+)?sesi[oó]n(?!\\s+de\\s))',
+  '(?<![\\p{L}])inici(?:a|e|ar)\\s+(?:tu\\s+|su\\s+)?sesi[oó]n\\s+(?:de\\s+nuevo|nuevamente|otra\\s+vez|para\\s+continuar)',
+  '(?<![\\p{L}])(?:debes?|necesitas?|tienes?\\s+que)\\s+(?:volver\\s+a\\s+)?(?:iniciar\\s+sesi[oó]n(?!\\s+de\\s)|identificar(?:te|se)|autenticar(?:te|se))',
+  '(?<![\\p{L}])(?:(?:log|sign)\\s+in\\s+(?:again|to\\s+continue)|please\\s+(?:log|sign)\\s+in|re-?authenticate)');
+const SIGN_IN = phrase('(?<![\\p{L}])inici(?:a|e|ar)\\s+(?:tu\\s+|su\\s+)?sesi[oó]n(?!\\s+de\\s)', '(?<![\\p{L}])(?:identif[ií](?:cate|quese)|autent[ií](?:cate|quese))', '(?<![\\p{L}])(?:log|sign)\\s+in');
+/** It may be about the session of the person or about another one. */
+const PERHAPS = phrase(`${SESSION}(?:termin[oó]|terminad[ao]|finaliz[oó]|finalizad[ao]|cerr[oó]|cerrad[ao]|venci[oó]|vencid[ao]|ended|closed)`);
 /** What a page shows to move around in it. A number may be a record, which comes and goes. */
 const NAMES = `(() => {
   const seen = element => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility === 'visible'; };
@@ -25,7 +39,10 @@ const NAMES = `(() => {
   for (const item of document.querySelectorAll('button, summary, h1, h2, [role=button], [role=menuitem], [role=tab], nav li')) if (seen(item)) found.add('t ' + item.textContent.trim().replace(/\\s+/g, ' ').slice(0, 80));
   const text = (document.body?.innerText ?? '').slice(0, 20000), names = [...found].filter(name => name.length > 3 && !/\\d/.test(name)).slice(0, 80);
   names.push('x ' + text.replace(/[\\d\\s]+/g, ' ').trim());
-  return { names, text };
+  // What is over the page: a declared dialog, or whatever floats in the middle of it.
+  const over = [...document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')].filter(seen);
+  for (let item = document.elementFromPoint(innerWidth / 2, innerHeight / 2); item && item !== document.body; item = item.parentElement) if (getComputedStyle(item).position === 'fixed') over.push(item);
+  return { names, text, over: over.map(item => item.innerText ?? '').join('\\n').slice(0, 5000) };
 })()`;
 const marksOf = (names: readonly string[]): string[] => names.map(name => createHash('sha256').update(name).digest('hex').slice(0, 16));
 
@@ -52,23 +69,43 @@ const samePath = (left: string, right: string) => {
   return new URL(left).origin === new URL(right).origin && path(left) === path(right);
 };
 
-/** Half of what was there is enough: a page changes with its data. Nothing in common means that it is another page. */
-const matches = (now: SessionSignal, saved: SessionSignal): boolean => {
-  const present = new Set(now.marks);
-  const common = saved.marks.filter(mark => present.has(mark)).length;
-  return common * 2 >= saved.marks.length && (saved.notice || !now.notice) && (saved.refused || !now.refused);
-};
+/** What a page says about sessions. `ended`: that this one is over. `perhaps`: something that needs more than words. */
+export function sessionNotices(text: string, over = ''): { readonly ended: string[]; readonly perhaps: string[] } {
+  const found = (source: string, ...patterns: RegExp[]) => marksOf([...new Set(patterns.flatMap(pattern => [...source.matchAll(pattern)].map(([words]) => words.toLowerCase().replace(/\s+/g, ' '))))]);
+  return { ended: [...new Set([...found(text, ENDED), ...found(over, ENDED, SIGN_IN)])], perhaps: found(text, PERHAPS, SIGN_IN) };
+}
+
+interface Sight { readonly marks: readonly string[]; readonly ended: readonly string[]; readonly perhaps: readonly string[]; readonly refused: boolean; readonly denied: boolean }
+/**
+ * Half of what was there is enough: a page changes with its data. Nothing in common means that it is another page.
+ * A doubt is not an ended session, but it is not an open one either.
+ */
+export function judgeSession(now: Sight, saved: SessionSignal): SignalResult['status'] {
+  const present = new Set(now.marks), before = new Set(saved.notices);
+  const isNew = (mark: string) => !before.has(mark);
+  if (saved.marks.filter(mark => present.has(mark)).length * 2 < saved.marks.length) return 'closed';
+  if (now.ended.some(isNew) || (now.refused && !saved.refused)) return 'closed';
+  return now.perhaps.some(isNew) || (now.denied && !saved.refused) ? 'unknown' : 'open';
+}
 
 /**
  * Opens that page again. With `saved`, it is open only if it is the page that was seen when the session was saved. A system that does
- * not answer proves nothing: the result is unknown.
+ * not answer proves nothing: the result is unknown. It has to stay open for `steadyMs`: some pages keep their menu and ask to sign in
+ * seconds later. One that takes longer than that is not noticed here.
  */
-export async function readSessionSignal(page: Page, target: Pick<SessionSignal, 'url' | 'selector'>, saved?: SessionSignal, waitMs = 10_000): Promise<SignalResult> {
+export async function readSessionSignal(page: Page, target: Pick<SessionSignal, 'url' | 'selector'>, saved?: SessionSignal, waitMs = 10_000, steadyMs = 6_000): Promise<SignalResult> {
   // Nothing tells that page from one that anybody can see.
   if (saved && !saved.marks.length) return { status: 'unknown' };
-  let refused = false;
+  let refused = false, forbidden = 0, given = 0;
   const listen = (response: { status(): number; request(): { resourceType(): string } }) => {
-    try { if ([401, 403, 419, 440].includes(response.status()) && ['xhr', 'fetch'].includes(response.request().resourceType())) refused = true; } catch { /* Dropped by the page. */ }
+    try {
+      if (!['xhr', 'fetch'].includes(response.request().resourceType())) return;
+      const status = response.status();
+      if ([401, 419, 440].includes(status)) refused = true;
+      // A single datum may be forbidden to this access. All of them is something else.
+      else if (status === 403) forbidden++;
+      else if (status < 300) given++;
+    } catch { /* Dropped by the page. */ }
   };
   try {
     // From an empty page: otherwise what the last screen still asks for would be taken for an answer of this one.
@@ -79,16 +116,22 @@ export async function readSessionSignal(page: Page, target: Pick<SessionSignal, 
     if (!response.ok()) return { status: 'closed' };
     await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
     const marker = (target.selector === 'body' ? page.locator('body :visible') : page.locator(target.selector)).first();
-    for (const deadline = Date.now() + waitMs; ; await page.waitForTimeout(250)) {
+    let since: number | undefined;
+    for (const deadline = Date.now() + waitMs + (saved ? steadyMs : 0); ; await page.waitForTimeout(250)) {
       const late = Date.now() >= deadline;
       // The page may be replacing itself at this moment.
       const looked = await (async () => {
         if (!samePath(page.url(), target.url) || await page.locator(LOCKED).count() || !await marker.isVisible()) return undefined;
-        const { names, text } = await page.evaluate<{ names: string[]; text: string }>(NAMES);
-        return { url: target.url, selector: target.selector, marks: marksOf(names), notice: NOTICE.test(text), refused };
+        const { names, text, over } = await page.evaluate<{ names: string[]; text: string; over: string }>(NAMES);
+        return { marks: marksOf(names), ...sessionNotices(text, over), refused, denied: forbidden > 0 && !given };
       })().catch((error: unknown) => { if (late) throw error; return undefined; });
-      if (looked && (!saved || matches(looked, saved))) return { status: 'open', signal: looked };
-      if (late) return { status: 'closed' };
+      const status = !looked ? 'closed' : saved ? judgeSession(looked, saved) : 'open';
+      if (status !== 'open') since = undefined; else since ??= Date.now();
+      if (looked && since !== undefined && (!saved || Date.now() - since >= steadyMs)) {
+        return { status: 'open', signal: { url: target.url, selector: target.selector, marks: looked.marks, notices: [...looked.ended, ...looked.perhaps], refused: looked.refused || looked.denied } };
+      }
+      // Open only at the last moment is not enough to say so.
+      if (late) return { status: status === 'open' ? 'unknown' : status };
     }
   } catch { return { status: 'unknown' }; }
   finally { page.off('response', listen); }

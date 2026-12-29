@@ -9,10 +9,10 @@ const STEPS = new Set(['navigate', 'waitFor', 'assert', 'screenshot']);
 
 /** Without it nobody can tell later whether the session is still open. */
 function signalOf(value: unknown, origin: string): SessionSignal | undefined {
-  const { url, selector, marks, notice, refused } = (value ?? {}) as Partial<SessionSignal>;
+  const { url, selector, marks, notices, refused } = (value ?? {}) as Partial<SessionSignal>;
   try {
-    return new URL(url ?? '').origin === origin && typeof selector === 'string' && Array.isArray(marks) && marks.every(mark => typeof mark === 'string')
-      ? { url: url!, selector, marks, notice: notice === true, refused: refused === true } : undefined;
+    return new URL(url ?? '').origin === origin && typeof selector === 'string' && [marks, notices].every(list => Array.isArray(list) && list.every(mark => typeof mark === 'string'))
+      ? { url: url!, selector, marks: marks!, notices: notices!, refused: refused === true } : undefined;
   } catch { return undefined; }
 }
 

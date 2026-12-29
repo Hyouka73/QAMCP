@@ -36,6 +36,7 @@ describe('una ejecución con la sesión guardada de una persona', () => {
       if (url === '/login') { html('<form><input type="password"></form>'); return; }
       if (url === '/rota') { html('<h1>Error</h1>', 500); return; }
       if (url === '/inicio' && down) { html('<h1>Error</h1>', 503); return; }
+      if (url.startsWith('/dato/')) { response.writeHead(url.endsWith('bien') ? 200 : 403).end('1'); return; }
       if (ending && !alive) { html(ending[1], ending[0]); return; }
       if (!alive || !request.headers.cookie?.includes(SECRET)) {
         if (url.startsWith('/api')) response.writeHead(401).end(); else html('', 302, { location: '/login' });
@@ -62,7 +63,7 @@ describe('una ejecución con la sesión guardada de una persona', () => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? files(path) : `${name}\n${readFileSync(path, 'latin1')}\n${readFileSync(path, 'utf8')}`;
   }).join('\n');
-  const signal = () => ({ url: `${base}/inicio`, selector: 'body', notice: false, refused: false,
+  const signal = () => ({ url: `${base}/inicio`, selector: 'body', notices: [], refused: false,
     marks: [createHash('sha256').update(`t Ficha de ${PERSON}`).digest('hex').slice(0, 16)] });
   const run = async (...cases: TCStep[][]) => {
     const onEnded = vi.fn();
@@ -108,6 +109,8 @@ describe('una ejecución con la sesión guardada de una persona', () => {
     ['un acceso que pide primero el usuario', 200, '<form><input name="usuario"><button>Siguiente</button></form>'],
     ['un aviso de sesión terminada', 200, '<h1>Tu sesión expiró</h1>'],
     ['un aviso que deja el menú a la vista', 200, `<h1>Ficha de ${PERSON}</h1><p>Tu sesión ha caducado</p>`],
+    ['el menú de siempre, que a los 4 s lleva al acceso', 200, `<h1>Ficha de ${PERSON}</h1><script>setTimeout(() => { location.href = '/login'; }, 4000)</script>`],
+    ['el menú de siempre, que a los 1,5 s pide entrar en una ventana encima', 200, `<h1>Ficha de ${PERSON}</h1><script>setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:#fff"><button>Iniciar sesión</button></div>'); }, 1500)</script>`],
     ['403', 403, '<h1>Sin permiso</h1>'], ['419', 419, '<h1>Página vencida</h1>'],
   ])('con la sesión terminada y %s en la misma dirección, no aprueba ni falla', async (_name, status, body) => {
     ending = [status, body];
@@ -118,6 +121,14 @@ describe('una ejecución con la sesión guardada de una persona', () => {
     expect(result.cases.map(item => item.not_run_reason)).toEqual([expect.stringContaining('caducó'), expect.stringContaining('caducó')]);
     expect(onEnded).toHaveBeenCalledTimes(1);
     expect(seen.filter(line => line === 'GET /datos')).toHaveLength(1);
+  }, 60_000);
+
+  it('un dato prohibido o una sesión de caja cerrada no son una sesión caducada', async () => {
+    ending = [200, `<h1>Ficha de ${PERSON}</h1><p>Sesión de caja cerrada</p><script>for (const path of ['/bien', '/prohibido']) fetch('/dato' + path)</script>`];
+    alive = false;
+    const { result, onEnded } = await run([open('/datos'), check()]);
+    expect(result.summary).toMatchObject({ passed: 1, not_run: 0 });
+    expect(onEnded).not.toHaveBeenCalled();
   }, 60_000);
 
   it('si el sistema no responde al confirmar la sesión, bloquea sin darla por terminada', async () => {

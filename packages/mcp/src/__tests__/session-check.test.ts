@@ -81,7 +81,7 @@ it('la señal guardada no cuenta lo que también ve quien no ha entrado', async 
   let open = true;
   const { enter } = await system({ public: shared, panel: response => page(response, open ? inside : shared) });
   const result = await enter();
-  expect(result.signal).toMatchObject({ url: expect.stringMatching(/\/panel$/), notice: false, refused: false });
+  expect(result.signal).toMatchObject({ url: expect.stringMatching(/\/panel$/), notices: [], refused: false });
   expect(result.signal!.marks).toHaveLength(2);
   expect(JSON.stringify(result.signal)).not.toMatch(/Rosalba|creditos/);
   const browser = await chromium.launch();
