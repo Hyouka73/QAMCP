@@ -55,6 +55,12 @@ function safeNavigation(url: URL, allowed = (path: string) => addressRisk(path) 
   return !url.search && !path.includes('%') && allowed(path);
 }
 
+/** "app.js?1.3.8" and "app.css?v=20" are how a system tells the browser that a file changed. Anything else in there may be an order. */
+export function isVersion(search: string): boolean {
+  const value = /^\?(?:(?:v|ver|version|rev|r|t|ts|_|cb|h|hash|build)=)?([\w.-]{1,64})$/i.exec(search)?.[1];
+  return value !== undefined && /\d/.test(value) && !addressRisk('/' + value);
+}
+
 /** Same structure with every text passed through the redaction of the host. */
 function redacted<T>(value: T, redact: (text: string) => string): T {
   if (typeof value === 'string') return redact(value) as T;
@@ -287,7 +293,9 @@ export class BlackBoxCrawler {
               const reqUrl = parseUrl(req.url());
               // A background request may act as well: only page assets keep the narrower filter.
               const asset = ['script', 'stylesheet'].includes(req.resourceType()) && /\.(?:js|mjs|css)$/i.test(reqUrl.pathname);
-              if (reqUrl.origin === target.origin && safeNavigation(reqUrl, asset ? assetNameAllowed : path => !addressRisk(path))) {
+              const plain = new URL(reqUrl);
+              if (asset && isVersion(plain.search)) plain.search = '';
+              if (reqUrl.origin === target.origin && safeNavigation(plain, asset ? assetNameAllowed : path => !addressRisk(path))) {
                 const subCapture = await acquire(
                   reqUrl,
                   scope,
@@ -320,6 +328,12 @@ export class BlackBoxCrawler {
               }
             } catch {
               // Fall through to blocked abort below
+            }
+            // A page without part of its code may ask for nothing, and it would look like an empty section.
+            if (inventory && ['script', 'stylesheet'].includes(req.resourceType())) {
+              const file = new URL(req.url());
+              refused.add('GET', file.href, file.origin === target.origin ? 'parece_accion' : 'otro_dominio');
+              if (!result.warnings.includes('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST')) result.warnings.push('INVENTORY_RESOURCE_OUTSIDE_ALLOWLIST');
             }
           }
           if (inventory && req.isNavigationRequest() && req.frame() === page.mainFrame()) {
