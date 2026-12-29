@@ -15,7 +15,7 @@ import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectI
 import { currentInventory as inventoryInUse, unobservedCases } from '../application/observe-pending.js';
 import { knownFlows } from '../application/prior-cases.js';
 import { pendingConfirmations } from '../application/plan-from-inventory.js';
-import { readyCaseAction } from '../application/ready-cases.js';
+import { readyCaseAction, runProfile } from '../application/ready-cases.js';
 import { casesToAsk } from '../application/rule-questions.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
@@ -1173,10 +1173,9 @@ export class StatusHandler implements IMcpToolHandler {
     const pendingOracleCases = serviceCases.filter((c) => c.conformity_status === 'pending_oracle');
     const toObserve = unobservedCases(rootDir, pendingOracleCases, explored);
     const toAsk = casesToAsk(rootDir, pendingOracleCases, explored);
-    // With several accesses the person has to say which one, so none is chosen here.
-    const accesses = resumeSnapshot?.profiles.filter(item => item.env_id === resumeSnapshot.environment?.env_id && item.status !== 'revoked') ?? [];
-    const readyAction = currentPhase === 'WORKING' ? readyCaseAction(rootDir, serviceCases,
-      lifecycleState.session?.auth?.profile ?? (accesses.length === 1 ? accesses[0].label : undefined)) : undefined;
+    const readyAction = currentPhase === 'WORKING' ? readyCaseAction(rootDir, serviceCases, runProfile(resumeSnapshot, lifecycleState)) : undefined;
+    // A password that QAP keeps is enough to enter again: the person is not asked for it.
+    const renewable = resumeSnapshot?.profiles.find(item => item.profile_id === expiredProfile?.profile_id && item.status === 'expired' && item.login_mode === 'auto' && item.credential_ref_key);
     const observable = pendingOracleCases.some(item => wasExplored(item.observation.route));
     const recoverablePublications = activeAppProject && appService
       ? appService.listRecoverablePublications(activeAppProject.project_id)
@@ -1188,7 +1187,10 @@ export class StatusHandler implements IMcpToolHandler {
       .filter((m) => m.status === 'closed' || m.status === 'waived')
       .map((m) => m.key);
 
-    if (expiredProfile && browserCheck.disponible) {
+    if (renewable && browserCheck.disponible) {
+      guidance.siguiente_accion = { tipo: 'trabajo', tool: 'qap_start', parametros: { targetPath: rootDir },
+        descripcion: `La sesión de '${renewable.label}' caducó. QAP la renueva una sola vez con la contraseña guardada.` };
+    } else if (expiredProfile && browserCheck.disponible) {
       guidance.siguiente_accion = {
         tipo: 'decision',
         descripcion: `La sesión protegida de '${expiredProfile.label}' requiere revalidación; inicia sesión nuevamente sin degradar a anónimo.`,
@@ -1225,6 +1227,15 @@ export class StatusHandler implements IMcpToolHandler {
         tool: 'qap_plan',
         module: toAsk[0].module_key,
         parametros: { targetPath: rootDir, module: toAsk[0].module_key, case_workflow: { action: 'ask_rules' } },
+      };
+    } else if (guidance.siguiente_accion.tipo !== 'trabajo' && canonicalExecSummary && canonicalExecSummary.total_cases > 0 && currentPhase === 'WORKING') {
+      const { pass, fail, human_accepted: accepted } = canonicalExecSummary.counts;
+      const blocked = canonicalExecSummary.total_cases - pass - fail - accepted;
+      guidance.siguiente_accion = {
+        tipo: 'decision',
+        descripcion: `Ya se ejecutó lo aprobado. Cuenta el resultado con tus palabras: ${pass} aprobada(s), ${fail} fallida(s), ${blocked} sin veredicto. De cada fallida di qué se esperaba y qué se vio, y dónde están su informe y sus imágenes.${
+          pendingOracleCases.length ? ` Quedan ${pendingOracleCases.length} caso(s) sin regla: dilo sin llamarlos aprobados y pregunta juntas sus dudas.` : ''}`,
+        tool: 'qap_status',
       };
     } else if (guidance.siguiente_accion.tipo !== 'trabajo' && observable && currentPhase === 'WORKING') {
       guidance.siguiente_accion = {

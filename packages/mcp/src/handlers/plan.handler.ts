@@ -32,6 +32,7 @@ import {
   validateBase,
   type StateDependencies,
 } from './state-services.js';
+import { runAction, runProfile } from '../application/ready-cases.js';
 
 export interface PlanArguments {
   targetPath?: string;
@@ -1292,6 +1293,8 @@ export class PlanHandler implements IMcpToolHandler {
     // Formed before saving: a failure here must not come after the plan has changed.
     const planPath = `.qa/modules/${moduleName}/tests/plan.json`;
     const shownOrder = listedCases(orderedCaseIds);
+    const nextRun = appService && appProject ? runAction(rootDir, moduleName, appService.listServiceCases(appProject.project_id, moduleName),
+      runProfile(appService.resumeProject(appProject.project_id, { readOnly: true }), await storage.getLifecycleState())) : undefined;
     const reply = result({
       status: 'success',
       module: moduleName,
@@ -1309,7 +1312,7 @@ export class PlanHandler implements IMcpToolHandler {
       cases_fingerprint_version,
       persisted: true,
       plan_file: planPath,
-      siguiente_accion: { tipo: 'trabajo', tool: 'qap_test', module: moduleName, environment,
+      siguiente_accion: nextRun ? { ...nextRun, parametros: { ...nextRun.parametros, environment } } : { tipo: 'trabajo', tool: 'qap_test', module: moduleName, environment,
         descripcion: 'Ejecuta el plan con qap_test y la autorización de ejecución del host.' },
     });
 
