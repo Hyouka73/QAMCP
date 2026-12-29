@@ -44,7 +44,7 @@ it('authenticates a real local form with Chromium and stores the verified sessio
       resumeProject: () => ({ project: { application_id: 'app-1' } }),
       credentialProvider: { get: async (ref: { auth_profile_id: string }) => ({ password: ref.auth_profile_id === 'login-attempts' ? 'a'.repeat(64) : 'test-password' }), set: async (ref: { account: string }, value: unknown) => { secrets.set(ref.account, value); }, delete: async (ref: { account: string }) => secrets.delete(ref.account) },
       stageReplacedCredential: vi.fn(), reconcileReplacedCredentials: vi.fn(),
-      saveProfileSession: save,
+      saveProfileSession: save, prepareSessions: async () => undefined,
     } as unknown as QapApplicationService;
     const result = await authenticateScopedPassword(service, 'project-1', { name: 'qa', base_url: url, env_id: 'env-1', is_production: false } as EnvironmentRecord,
       dir, { profile: 'alice', method: 'auto' }, new AbortController().signal, () => true);

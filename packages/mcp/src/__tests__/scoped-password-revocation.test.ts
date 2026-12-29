@@ -43,7 +43,7 @@ describe('scoped password publication fence', () => {
         credentialProvider: provider,
         stageReplacedCredential: vi.fn(),
         reconcileReplacedCredentials: vi.fn(),
-        saveProfileSession: save,
+        saveProfileSession: save, prepareSessions: async () => undefined,
       } as unknown as QapApplicationService;
       capture.mockResolvedValue({ state: { cookies: [], origins: [] }, verificationPath: '/home' });
       const operation = authenticateScopedPassword(service, 'project-1', { name: 'qa', base_url: 'https://example.test', env_id: 'env-1', is_production: false } as EnvironmentRecord,

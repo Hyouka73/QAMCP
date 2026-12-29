@@ -477,12 +477,12 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(rig.posts).toEqual([USER, USER]);
     expect(rig.forms).toHaveLength(asked);
     expect(written(rig.base)).not.toContain('Qz7291');
-    // The session is only in its own file, in the private folder of the host.
+    // The session is encrypted, so it is not in clear anywhere.
     const holders = readdirSync(rig.base, { recursive: true, encoding: 'utf8' }).filter(name => {
       const path = join(rig!.base, name);
       return statSync(path).isFile() && /valid-\d/.test(readFileSync(path, 'latin1'));
     });
-    expect(holders.filter(name => !/^host[\\/].*sessions[\\/][^\\/]+\.session\.json$/.test(name))).toEqual([]);
+    expect(holders).toEqual([]);
 
     // An access that is not there is told before asking the person for anything.
     const questions = rig.forms.length, visits = rig.opened.length;

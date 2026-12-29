@@ -899,6 +899,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request, sdkContext) => {
     if (closing) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'cancelled' }) }] };
+    // If the key cannot be read, no saved session is used and QAP signs in again.
+    await applicationService?.prepareSessions().catch(() => undefined);
     // The access given in the chat leaves the arguments here, so no log, check or handler below ever sees it.
     const chatCredential = request.params.name === 'qap_start' ? takeChatCredential(request.params) : undefined;
     if (chatCredential === 'invalid') return canonicalResult({ status: 'error', code: 'invalid_auth_arguments' }, true);

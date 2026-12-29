@@ -88,6 +88,7 @@ import {
   type LineagedCaseWriteResult,
   type LineagedReferenceReader,
 } from './lineaged-case.js';
+import { SessionVault } from './session-vault.js';
 import { ManagedArtifactStore, type ManagedArtifactCategory, type StoredArtifactReceipt } from './managed-artifacts.js';
 import { PermissionAuthority } from './permission-authority.js';
 import {
@@ -532,6 +533,7 @@ export class QapApplicationService {
   readonly importer: LegacyQaImporter;
   readonly block3: Block3ExecutionRepo;
   readonly credentialProvider: ICredentialProvider;
+  readonly #sessions = new SessionVault();
   readonly #knowledgeStores = new Map<string, SqliteKnowledgeAdapter>();
   private readonly activeWork = new Map<string, Set<ActiveTaskHandle>>();
   private readonly deleteTokenTtlMs: number;
@@ -2783,6 +2785,43 @@ export class QapApplicationService {
     };
   }
 
+  /** Needed before saving a session, and before reading one. A session that an older version left in clear is encrypted here. */
+  async prepareSessions(saving = false): Promise<void> {
+    if (this.#sessions.ready) return;
+    const saved = this.#store.all<{ project_id: string; profile_id: string }>(
+      'SELECT project_id, profile_id FROM profiles WHERE session_artifact_id IS NOT NULL');
+    if (!saving && !saved.length) return;
+    await this.#sessions.open(this.credentialProvider);
+    for (const { project_id, profile_id } of saved) {
+      this.#operations.run(() => {
+        const file = this.#sessionFile(project_id, profile_id) as { cookies?: unknown } | null;
+        if (Array.isArray(file?.cookies)) this.#writeSession(project_id, profile_id, file, new Date().toISOString());
+      });
+    }
+  }
+
+  #sessionFile(projectId: string, profileId: string): unknown {
+    try { return this.artifacts.readProjectArtifactJson(projectId, 'sessions', `${profileId}.session.json`); } catch { return null; }
+  }
+
+  #writeSession(projectId: string, profileId: string, session: unknown, now: string): string {
+    const receipt = this.artifacts.writeProjectArtifact(projectId, 'sessions', `${profileId}.session.json`, this.#sessions.seal([projectId, profileId], session));
+    this.#store.run(
+      `INSERT INTO owned_artifacts (artifact_id, project_id, category, relative_path, sha256, bytes, created_at)
+       VALUES (?, ?, 'sessions', ?, ?, ?, ?)
+       ON CONFLICT(project_id, relative_path) DO UPDATE SET artifact_id = excluded.artifact_id, sha256 = excluded.sha256, bytes = excluded.bytes, created_at = excluded.created_at`,
+      receipt.artifact_id,
+      projectId,
+      receipt.relative_path,
+      receipt.sha256,
+      receipt.bytes,
+      now,
+    );
+    this.#store.run('UPDATE profiles SET session_artifact_id = ? WHERE profile_id = ? AND project_id = ?', receipt.artifact_id, profileId, projectId);
+    return receipt.artifact_id;
+  }
+
+  /** Call `prepareSessions(true)` before. */
   saveProfileSession(
     projectId: string,
     profileId: string,
@@ -2801,31 +2840,14 @@ export class QapApplicationService {
         throw new ApplicationServiceError('profile_not_found', `Perfil '${profileId}' no encontrado en el proyecto.`);
       }
       const parsedProfile = parseProfileRow(profileRow);
-      const relName = `${parsedProfile.profile_id}.session.json`;
-      const receipt = this.artifacts.writeProjectArtifact(
-        projectId,
-        'sessions',
-        relName,
-        JSON.stringify(sessionState, null, 2),
-      );
       const now = options?.verifiedAt ?? new Date().toISOString();
       const expiresAt = options?.ttlMs ? new Date(Date.parse(now) + options.ttlMs).toISOString() : null;
-      this.#store.run(
-        `INSERT INTO owned_artifacts (artifact_id, project_id, category, relative_path, sha256, bytes, created_at)
-       VALUES (?, ?, 'sessions', ?, ?, ?, ?)
-       ON CONFLICT(project_id, relative_path) DO UPDATE SET artifact_id = excluded.artifact_id, sha256 = excluded.sha256, bytes = excluded.bytes, created_at = excluded.created_at`,
-        receipt.artifact_id,
-        projectId,
-        receipt.relative_path,
-        receipt.sha256,
-        receipt.bytes,
-        now,
-      );
+      const artifactId = this.#writeSession(projectId, parsedProfile.profile_id, sessionState, now);
       this.#store.run(
         `UPDATE profiles
        SET status = 'verified', session_artifact_id = ?, verified_at = ?, expires_at = ?, revoked_at = NULL, updated_at = ?
        WHERE profile_id = ? AND project_id = ?`,
-        receipt.artifact_id,
+        artifactId,
         now,
         expiresAt,
         now,
@@ -2869,8 +2891,7 @@ export class QapApplicationService {
     if (isRevoked || expired) {
       return { profile, session: null, expired, revoked: isRevoked };
     }
-    const relName = `${profile.profile_id}.session.json`;
-    const session = this.artifacts.readProjectArtifactJson<T>(projectId, 'sessions', relName);
+    const session = this.#sessions.unseal([projectId, profile.profile_id], this.#sessionFile(projectId, profile.profile_id)) as T | null;
     return { profile, session, expired: false, revoked: false };
   }
 

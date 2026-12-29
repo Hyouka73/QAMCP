@@ -152,6 +152,8 @@ export async function authenticateScopedPassword(
     }
   };
   try {
+    // Before sending the password: without its key the session could not be kept.
+    await service.prepareSessions(true);
     await service.credentialProvider.set(ref, { password, ...(previous.username_in_vault ? { username: loginName } : {}) });
     secretWritten = true;
   } catch {

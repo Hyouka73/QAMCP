@@ -566,6 +566,7 @@ describe('Bloque 4 — Paquete limpio instalado, cliente real Stdio y matriz de 
         const origProfile = env.service.readProfileSession(projAId, profileRec.profile_id);
         expect(origProfile).not.toBeNull();
         expect(origProfile!.expired).toBe(false);
+        await env.service.prepareSessions(true);
         env.service.saveProfileSession(
           projAId,
           profileRec.profile_id,

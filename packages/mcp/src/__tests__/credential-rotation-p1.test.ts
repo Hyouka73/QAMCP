@@ -1,10 +1,13 @@
 import { stageProfile } from './fixtures/host-profile.js';
+
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+
 import { expect, it, vi } from 'vitest';
 import type { CredentialReference, ICredentialProvider } from '@qap/auth';
+
 import { QapApplicationService } from '../application/application-service.js';
 
 const capture = vi.hoisted(() => vi.fn(async () => ({ state: { cookies: [], origins: [] }, verificationPath: '/home' })));
@@ -17,12 +20,12 @@ it('retries a failed rotation cleanup after reopening SQLite without deleting th
   const host = join(base, 'host');
   const secrets = new Map<string, string>();
   // The host key of the attempt digests lives in the same store, but it is not a password of a profile.
-  let attemptKey: string | undefined;
+  const hostKeys = new Map<string, string>();
   const staged: string[] = [];
   let failDelete = false;
   const provider: ICredentialProvider = {
-    set: async (ref, value) => { if (ref.auth_profile_id === 'login-attempts') attemptKey = value.password; else secrets.set(ref.account, value.password!); },
-    get: async ref => ref.auth_profile_id === 'login-attempts' ? (attemptKey ? { password: attemptKey } : null) : ref.auth_profile_id === 'alice' ? { password: staged.shift()! } : secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
+    set: async (ref, value) => { if (ref.projectId === 'qap-host') hostKeys.set(ref.account, value.password!); else secrets.set(ref.account, value.password!); },
+    get: async ref => ref.projectId === 'qap-host' ? (hostKeys.has(ref.account) ? { password: hostKeys.get(ref.account)! } : null) : ref.auth_profile_id === 'alice' ? { password: staged.shift()! } : secrets.has(ref.account) ? { password: secrets.get(ref.account)! } : null,
     delete: async ref => { if (failDelete) throw Error('unavailable'); return secrets.delete(ref.account); },
     close: () => {},
   };

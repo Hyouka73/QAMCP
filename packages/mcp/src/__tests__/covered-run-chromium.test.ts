@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -54,7 +55,7 @@ describe('imágenes de una ejecución con sesión', () => {
     const ids = cases.map((_steps, index) => `caso-${index + 1}`);
     const prepared = await new PlaywrightRunner().prepare({ modules: ['clientes'], cases: ids }, {
       projectRoot: root, headless: true, registerSignalHandlers: false, attemptId: 'att_tapada', readOnlyOrigin: base, allowImplicitAuth: false,
-      privateSession: { onEnded, camera: page => new SpyCamera(page, base) },
+      privateSession: { signal: { url: `${base}/entrada`, selector: 'body', notice: false, refused: false, marks: [createHash('sha256').update('t Clientes').digest('hex').slice(0, 16)] }, onEnded, camera: page => new SpyCamera(page, base) },
       storageState: { cookies: [{ name: 'sid', value: SECRET, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] },
       storageResolver: (_module, id) => Promise.resolve({ _version: '1', id, name: id, module: 'clientes', steps: cases[ids.indexOf(id)] } as never),
     });

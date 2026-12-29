@@ -419,6 +419,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       credentialAccount: 'admin-profile',
       status: 'verified',
     });
+    await appService.prepareSessions(true);
     appService.saveProfileSession(project.project_id, profRec.profile_id, expiredState);
     appService.authority.grant({
       project_id: project.project_id,
@@ -506,6 +507,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       credentialAccount: 'admin-valid',
       status: 'verified',
     });
+    await appService.prepareSessions(true);
     appService.saveProfileSession(project.project_id, profRec.profile_id, validState);
     appService.authority.grant({
       project_id: project.project_id,
