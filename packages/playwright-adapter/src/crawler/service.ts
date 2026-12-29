@@ -12,8 +12,9 @@ import { ReconnaissanceError, type ReconLimits, type ReconnaissanceInput } from 
 
 import { launchIsolated, launchTimeoutMs, startDenyProxy } from './browser.js';
 import { extractDom } from './dom.js';
+import { heldData, PageData } from './page-data.js';
 import { activePagePolicy, pageCodePolicy, unreadablePolicy } from './page-policy.js';
-import { PageData, takeSnapshot } from './page-snapshot.js';
+import { takeSnapshot } from './page-snapshot.js';
 import { isPlainScreenText, namesScreenPart, ScreenTexts } from './screen-words.js';
 import { BlockedPageRequests, emptyBudget, pageRequestRefusal, readHeaders, requestLimits, sectionAssetLimits } from './page-requests.js';
 import { BlackBoxCrawlerError, type BlackBoxCrawlerInput, type BlackBoxCrawlerResult,
@@ -165,9 +166,13 @@ export class BlackBoxCrawler {
     const refused = new BlockedPageRequests(target.origin, redact);
     refused.names.learnSection(target.pathname);
     for (const item of queue) refused.names.learnSection(new URL(item.url).pathname);
-    // An address that contains a known secret, or that leads to one record, is counted but never written down.
+    /** The host already knows these addresses: it asked for them. */
+    const asked = new Set([target.href, ...enqueued, ...attempted]);
+    const pageData = new PageData();
+    const screenTexts = new ScreenTexts();
+    // An address that contains a known secret, that leads to one record or that holds something that came as data is counted but never written down.
     const printable = (url: URL) => {
-      try { const path = decodeURIComponent(url.pathname); return redact(path) === path && !(inventory && refused.names.leadsToRecord(path)); } catch { return false; }
+      try { const path = decodeURIComponent(url.pathname); return redact(path) === path && !(inventory && (refused.names.leadsToRecord(path) || (!asked.has(url.href) && pageData.coverAddress(path, screenTexts) !== path))); } catch { return false; }
     };
     const recordNavigation = (url: URL, depth: number) => {
       const route = record(url.href, depth);
@@ -181,8 +186,9 @@ export class BlackBoxCrawler {
     const transportLimits: ReconLimits = { max_requests: limits.max_requests, max_received_bytes: limits.max_bytes,
       max_decoded_bytes: limits.max_bytes, max_retained_bytes: limits.max_bytes, max_redirects: limits.max_redirects,
       request_timeout_ms: limits.navigation_timeout_ms, total_timeout_ms: limits.total_timeout_ms };
-    const pageData = new PageData();
-    const screenTexts = new ScreenTexts();
+    refused.cover = path => pageData.coverAddress(path, screenTexts);
+    // What the session keeps in the browser also came from the system.
+    for (const { localStorage } of input.authenticated_session?.origins ?? []) for (const { value } of localStorage) pageData.collect(value);
     const isScreenText = (text: string) => isPlainScreenText(text) || screenTexts.has(text);
     /** The name that may be the one of the person who is signed in is written down only if it is a text of the screen. */
     const menuName = (link: { text: string; name: { names: readonly string[] }; account: boolean }) => {
@@ -191,8 +197,11 @@ export class BlackBoxCrawler {
     };
     /** "/clientes/rosalba" in a common submenu: nothing in its name nor in its address says that it is a section. */
     const mayBeRecord = (link: { text: string }, url: URL) => {
-      if (isScreenText(link.text)) return false;
-      try { return decodeURIComponent(url.pathname).split('/').filter(Boolean).slice(1).some(part => refused.names.showPart(part) !== part && !namesScreenPart(part)); } catch { return true; }
+      try {
+        const path = decodeURIComponent(url.pathname);
+        if (pageData.coverAddress(path, screenTexts) !== path) return true;
+        return !isScreenText(link.text) && path.split('/').filter(Boolean).slice(1).some(part => refused.names.showPart(part) !== part && !namesScreenPart(part));
+      } catch { return true; }
     };
     /** One for each section, the last one for the section that is open. */
     const assetBudgets = [emptyBudget()];
@@ -292,7 +301,7 @@ export class BlackBoxCrawler {
                     { method: 'POST', headers: { ...readHeaders(headers), 'content-type': headers['content-type'] ?? '' }, body: text ?? '' });
                   // A cut answer still says what the system did.
                   return { ...sent, location: sent.headers.location !== undefined };
-                }, (name, inAddress) => (inAddress ? refused.names.showPart(name) : refused.names.show(name)) === name) : undefined;
+                }, (name, inAddress) => refused.names.show(name) === name || (inAddress === true && refused.names.showPart(name) === name && !pageData.partMayName(name))) : undefined;
                 if (!answer) { await refuse('puede_cambiar_datos'); return; }
                 if (answer.issue) { await refuse('limite'); return; }
                 if (answer.status === 401) spaAuthFailed = true;
@@ -482,7 +491,7 @@ export class BlackBoxCrawler {
           refused.page = current.href;
           assetBudgets.push(emptyBudget());
           codeStopped = spaMode && unreadablePolicy(capture.headers);
-          pageData.unknown = false;
+          pageData.startSection();
           spaAuthFailed = false;
           result.budget.pages++;
           navigationSignal.addEventListener('abort', stopNavigation, { once: true });
@@ -514,6 +523,7 @@ export class BlackBoxCrawler {
             }
             if (inventory) continue;
           }
+          if (inventory) for (const held of await page.evaluate(heldData)) pageData.add(held);
           const dom = await extractDom(page, limits.max_elements);
           // The entry page keeps its links: one card without permission does not take the menu away.
           if (inventory && dom.denied && !(item.depth === 0 && !inventory.frontier && dom.links.length)) { route.state = 'blocked'; route.reason = 'ACCESS_DENIED'; continue; }
@@ -553,8 +563,8 @@ export class BlackBoxCrawler {
           const leaveOut = (name: string | undefined, kind: UnopenedMenuItem['kind'], isNew = true) => {
             if (isNew) unopened.total++;
             if (unopened.items.length >= MAX_UNOPENED_ITEMS) return;
-            // Long numbers and addresses usually are accounts or people.
-            const shown = name && !/\d{4}|@/.test(name) ? redact(name).slice(0, 120) : undefined;
+            // Long numbers and addresses usually are accounts or people, and what an answer brought is a record.
+            const shown = name && !/\d{4}|@/.test(name) && !pageData.mayName(name) ? redact(name).slice(0, 120) : undefined;
             unopened.items.push({ kind, ...(shown ? { name: shown } : {}), ...(name && addressRisk(name) === 'ACTION_LINK_NOT_VISITED' ? { action: true } : {}) });
           };
           if (inventory) for (const item of dom.unopened.items) leaveOut(item.account && !isScreenText(item.name) ? undefined : item.name, item.kind, false);
@@ -575,7 +585,7 @@ export class BlackBoxCrawler {
             if (inventory && !link.row && link.part !== 'rastro' && linked.origin === target.origin && printable(linked)) {
               const name = menuName(link);
               // "/clientes/17" is one record: its name may belong to a person.
-              if (name && !/\d/.test(linked.pathname)) candidate.link_name ??= redact(name).slice(0, 120);
+              if (name && !/\d/.test(linked.pathname) && !pageData.mayName(name)) candidate.link_name ??= redact(name).slice(0, 120);
               if (link.place && !link.download && (!candidate.link_place || link.place === 'menu')) candidate.link_place = link.place;
             }
             if (inventory?.followObservedNavigation && !inventory.noteLinksOnly && link.navigation && !link.download &&
