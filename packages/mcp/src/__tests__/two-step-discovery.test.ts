@@ -195,7 +195,7 @@ describe('exploración en dos pasos', () => {
     rig.hits.length = 0;
     const second = await rig.visit([{ path: '/creditos', reason: 'Lo pidió' }]);
     expect(second.onboarding_inventory).toMatchObject({ inspected_routes: 3, peticiones_sin_datos: [
-      { tipo: 'GET', direccion: '/{…}', motivo: 'parece_accion', veces: 1, seccion: '/creditos' },
+      { tipo: 'GET', direccion: '/otra.js', motivo: 'parece_accion', veces: 1, seccion: '/creditos' },
       { tipo: 'POST', direccion: '/lista', motivo: 'puede_cambiar_datos', veces: 1, seccion: '/creditos', forma: '{ pagina: número, texto: texto }' }] });
     // The code of the page runs, and what it sends still does not go out.
     expect(new Set(rig.hits)).toEqual(new Set(['/creditos', '/plantilla.js?1.3.8.9']));
@@ -209,6 +209,23 @@ describe('exploración en dos pasos', () => {
     expect(text).toContain('- El sistema lo prohíbe: `/prestamos`');
     expect(text + JSON.stringify([first, second, third])).not.toContain('Valor Inventado');
     expect(text).toMatch(/\| Clientes \| `\/clientes` \| menu \| `blocked` \|/);
+  }, 240_000);
+
+  it('una sección con demasiados archivos no deja sin código a la siguiente, y lee los nombres de un formulario por partes', async () => {
+    const rig = await setup({
+      '/': '<nav><a href="/bitacora">Bitácora</a><a href="/creditos">Créditos</a></nav><h1>Inicio</h1>',
+      '/bitacora': '<h1>Bitácora</h1>' + Array.from({ length: 303 }, (_, i) => `<script src="/parte.js?v=${i + 1}"></script>`).join(''),
+      ...Object.fromEntries(Array.from({ length: 303 }, (_, i) => [`/parte.js?v=${i + 1}`, ';'])),
+      '/creditos': '<h1>Créditos</h1><script src="/lista.js"></script>',
+      '/lista.js': "const f = new FormData(); f.append('pagina', '1'); f.append('texto', 'Valor Inventado'); f.append('adjunto', new File(['Contenido Inventado'], 'Nombre Inventado.txt')); fetch('/lista', { method: 'POST', body: f });",
+    });
+    await rig.call('qap_start', { base_url: rig.url });
+    const seen = await rig.visit(['/bitacora', '/creditos'].map(path => ({ path, reason: 'Lo pidió' })));
+    expect(seen.onboarding_inventory).toMatchObject({ inspected_routes: 3, peticiones_sin_datos: [
+      { tipo: 'GET', direccion: '/parte.js', motivo: 'limite', veces: 3, seccion: '/bitacora' },
+      { tipo: 'POST', direccion: '/lista', motivo: 'puede_cambiar_datos', veces: 1, seccion: '/creditos', forma: 'formulario por partes { pagina: texto, texto: texto, adjunto: archivo }' }] });
+    const docs = join(rig.workspace, '.qa/discovery/modules');
+    expect(readdirSync(docs).map(name => readFileSync(join(docs, name), 'utf8')).join('\n') + JSON.stringify(seen)).not.toContain('Inventado');
   }, 240_000);
 
   it('deja leer a la página los datos de su mismo sistema y bloquea lo demás', async () => {
