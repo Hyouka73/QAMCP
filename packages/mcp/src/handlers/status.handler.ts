@@ -15,6 +15,7 @@ import { hasLoginWall, initialInventoryCoverage, initialInventoryTaskId, selectI
 import { currentInventory as inventoryInUse, unobservedCases } from '../application/observe-pending.js';
 import { knownFlows } from '../application/prior-cases.js';
 import { pendingConfirmations } from '../application/plan-from-inventory.js';
+import { readyCaseAction } from '../application/ready-cases.js';
 import { getPhaseGuidance, buildInterviewNextAction, initialInventoryAction, requiredLoginGuidance, type SiguienteAccion } from '../guidance.js';
 import { McpToolError, type IMcpToolHandler } from '../dispatcher.js';
 import type { InteractiveAccess } from '../interactive-access.js';
@@ -1170,6 +1171,10 @@ export class StatusHandler implements IMcpToolHandler {
 
     const pendingOracleCases = serviceCases.filter((c) => c.conformity_status === 'pending_oracle');
     const toObserve = unobservedCases(rootDir, pendingOracleCases, explored);
+    // With several accesses the person has to say which one, so none is chosen here.
+    const accesses = resumeSnapshot?.profiles.filter(item => item.env_id === resumeSnapshot.environment?.env_id && item.status !== 'revoked') ?? [];
+    const readyAction = currentPhase === 'WORKING' ? readyCaseAction(rootDir, serviceCases,
+      lifecycleState.session?.auth?.profile ?? (accesses.length === 1 ? accesses[0].label : undefined)) : undefined;
     const observable = pendingOracleCases.some(item => wasExplored(item.observation.route));
     const recoverablePublications = activeAppProject && appService
       ? appService.listRecoverablePublications(activeAppProject.project_id)
@@ -1201,6 +1206,8 @@ export class StatusHandler implements IMcpToolHandler {
         descripcion: `Hay una discrepancia en '${firstDisc.field}' entre ${firstDisc.source_a} y ${firstDisc.source_b}; confirma qué valor conservar antes de continuar.`,
         tool: 'qap_project',
       };
+    } else if (guidance.siguiente_accion.tipo !== 'trabajo' && readyAction) {
+      guidance.siguiente_accion = readyAction;
     } else if (guidance.siguiente_accion.tipo !== 'trabajo' && toObserve.length > 0 && currentPhase === 'WORKING') {
       guidance.siguiente_accion = {
         tipo: 'trabajo',

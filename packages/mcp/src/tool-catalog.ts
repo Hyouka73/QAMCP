@@ -607,8 +607,8 @@ export const TOOLS: Tool[] = [
                 additionalProperties: false,
                 properties: {
                   case_id: { type: 'string' },
-                  expected_outcome: { type: 'string' },
-                  assert_selector: { type: 'string' },
+                  expected_outcome: { type: 'string', description: 'Texto que debe mostrar la pantalla. Para que el caso se pueda ejecutar, es el mismo que se busca con assert_type contains o equals.' },
+                  assert_selector: { type: 'string', description: 'Selector del elemento que debe mostrar expected_outcome.' },
                   assert_type: { type: 'string', enum: ['visible', 'exists', 'contains', 'equals'] },
                   risk_accepted: { type: 'boolean' },
                   risk_note: { type: 'string' },
