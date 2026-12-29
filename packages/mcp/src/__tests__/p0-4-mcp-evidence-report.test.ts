@@ -350,12 +350,13 @@ describe('P0.4 — Evidencia Playwright por intento vinculada a intento, reporte
 
     // Verificar que el intento recuperado de SQLite tras reinicio conserva todos los enlaces a artefactos
     const attemptsAfterRestart = appService.listExecutionAttempts(projectId, 'pedidos');
-    expect(attemptsAfterRestart).toHaveLength(1);
-    expect(attemptsAfterRestart[0].attempt_id).toBe(attemptId);
-    expect(attemptsAfterRestart[0].video_path).toBe(artifacts.video_path);
-    expect(attemptsAfterRestart[0].trace_zip_path).toBe(artifacts.trace_zip_path);
-    expect(attemptsAfterRestart[0].timeline_path).toBe(artifacts.timeline_path);
-    expect(attemptsAfterRestart[0].screenshots?.length).toBeGreaterThanOrEqual(2);
+    // La otra es la ejecución pública, sin imágenes.
+    expect(attemptsAfterRestart).toHaveLength(2);
+    const recovered = attemptsAfterRestart.find(item => item.attempt_id === attemptId)!;
+    expect(recovered.video_path).toBe(artifacts.video_path);
+    expect(recovered.trace_zip_path).toBe(artifacts.trace_zip_path);
+    expect(recovered.timeline_path).toBe(artifacts.timeline_path);
+    expect(recovered.screenshots?.length).toBeGreaterThanOrEqual(2);
 
     // Verificar que los resultados por caso y paso tras reinicio conservan step_index, expected, observed y focused_screenshot
     const summaryAfterRestart = appService.getExecutionSummary(projectId, 'pedidos');
