@@ -15,6 +15,8 @@ export interface BlockedPageRequest { method: string; address: string; reason: B
 const MAX_BLOCKED = 120;
 const MAX_SHAPE_BYTES = 65_536;
 const MAX_FIELDS = 40;
+const VISIT_ASSETS = 1500;
+const VISIT_ASSET_BYTES = 128 * 1_048_576;
 const DATA = new Set(['fetch', 'xhr']);
 
 /** Limits apart from those of the documents: a modern page loads megabytes of code before it shows anything. Bodies stay in memory. */
@@ -22,6 +24,17 @@ export const requestLimits = (base: ReconLimits, kind: 'asset' | 'data'): ReconL
   const bytes = kind === 'asset' ? 32 * 1_048_576 : 8 * 1_048_576;
   return { ...base, max_requests: kind === 'asset' ? 300 : 200, max_received_bytes: bytes, max_decoded_bytes: bytes, max_retained_bytes: bytes };
 };
+
+/** Every section gets the limits of one page, so a heavy one does not leave the next without its code. The whole visit has its own limit. */
+export function sectionAssetLimits(base: ReconLimits, previous: readonly ReconBudget[]): ReconLimits {
+  const section = requestLimits(base, 'asset');
+  const spent = (field: 'requests' | 'received_bytes' | 'decoded_bytes' | 'retained_bytes') => previous.reduce((sum, item) => sum + item[field], 0);
+  const left = (limit: number, whole: number, used: number) => Math.max(0, Math.min(limit, whole - used));
+  return { ...section, max_requests: left(section.max_requests, VISIT_ASSETS, spent('requests')),
+    max_received_bytes: left(section.max_received_bytes, VISIT_ASSET_BYTES, spent('received_bytes')),
+    max_decoded_bytes: left(section.max_decoded_bytes, VISIT_ASSET_BYTES, spent('decoded_bytes')),
+    max_retained_bytes: left(section.max_retained_bytes, VISIT_ASSET_BYTES, spent('retained_bytes')) };
+}
 
 export const emptyBudget = (): ReconBudget => ({ requests: 0, received_bytes: 0, decoded_bytes: 0, retained_bytes: 0, elapsed_ms: 0, concurrency: 1, retries: 0 });
 
@@ -77,6 +90,29 @@ function shapeOf(value: unknown, names: FieldNames, depth = 0): string {
   return `{ ${fields.slice(0, MAX_FIELDS).map(([name, item]) => `${names.show(name)}: ${shapeOf(item, names, depth + 1)}`).join(', ')}${fields.length > MAX_FIELDS ? ', …' : ''} }`;
 }
 
+/** One field of a form sent in parts. A file carries neither its name nor its content. */
+export type FormPart = { readonly name: string; readonly value: string } | { readonly name: string; readonly file: true };
+
+/** A `multipart/form-data` body as a browser writes it. Anything else gives `undefined`: a server could read it in another way. */
+export function readFormParts(body: string, contentType: string): FormPart[] | undefined {
+  const boundary = /^multipart\/form-data\s*;\s*boundary=(?:"([\w'()+,./:=? -]{1,70})"|([\w'()+,./:=?-]{1,70}))\s*$/i.exec(contentType);
+  if (!boundary) return undefined;
+  const pieces = ('\r\n' + body).split('\r\n--' + (boundary[1] ?? boundary[2]));
+  if (pieces.length < 2 || pieces[0] !== '' || !/^--(?:\r\n)?$/.test(pieces.pop() ?? '')) return undefined;
+  const parts: FormPart[] = [];
+  for (const piece of pieces.slice(1)) {
+    const end = piece.indexOf('\r\n\r\n');
+    if (end < 0) return undefined;
+    const head = /^\r\nContent-Disposition: form-data; name="([^"\r\n]*)"(; filename="[^"\r\n]*")?(\r\nContent-Type: [^\r\n]*)?$/i.exec(piece.slice(0, end));
+    // A type in a part without a file could change how the server reads the text.
+    if (!head || (head[3] && !head[2])) return undefined;
+    // The browser writes a quote and a line break of a name in this way.
+    const name = head[1].replace(/%(22|0D|0A)/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+    parts.push(head[2] ? { name, file: true } : { name, value: piece.slice(end + 4) });
+  }
+  return parts;
+}
+
 /** The names and types that a person needs to recognize a request. A value never gets here, not even shortened. */
 export function requestShape(body: string | null, contentType = '', known = new FieldNames()): string {
   if (!body) return 'sin contenido';
@@ -84,16 +120,20 @@ export function requestShape(body: string | null, contentType = '', known = new 
   if (/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType) || /^\s*[[{]/.test(body)) {
     try { return shapeOf(JSON.parse(body), known); } catch { return 'contenido que QAP no sabe leer'; }
   }
+  // "filtro[oficina][]" is made of names as well.
+  const show = (name: string) => name.split(/[[\].]+/).filter(Boolean).map(item => known.show(item)).join('.') || '{…}';
+  const form = (title: string, fields: string[]) => { const names = [...new Set(fields)];
+    return `${title} { ${names.slice(0, MAX_FIELDS).join(', ')}${names.length > MAX_FIELDS ? ', …' : ''} }`; };
+  const parts = readFormParts(body, contentType);
+  if (parts) return form('formulario por partes', parts.map(part => `${show(part.name)}: ${'file' in part ? 'archivo' : 'texto'}`));
   if (!/^application\/x-www-form-urlencoded\b/i.test(contentType)) return 'contenido que QAP no sabe leer';
-  const names = [...new Set(body.split('&').filter(Boolean).map(part => {
+  return form('formulario', body.split('&').filter(Boolean).map(part => {
     // Without "=" it may be a loose text, or the end of a value that contains "&".
     if (!part.includes('=')) return '{…}';
     let name = part.slice(0, part.indexOf('=')).replaceAll('+', ' ');
     try { name = decodeURIComponent(name); } catch { return '{…}'; }
-    // "filtro[oficina][]" is made of names as well.
-    return name.split(/[[\].]+/).filter(Boolean).map(item => known.show(item)).join('.') || '{…}';
-  }))];
-  return `formulario { ${names.slice(0, MAX_FIELDS).map(name => name + ': texto').join(', ')}${names.length > MAX_FIELDS ? ', …' : ''} }`;
+    return show(name);
+  }).map(name => name + ': texto'));
 }
 
 export class BlockedPageRequests {
@@ -103,9 +143,11 @@ export class BlockedPageRequests {
   private readonly found = new Map<string, BlockedPageRequest>();
   total = 0;
   constructor(private readonly origin: string, private readonly redact: (text: string) => string) {}
-  add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }): void {
+  add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }, codeFile = false): void {
     this.total++;
-    const address = publicAddress(url, this.origin, this.redact);
+    const file = codeFile ? /\/([a-z][\w.-]{0,80}\.(?:js|mjs|css))$/i.exec(new URL(url).pathname)?.[1] : undefined;
+    // The name of a code file belongs to the system. What follows the "?" is never written.
+    const address = publicAddress(url, this.origin, this.redact).replace(/\{…\}$/, part => file && !/\d{4}/.test(file) ? this.redact(file) : part);
     const page = this.page && publicAddress(this.page, this.origin, this.redact);
     const shape = body && this.redact(requestShape(body.data, body.type, this.names)).slice(0, 1000);
     const key = [method, address, reason, page, shape].join(' ');

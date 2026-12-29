@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { SqliteKnowledgeAdapter } from '../../../knowledge/dist/index.js';
 import { activePagePolicy, pageCodePolicy } from '../crawler/page-policy.js';
-import { FieldNames, requestShape } from '../crawler/page-requests.js';
+import { emptyBudget, FieldNames, readFormParts, requestShape, sectionAssetLimits } from '../crawler/page-requests.js';
 import { BlackBoxCrawler } from '../crawler/service.js';
 
 type Page = { body: string; headers?: Record<string, string | string[]>; type?: string };
@@ -194,6 +194,29 @@ describe('shape of a blocked request', () => {
     expect(shape('--x\r\nSecreta', 'multipart/form-data; boundary=x')).toBe('contenido que QAP no sabe leer');
     expect(shape('x'.repeat(70_000), 'application/json')).toBe('demasiado grande para leerlo');
     expect(shape(null)).toBe('sin contenido');
+  });
+
+  it('reads a form sent in parts without values or file names', () => {
+    const type = 'multipart/form-data; boundary=----WebKitFormBoundaryAb12';
+    const part = (head: string, value: string) => `------WebKitFormBoundaryAb12\r\nContent-Disposition: form-data; ${head}\r\n\r\n${value}\r\n`;
+    const end = '------WebKitFormBoundaryAb12--\r\n';
+    const body = part('name="page"', '2') + part('name="filtros[oficina]"', 'Secreta\r\ncon dos líneas') + part('name="Anabel"', 'x') +
+      part('name="ids"; filename="Rosalbina.pdf"\r\nContent-Type: application/pdf', 'contenido') + end;
+    expect(shape(body, type)).toBe('formulario por partes { page: texto, filtros.oficina: texto, {…}: texto, ids: archivo }');
+    expect(readFormParts(body, type)).toEqual([{ name: 'page', value: '2' }, { name: 'filtros[oficina]', value: 'Secreta\r\ncon dos líneas' }, { name: 'Anabel', value: 'x' }, { name: 'ids', file: true }]);
+    expect(readFormParts(end, type)).toEqual([]);
+    for (const odd of [body.slice(0, -4), 'antes' + body, body + 'después', part('name="page"; otra="1"', '2') + end, part('name="page"\r\nContent-Type: application/json', '{}') + end, part('name="page"\r\nX-Otra: 1', '2') + end])
+      expect(shape(odd, type)).toBe('contenido que QAP no sabe leer');
+    expect(readFormParts(body, 'multipart/form-data')).toBeUndefined();
+    expect(readFormParts(body, type + '; charset=utf-7')).toBeUndefined();
+  });
+
+  it('gives each section its own limit of code files and keeps one for the visit', () => {
+    const base = { max_requests: 50, max_received_bytes: 1, max_decoded_bytes: 1, max_retained_bytes: 1, max_redirects: 5, request_timeout_ms: 1, total_timeout_ms: 1 };
+    const heavy = { ...emptyBudget(), requests: 300, received_bytes: 30 * 1_048_576 };
+    expect(sectionAssetLimits(base, [heavy])).toMatchObject({ max_requests: 300, max_received_bytes: 32 * 1_048_576 });
+    expect(sectionAssetLimits(base, [heavy, heavy, heavy, heavy])).toMatchObject({ max_requests: 300, max_received_bytes: 8 * 1_048_576 });
+    expect(sectionAssetLimits(base, [heavy, heavy, heavy, heavy, heavy])).toMatchObject({ max_requests: 0, max_received_bytes: 0 });
   });
 
   it('writes a name only if the system wrote it in its code', () => {
