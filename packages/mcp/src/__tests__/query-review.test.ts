@@ -1,6 +1,8 @@
+import { readFormParts } from '@qap/playwright-adapter';
 import { describe, expect, it } from 'vitest';
 
 import { reviewQuery, sameQuery, type PageWrite, type QueryOffer, type QueryScope } from '../queries/review.js';
+import { readParts } from '../queries/strict-body.js';
 
 const key = new Uint8Array(32).fill(7);
 const scope: QueryScope = { project: 'p1', origin: 'http://127.0.0.1:4000', account: 'consulta' };
@@ -107,6 +109,36 @@ describe('formularios por partes', () => {
     for (const other of [{ ...plain, 'filtros[estado]': 'vencido' }, { ...plain, cliente: '4' }, { ...plain, per_page: '11' }, { page: '1', per_page: '10', desde: '2026-01-01' }]) expect(passes(accepted, fields('/contratos/lista', other))).toBe(false);
     // Los mismos datos con otra escritura son otro envío.
     expect(passes(accepted, form('/contratos/lista', 'page=1&per_page=10&filtros%5Bestado%5D=vigente&desde=2026-01-01'))).toBe(false);
+  });
+  it('lee los mismos campos que anota la exploración', () => {
+    const { body, headers } = fields('/contratos/lista', { ...plain, 'search[value]': '' });
+    const noted = readFormParts(body, headers['content-type'])!.map(item => [item.name.replace(/\]/g, '').split('['), 'value' in item ? item.value : null]);
+    expect(readParts(body, B).map(({ path, text }) => [path, text])).toEqual(noted);
+  });
+  it.each([
+    ['/fin/contract/list', 'page rows length counts search status id_office typefilter confirmedContract sorther_code sorther_by'],
+    ['/creditaccount/requests/list', 'page rows length counts search id_office status typefilter'],
+    ['/list/approval/page', 'search_value status result page rows length counts'],
+  ])('ofrece %s con los campos que se ven en un sistema real', (path, names) => {
+    const data = Object.fromEntries(names.split(' ').map(name => [name, /^(?:page|rows|length|counts)$/.test(name) ? '10' : '']));
+    expect(offer(fields(path, data))).toMatchObject({ fields: names.split(' '), operations: [] });
+    for (const [name, text] of [['delete', '1'], ['status', 'borrar'], ['confirm', '1'], ['confirmar', '1']]) expect(problem(fields(path, { ...data, [name]: text })), name).toBe('parece_accion');
+  });
+  it('un estado solo es un filtro en una lista por páginas, y con sí o no', () => {
+    for (const text of ['', '0', '1', 'true', 'false']) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: text })), text).toBe('se ofrece');
+    for (const text of ['7', 'x', 'delete', '[]', '{"a":1}']) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: text })), text).not.toBe('se ofrece');
+    for (const value of [[], {}, [1], { id: 1 }]) expect(problem(json('/contratos/lista', { page: 1, confirmedContract: value }))).not.toBe('se ofrece');
+    for (const name of ['confirmed', 'confirmContract', 'confirmedDelete', 'confirmedContractId', 'confirmedPassword', 'confirmedAction', 'approvePayment']) expect(problem(json('/contratos/lista', { page: 1, [name]: '1' })), name).not.toBe('se ofrece');
+    expect(problem(json('/contratos/lista', { search: 'a', confirmedContract: '1' }))).toBe('parece_accion');
+    expect(problem(json('/contratos/consulta', { page: 1, confirmedContract: '1' }))).toBe('parece_accion');
+    expect(problem(json('/contratos/lista', { page: 1, datos: { confirmedContract: '1' } }))).toBe('parece_accion');
+    // Un valor distinto es otro envío.
+    expect(passes(json('/contratos/lista', { page: 1, confirmedContract: '0' }), json('/contratos/lista', { page: 1, confirmedContract: '1' }))).toBe(false);
+  });
+  it('nombres con los que se ordena o se filtra, y no los que se les parecen', () => {
+    for (const name of ['sorter', 'sorter_by', 'sortherCode', 'sortedBy', 'typefilter', 'statusfilter']) expect(problem(json('/contratos/lista', { page: 1, [name]: 'x' })), name).toBe('se ofrece');
+    for (const name of ['sortear', 'sorter_delete', 'deletefilter', 'typefilter_delete', 'savefilter']) expect(problem(json('/contratos/lista', { page: 1, [name]: 'x' })), name).not.toBe('se ofrece');
+    for (const name of ['sorter_by', 'typefilter']) expect(problem(json('/contratos/lista', { page: 1, [name]: 'delete' })), name).toBe('parece_accion');
   });
   it('pide lo mismo que al JSON', () => {
     for (const [name, text] of [['accion', 'borrar'], ['tipo', '3'], ['eliminar', '1'], ['x', 'delete'], ['x', 'una frase cualquiera'], ['filtros', '{"eliminar":1}'], ['password', 'algo'], ['_method', 'DELETE'], ['mensaje', 'hola'],

@@ -81,7 +81,21 @@ export const writesMessage = (name: string): boolean => some(name, MESSAGE);
 
 /** Nombres de búsqueda que el filtro de enlaces confunde con órdenes: «start» o «ordenar_por». */
 const READING_FIELDS = set('start length draw order orden order_by orden_por ordenar ordenar_por sort sort_by sort_dir direction dir columns column search searchable orderable regex q query value filtro filtros filter filters busqueda buscar');
-export const isReadingField = (name: string): boolean => READING_FIELDS.has(key(name));
+/** «sorter_by» y «typefilter», también mal escritos o pegados: con qué se ordena o se filtra. */
+const SORTS = /^sort(?:h?er|ing|ed)(?:_(?:by|code|column|dir|direction|field|key|name|order|type))?$/;
+const JOINED_FILTER = /^(?:date|name|search|state|status|text|type)filters?$/;
+export const isReadingField = (name: string): boolean => READING_FIELDS.has(key(name)) || SORTS.test(key(name)) || JOINED_FILTER.test(key(name));
+
+/** Un estado y una cosa, «confirmedContract»: en una lista paginada es un filtro; en otro sitio podría ser lo que se cambia. */
+const STATES = set('confirmed approved rejected cancelled canceled active inactive');
+export function isStateFilter(name: string): boolean {
+  const [state, thing, ...more] = words(name);
+  return STATES.has(state) && thing !== undefined && !more.length && fieldProblem(thing) === undefined && !choosesOperation(thing);
+}
+/** Vacío, o sí o no. */
+export const isYesOrNo = (text: string): boolean => /^(?:|0|1|true|false)$/.test(text);
+/** El nombre de una lista al final de la dirección. */
+export const endsInList = (pathname: string): boolean => /^(?:list|lista|listado)$/i.test(pathname.split('/').filter(Boolean).at(-1) ?? '');
 
 const PAGE = set('page pagina offset desplazamiento');
 const SIZE = set('per_page limit por_pagina limite');
