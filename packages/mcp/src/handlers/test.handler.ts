@@ -7,6 +7,7 @@ import { SchemaValidator, blockedByPriorStep, onlyBlocked, stoppedAfterChanges, 
 import type { IRunner, ProcessingLimits } from '@qap/engine';
 import {
   PlaywrightRunner,
+  RULE_IN_DOUBT,
   isUrlAllowedByPolicy,
   publishProvisionalExecution,
   discardProvisionalExecution,
@@ -1256,11 +1257,16 @@ export class TestHandler implements IMcpToolHandler {
           functional_verdict: verdict }, true);
       }
     }
+    const inDoubt = executionResult.cases.filter(item => item.not_run_reason === RULE_IN_DOUBT);
+    const confirmRules = inDoubt.length ? { reglas_por_confirmar: inDoubt.map(item => ({ case_id: item.id, titulo: item.title })),
+      siguiente_accion: { tipo: 'decision', tool: 'qap_plan', module: moduleName,
+        descripcion: 'Estos casos no tienen veredicto: lo esperado solo aparece como parte de otro texto, o está escondido. No los cuentes como aprobados ni como fallos del sistema. ' +
+          'Pregunta a la persona qué debe leerse en esa pantalla y regístralo con case_workflow decide_oracles. No lo respondas tú. Después aprueba el caso y repítelo.' } } : {};
     if (attemptId && executionResult.summary.passed + executionResult.summary.failed === 0) {
       return result({ status: 'blocked', code: 'no_cases_executed', module: moduleName, environment,
         cases: executionResult.cases, desbloquear_con: 'qap_plan',
         siguiente_accion: { tipo: 'trabajo', tool: 'qap_plan', module: moduleName,
-          descripcion: 'Revisa los motivos de bloqueo de cada caso y recupera un plan ejecutable.' } }, true);
+          descripcion: 'Revisa los motivos de bloqueo de cada caso y recupera un plan ejecutable.' }, ...confirmRules }, true);
     }
     if (attemptId && (
       !provisional ||
@@ -1666,6 +1672,7 @@ export class TestHandler implements IMcpToolHandler {
       cases: executionResult.cases,
       ...(attemptRecord ? { siguiente_accion: { tipo: 'trabajo', tool: 'qap_report', executionId,
         descripcion: 'Genera el informe de esta ejecución registrada con QAP.' } } : {}),
+      ...confirmRules,
       started_at: executionResult.started_at,
       finished_at: executionResult.finished_at,
     });

@@ -146,6 +146,10 @@ export interface TCCase {
       | 'count'
       | 'attribute';
     /**
+     * The expected text has to be in sight with its words and figures complete. Without it, a case approved before gets no verdict when only a piece matches
+     */
+    whole_text?: true;
+    /**
      * Expected number of elements matching the selector (for assertion_type 'count')
      */
     expected_count?: number;
