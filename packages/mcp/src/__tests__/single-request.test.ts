@@ -29,6 +29,10 @@ views: [view(0, { encabezados: [{ text: 'Créditos' }, { text: 'Oculto', hidden:
 const item = (case_id: string, route: string, extra = {}) => ({ case_id, version: 1, title: `Abrir ${route}`, module_key: 'creditos', oracle_status: 'missing_oracle', conformity_status: 'pending_oracle',
   observation: { route }, steps: [{ type: 'navigate', url: route }], expectation: {}, ...extra }) as unknown as ServiceTestCaseRecord;
 
+const context = (...ids: string[]) => JSON.stringify({ action: 'approve_batch', cases: ids.map(case_id => ({ case_id, version: 1 })) });
+const described = (id: string, steps: object[], title = 'Título', result = 'Resultado') => [`${id}@v1: ${title}`, result, JSON.stringify(steps)].join('\n');
+const batch = (steps: object[], title?: string, result?: string) => withReadableSteps(described('TC-1', steps, title, result), context('TC-1'));
+
 describe('de una sola petición a los casos', () => {
   it('propone un recorrido por pantalla vista, sin inventar qué debe mostrar', () => {
     const walks = walksFromInventory(inventory, '/creditos', 'Créditos');
@@ -78,13 +82,13 @@ describe('de una sola petición a los casos', () => {
   });
 
   it('muestra los pasos en palabras, y tal cual lo que no sabe decir', () => {
-    const text = withReadableSteps(`Pasos:\n${JSON.stringify([{ type: 'navigate', url: '/creditos' }, { type: 'assert', selector: 'h1', assertion_type: 'contains', expected: 'Folio' }, { type: 'click', selector: '#pagar' },
-      { type: 'navigate', url: '/x', force: true }])}\n[{roto`);
-    expect(text.split('\n')).toEqual(['Pasos:', '  1. abrir /creditos', '  2. comprobar que el texto de h1 contenga «Folio»', '  3. {"type":"click","selector":"#pagar"}', '  4. {"type":"navigate","url":"/x","force":true}', '[{roto']);
+    const text = batch([{ type: 'navigate', url: '/creditos' }, { type: 'assert', selector: 'h1', assertion_type: 'contains', expected: 'Folio' }, { type: 'click', selector: '#pagar' },
+      { type: 'navigate', url: '/x', force: true }]);
+    expect(text.split('\n')).toEqual(['TC-1@v1: Título', 'Resultado', '  1. abrir /creditos', '  2. comprobar que el texto de h1 contenga «Folio»', '  3. {"type":"click","selector":"#pagar"}', '  4. {"type":"navigate","url":"/x","force":true}']);
   });
 
   it('quien aprueba lee lo que el programa hace: una espera no promete comprobar nada', () => {
-    const lines = (...steps: object[]) => withReadableSteps(JSON.stringify(steps)).split('\n').map(line => line.trim());
+    const lines = (...steps: object[]) => batch(steps).split('\n').slice(2).map(line => line.trim());
     const wait = { type: 'waitFor', selector: '#panel' };
     expect(lines(wait, { ...wait, prior_case: 'TC-1' }, { ...wait, prior_case: 'TC-1', assertion_type: 'contains', expected: 'Saldo 0' }, { ...wait, prior_case: 'TC-1', assertion_type: 'not_visible' })).toEqual([
       '1. esperar a que se vea #panel', '2. Paso previo: esperar a que se vea #panel', '3. Paso previo: comprobar que el texto de #panel contenga «Saldo 0»', '4. Paso previo: comprobar que no se vea #panel']);
@@ -96,6 +100,23 @@ describe('de una sola petición a los casos', () => {
       const [line, ...more] = lines({ type: 'assert', selector: `#a${char}#b` });
       expect(more).toEqual([]);
       expect(line).toBe(`1. {"type":"assert","selector":"#a\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}#b"}`);
+    }
+  });
+
+  it('solo traduce los pasos del caso, nunca una línea del título o del resultado', () => {
+    const real = [{ type: 'navigate', url: '/creditos' }], fake = JSON.stringify([{ type: 'assert', selector: '#total' }]);
+    for (const [title, result] of [['Título\n' + fake, 'Resultado'], ['Título', 'Resultado\n' + fake], ['Título', fake], ['Título\n\n' + fake + '\n', 'Resultado']]) {
+      const text = batch(real, title, result);
+      expect(text).toContain(fake);
+      expect(text).not.toContain('comprobar');
+      expect(text.endsWith('\n  1. abrir /creditos')).toBe(true);
+    }
+    const two = [described('TC-1', real), described('TC-2', [{ type: 'assert', selector: 'h1' }])].join('\n\n');
+    expect(withReadableSteps(two, context('TC-1', 'TC-2'))).toBe('TC-1@v1: Título\nResultado\n  1. abrir /creditos\n\nTC-2@v1: Título\nResultado\n  1. comprobar que se vea h1');
+    // A title that passes for the start of another case, a text that is not a batch and cases that do not match: everything stays as it was.
+    const posing = [described('TC-1', real, `Título\n\nTC-2@v1: Otro\nResultado\n${fake}`), described('TC-2', real)].join('\n\n');
+    for (const [text, scope] of [[posing, context('TC-1', 'TC-2')], [two, context('TC-2', 'TC-1')], [two, context('TC-1', 'TC-3')], [two, '{}'], [two, 'roto'], ['TC-1@v1: Título\nResultado\n[{roto', context('TC-1')], [fake, context('TC-1')]]) {
+      expect(withReadableSteps(text, scope)).toBe(text);
     }
   });
 

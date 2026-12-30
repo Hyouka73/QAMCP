@@ -229,7 +229,7 @@ function reviewMessage(request: Readonly<HumanReviewRequest>): string {
     'Requisito: ' + request.requirementId,
     'Pregunta: ' + request.question.text,
     'Propuesta: ' + request.proposal.title,
-    withReadableSteps(request.proposal.description),
+    withReadableSteps(request.proposal.description, request.context),
     ...(request.proposal.category ? ['Categoría: ' + request.proposal.category] : []),
     ...(request.proposal.acceptance_criteria?.length
       ? ['Criterios de aceptación:', ...request.proposal.acceptance_criteria] : []),

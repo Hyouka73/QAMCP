@@ -6,7 +6,7 @@ const DISGUISE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}«»]/u;
 const KNOWN = new Set(['type', 'url', 'selector', 'assertion_type', 'expected', 'prior_case']);
 
 /** What a step does, in words. A step that has anything these words do not say is shown as it is: a person approves what they read. */
-function readable(step: Record<string, unknown>): string {
+export function readableStep(step: Record<string, unknown>): string {
   const raw = JSON.stringify(step).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, char => [...Array(char.length).keys()].map(index => '\\u' + char.charCodeAt(index).toString(16).padStart(4, '0')).join(''));
   if (Object.entries(step).some(([key, value]) => !KNOWN.has(key) || typeof value !== 'string' || DISGUISE.test(value))) return raw;
   const { type, url, selector, expected, assertion_type: check = 'visible' } = step as Partial<TCStep>;
@@ -21,12 +21,24 @@ function readable(step: Record<string, unknown>): string {
   return CHECKS[check] && !expected ? `${before}comprobar que ${CHECKS[check]} ${selector}` : raw;
 }
 
-/** The same text, with every list of steps in words. */
-export const withReadableSteps = (text: string): string => text.split('\n').map(line => {
-  if (!line.startsWith('[{')) return line;
+/**
+ * The text of a batch of cases, with the steps of each one in words. Only the last line of a case holds its steps: the lines before are its
+ * title and its result, which anybody may have written. If the cases cannot be told apart for sure, nothing is put into words.
+ */
+export function withReadableSteps(text: string, context: string): string {
   try {
-    const steps: unknown = JSON.parse(line);
-    return Array.isArray(steps) && steps.every(step => typeof step === 'object' && step !== null)
-      ? steps.map((step, index) => `  ${index + 1}. ${readable(step as Record<string, unknown>)}`).join('\n') : line;
-  } catch { return line; }
-}).join('\n');
+    const scope = JSON.parse(context) as { action?: unknown; cases?: { case_id: string; version: number }[] };
+    if (scope.action !== 'approve_batch' || !scope.cases?.length) return text;
+    const heads = scope.cases.map(item => `${item.case_id}@v${item.version}: `);
+    const lines = text.split('\n');
+    const starts = heads.map(head => lines.flatMap((line, index) => line.startsWith(head) ? [index] : []));
+    if (starts.some((found, index) => found.length !== 1 || (index ? found[0] <= starts[index - 1][0] || lines[found[0] - 1] !== '' : found[0] !== 0))) return text;
+    const ends = starts.map((_, index) => index + 1 < starts.length ? starts[index + 1][0] - 2 : lines.length - 1);
+    for (const [index, end] of ends.entries()) {
+      const steps: unknown = end > starts[index][0] ? JSON.parse(lines[end]) : undefined;
+      if (!Array.isArray(steps) || !steps.every(step => typeof step === 'object' && step !== null)) return text;
+      lines[end] = steps.map((step, position) => `  ${position + 1}. ${readableStep(step as Record<string, unknown>)}`).join('\n');
+    }
+    return lines.join('\n');
+  } catch { return text; }
+}
