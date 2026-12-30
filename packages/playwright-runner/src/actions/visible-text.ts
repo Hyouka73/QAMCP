@@ -48,7 +48,7 @@ export const readVisibleText = (locator: Locator): Promise<string> => locator.ev
     const style = getComputedStyle(element), box = element.getBoundingClientRect();
     const closed = style.display !== 'contents' && style.display !== 'inline' && (style.overflowX !== 'visible' || style.overflowY !== 'visible' || style.clipPath !== 'none' || style.clip !== 'auto') &&
       (box.width <= 1 || box.height <= 1);
-    const answer = style.opacity !== '0' && !closed && !/^inset\((?:50|100)%/.test(style.clipPath) && shows(element.parentElement ?? ((element.getRootNode() as ShadowRoot).host as Element | undefined) ?? null);
+    const answer = style.opacity !== '0' && !closed && !/^inset\((?:50|100)%/.test(style.clipPath) && shows(element.parentElement ?? (element.getRootNode() as Partial<ShadowRoot>).host ?? null);
     clear.set(element, answer);
     return answer;
   };

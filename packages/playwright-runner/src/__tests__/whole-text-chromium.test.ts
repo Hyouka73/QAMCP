@@ -36,7 +36,7 @@ describe('solo cuenta el texto que se puede ver', () => {
     const root = mkdtempSync(join(tmpdir(), 'qap-texto-'));
     const url = 'data:text/html,' + encodeURIComponent('<p id="a">inactivo</p>');
     const testCase = (whole_text?: true): TCCase => ({ _version: '1.0.0', id: '3f0c9c39-6a63-4c55-8d0e-5d1f3a6b7c81', name: 'Estado', steps: [{ type: 'navigate', url },
-      { type: 'assert', selector: '#a', assertion_type: 'contains', expected: 'activo', ...(whole_text ? { whole_text } : {}) }] }) as TCCase;
+      { type: 'assert', selector: '#a', assertion_type: 'contains', expected: 'activo', ...(whole_text ? { whole_text } : {}) }] });
     const run = (item: TCCase) => new PlaywrightRunner({ projectRoot: root }).execute({ modules: ['m'], cases: [item.id] }, { headless: true, registerSignalHandlers: false, storageResolver: () => Promise.resolve(item) });
     try {
       expect((await run(testCase(true))).summary).toMatchObject({ passed: 0, failed: 1, not_run: 0 });

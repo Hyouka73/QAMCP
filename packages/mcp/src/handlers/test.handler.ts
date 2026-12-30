@@ -7,7 +7,6 @@ import { SchemaValidator, blockedByPriorStep, onlyBlocked, stoppedAfterChanges, 
 import type { IRunner, ProcessingLimits } from '@qap/engine';
 import {
   PlaywrightRunner,
-  RULE_IN_DOUBT,
   isUrlAllowedByPolicy,
   publishProvisionalExecution,
   discardProvisionalExecution,
@@ -46,6 +45,7 @@ import {
   type StateDependencies,
 } from './state-services.js';
 import { planBudget, verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
+import { rulesInDoubt } from '../application/rules-in-doubt.js';
 import { keepDiscoveryOutOfGit } from '../application/discovery-images.js';
 import { projectRedaction } from '../chat-access.js';
 import { runsWithSession, sessionForOrigin } from '../application/session-run.js';
@@ -1257,11 +1257,7 @@ export class TestHandler implements IMcpToolHandler {
           functional_verdict: verdict }, true);
       }
     }
-    const inDoubt = executionResult.cases.filter(item => item.not_run_reason === RULE_IN_DOUBT);
-    const confirmRules = inDoubt.length ? { reglas_por_confirmar: inDoubt.map(item => ({ case_id: item.id, titulo: item.title })),
-      siguiente_accion: { tipo: 'decision', tool: 'qap_plan', module: moduleName,
-        descripcion: 'Estos casos no tienen veredicto: lo esperado solo aparece como parte de otro texto, o está escondido. No los cuentes como aprobados ni como fallos del sistema. ' +
-          'Pregunta a la persona qué debe leerse en esa pantalla y regístralo con case_workflow decide_oracles. No lo respondas tú. Después aprueba el caso y repítelo.' } } : {};
+    const confirmRules = rulesInDoubt(executionResult.cases, moduleName);
     if (attemptId && executionResult.summary.passed + executionResult.summary.failed === 0) {
       return result({ status: 'blocked', code: 'no_cases_executed', module: moduleName, environment,
         cases: executionResult.cases, desbloquear_con: 'qap_plan',
