@@ -37,7 +37,7 @@ export function visibleTexts(inventory: DiscoveryRevisionRecord, path: string): 
   for (const [kind, place] of PLACES) {
     for (const { text, hidden } of shown[kind] ?? []) {
       if (!hidden && text.length >= 3 && text !== UNKNOWN && !found.some(item => item.text === text)) {
-        found.push({ text, selector: `${place}:has-text("${quoted(text)}") >> nth=0` });
+        found.push({ text, selector: `${place}:has-text("${quoted(text)}") >> visible=true >> nth=0` });
       }
     }
   }

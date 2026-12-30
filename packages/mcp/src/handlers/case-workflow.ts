@@ -120,13 +120,20 @@ async function askForRules(root: string, cases: readonly ServiceTestCaseRecord[]
       siguiente_accion: { tipo: 'decision', tool: 'qap_status', descripcion: 'Cuéntale qué se vio y pregúntale en el chat qué debe mostrar cada pantalla. No lo supongas.' } });
   }
   const confirmed: string[] = [];
-  for (const module of new Set(reply.answered.map(({ item }) => item.module_key))) {
-    const own = reply.answered.filter(({ item }) => item.module_key === module);
-    const value = await runConversationalCaseWorkflow(root, module, { action: 'decide_oracles', decisions: own.map(({ item, rule }) => ({ case_id: item.case_id,
-      expected_outcome: rule.text, assert_selector: rule.selector, assert_type: 'contains' })) }, { ...deps, ruleReviewGateway: answeredGateway(own) },
-    options?.effectiveScope?.module_key === module ? options : { ...options, discoveryRevisionId: undefined });
-    if (value.status === 'blocked') return value;
-    confirmed.push(...own.map(({ item }) => item.title));
+  let left = reply.answered.map(({ item }) => item);
+  try {
+    for (const module of new Set(reply.answered.map(({ item }) => item.module_key))) {
+      const own = reply.answered.filter(({ item }) => item.module_key === module);
+      const value = await runConversationalCaseWorkflow(root, module, { action: 'decide_oracles', decisions: own.map(({ item, rule }) => ({ case_id: item.case_id,
+        expected_outcome: rule.text, assert_selector: rule.selector, assert_type: 'contains' })) }, { ...deps, ruleReviewGateway: answeredGateway(own) },
+      options?.effectiveScope?.module_key === module ? options : { ...options, discoveryRevisionId: undefined });
+      if (value.status === 'blocked') return { ...value, reglas_sin_guardar: left.map(item => item.title), aviso: 'La persona contestó, pero estas reglas no se guardaron. Díselo: los casos siguen por confirmar.' };
+      confirmed.push(...own.map(({ item }) => item.title));
+      left = left.filter(item => item.module_key !== module);
+    }
+  } finally {
+    // Without this note the same questions would come back after a failure.
+    if (left.length) markAsked(root, left);
   }
   return { status: 'updated', reglas_confirmadas: confirmed, por_confirmar: reply.unknown.map(item => item.title), ...(reply.left ? { faltan_por_preguntar: reply.left } : {}), siguiente_accion: next };
 }

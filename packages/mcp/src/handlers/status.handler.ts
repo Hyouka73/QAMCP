@@ -1172,6 +1172,7 @@ export class StatusHandler implements IMcpToolHandler {
 
     const pendingOracleCases = serviceCases.filter((c) => c.conformity_status === 'pending_oracle');
     const toObserve = unobservedCases(rootDir, pendingOracleCases, explored);
+    const sessionsInClear = activeAppProject && appService ? appService.sessionsInClear(activeAppProject.project_id) : 0;
     const toAsk = casesToAsk(rootDir, pendingOracleCases, explored);
     const readyAction = currentPhase === 'WORKING' ? readyCaseAction(rootDir, serviceCases, runProfile(resumeSnapshot, lifecycleState)) : undefined;
     // A password that QAP keeps is enough to enter again: the person is not asked for it.
@@ -1304,6 +1305,7 @@ export class StatusHandler implements IMcpToolHandler {
       context_state: contextState,
       preflight,
       navegador_qap: preflight.navegador_qap,
+      ...(sessionsInClear ? { aviso_sesiones: `QAP no pudo cifrar ${sessionsInClear} sesión(es) que guardó una versión anterior: siguen en claro en este equipo. No las usa y lo intentará otra vez. Díselo a la persona.` } : {}),
       fase: currentPhase,
       session_plan: planForResponse(lifecycleState.session?.plan),
       plan_revision_id: lastRevision?.session_id === lifecycleState.session?.id && typeof lastRevision?.id === 'string'

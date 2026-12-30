@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { EphemeralCredentialProvider, type ICredentialProvider } from '@qap/auth';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { QapApplicationService } from '../application/application-service.js';
 
@@ -78,6 +78,31 @@ it('cifra la sesión que una versión anterior dejó en claro', async () => {
   await service.prepareSessions();
   expect(inClear()).toEqual([]);
   expect(service.readProfileSession(id, one)).toMatchObject({ session, expired: false, profile: { expires_at: expires } });
+});
+
+it('si una no se puede cifrar, cifra las demás, lo cuenta y lo intenta otra vez', async () => {
+  const before = start();
+  const { id, one, two } = project(before);
+  await before.prepareSessions(true);
+  for (const profile of [one, two]) before.saveProfileSession(id, profile, session);
+  stop(before);
+  const files = [file(one), file(two)];
+  for (const path of files) writeFileSync(path, JSON.stringify(session));
+
+  const service = start();
+  const write = service.artifacts.writeProjectArtifact.bind(service.artifacts);
+  const failing = vi.spyOn(service.artifacts, 'writeProjectArtifact').mockImplementation((...args) => {
+    if (args[2].startsWith(one)) throw new Error('EBUSY');
+    return write(...args);
+  });
+  await service.prepareSessions();
+  expect(inClear()).toEqual([files[0]]);
+  expect(service.sessionsInClear(id)).toBe(1);
+  expect(service.readProfileSession(id, one)?.session).toBeNull();
+  failing.mockRestore();
+  await service.prepareSessions();
+  expect(inClear()).toEqual([]);
+  expect(service.sessionsInClear(id)).toBe(0);
 });
 
 it('sin sesiones guardadas no crea ninguna llave, y al caducar no queda el archivo', async () => {

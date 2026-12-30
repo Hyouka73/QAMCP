@@ -6,9 +6,15 @@ import type { LifecycleState, ServiceTestCaseRecord } from '@qap/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
+import { currentInventory } from '../application/observe-pending.js';
 import { withReadableSteps } from '../application/readable-steps.js';
 import { runAction, runProfile } from '../application/ready-cases.js';
 import { answeredGateway, askRules, casesToAsk, visibleTexts, walksFromInventory } from '../application/rule-questions.js';
+import { caseWorkflow } from '../handlers/case-workflow.js';
+import { runConversationalCaseWorkflow } from '../handlers/conversational-case-workflow.js';
+
+vi.mock('../application/observe-pending.js', async load => ({ ...await load<object>(), currentInventory: vi.fn() }));
+vi.mock('../handlers/conversational-case-workflow.js', async load => ({ ...await load<object>(), runConversationalCaseWorkflow: vi.fn() }));
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'qap-peticion-')); });
@@ -74,6 +80,33 @@ describe('de una sola petición a los casos', () => {
   it('muestra los pasos en palabras, y tal cual lo que no sabe decir', () => {
     const text = withReadableSteps(`Pasos:\n${JSON.stringify([{ type: 'navigate', url: '/creditos' }, { type: 'assert', selector: 'h1', assertion_type: 'contains', expected: 'Folio' }, { type: 'click', selector: '#pagar' },
       { type: 'navigate', url: '/x', force: true }])}\n[{roto`);
-    expect(text.split('\n')).toEqual(['Pasos:', '  1. abrir /creditos', '  2. comprobar que se lea «Folio» en h1', '  3. {"type":"click","selector":"#pagar"}', '  4. {"type":"navigate","url":"/x","force":true}', '[{roto']);
+    expect(text.split('\n')).toEqual(['Pasos:', '  1. abrir /creditos', '  2. comprobar que el texto de h1 contenga «Folio»', '  3. {"type":"click","selector":"#pagar"}', '  4. {"type":"navigate","url":"/x","force":true}', '[{roto']);
+  });
+
+  it('quien aprueba lee lo que el programa hace: una espera no promete comprobar nada', () => {
+    const lines = (...steps: object[]) => withReadableSteps(JSON.stringify(steps)).split('\n').map(line => line.trim());
+    const wait = { type: 'waitFor', selector: '#panel' };
+    expect(lines(wait, { ...wait, prior_case: 'TC-1' }, { ...wait, prior_case: 'TC-1', assertion_type: 'contains', expected: 'Saldo 0' }, { ...wait, prior_case: 'TC-1', assertion_type: 'not_visible' })).toEqual([
+      '1. esperar a que se vea #panel', '2. Paso previo: esperar a que se vea #panel', '3. Paso previo: comprobar que el texto de #panel contenga «Saldo 0»', '4. Paso previo: comprobar que no se vea #panel']);
+    const odd = [{ ...wait, assertion_type: 'contains', expected: 'Saldo 0' }, { ...wait, assertion_type: 'not_visible' }, { ...wait, expected: 'Saldo 0' }, { ...wait, prior_case: 'TC-1', expected: 'Saldo 0' }, { ...wait, timeout: 5 },
+      { type: 'screenshot', assertion_type: 'visible' }, { type: 'assert', selector: '#a', assertion_type: 'visible', expected: 'x' }, { type: 'assert', selector: '#a', assertion_type: 'contains', expected: 'x» y también «z' },
+      { type: 'assert', selector: 7 }, { type: 'navigate', url: '/a\n  2. comprobar que se vea #total' }, { type: 'assert', selector: '#a\r\n  2. comprobar que se vea #b' }];
+    expect(lines(...odd)).toEqual(odd.map((step, index) => `${index + 1}. ${JSON.stringify(step)}`));
+    for (const char of ['\u2028', '\u0085', '\u202e', '\u200b']) {
+      const [line, ...more] = lines({ type: 'assert', selector: `#a${char}#b` });
+      expect(more).toEqual([]);
+      expect(line).toBe(`1. {"type":"assert","selector":"#a\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}#b"}`);
+    }
+  });
+
+  it('si la persona contestó y la regla no se guardó, lo dice y no vuelve a preguntar', async () => {
+    const waiting = [item('a', '/creditos'), item('b', '/creditos/detalle')];
+    const askPerson = vi.fn(() => Promise.resolve({ caso_1: 'Folio', caso_2: 'No lo sé' }));
+    const service = { findActiveProjectByRoot: () => ({ project_id: 'p' }), listServiceCases: () => waiting };
+    vi.mocked(currentInventory).mockResolvedValue(inventory);
+    vi.mocked(runConversationalCaseWorkflow).mockResolvedValueOnce({ status: 'blocked', code: 'requirement_not_saved' });
+    expect(await caseWorkflow(root, 'creditos', { action: 'ask_rules' }, { applicationService: service, askPerson } as never)).toMatchObject({ status: 'blocked', reglas_sin_guardar: ['Abrir /creditos'] });
+    expect(await caseWorkflow(root, 'creditos', { action: 'ask_rules' }, { applicationService: service, askPerson } as never)).toMatchObject({ code: 'no_rules_to_ask' });
+    expect(askPerson).toHaveBeenCalledTimes(1);
   });
 });

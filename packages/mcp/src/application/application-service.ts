@@ -534,6 +534,7 @@ export class QapApplicationService {
   readonly block3: Block3ExecutionRepo;
   readonly credentialProvider: ICredentialProvider;
   readonly #sessions = new SessionVault();
+  readonly #clearSessions = new Map<string, string>();
   readonly #knowledgeStores = new Map<string, SqliteKnowledgeAdapter>();
   private readonly activeWork = new Map<string, Set<ActiveTaskHandle>>();
   private readonly deleteTokenTtlMs: number;
@@ -2787,17 +2788,26 @@ export class QapApplicationService {
 
   /** Needed before saving a session, and before reading one. A session that an older version left in clear is encrypted here. */
   async prepareSessions(saving = false): Promise<void> {
-    if (this.#sessions.ready) return;
+    if (this.#sessions.ready && !this.#clearSessions.size) return;
     const saved = this.#store.all<{ project_id: string; profile_id: string }>(
       'SELECT project_id, profile_id FROM profiles WHERE session_artifact_id IS NOT NULL');
     if (!saving && !saved.length) return;
-    await this.#sessions.open(this.credentialProvider);
-    for (const { project_id, profile_id } of saved) {
-      this.#operations.run(() => {
-        const file = this.#sessionFile(project_id, profile_id) as { cookies?: unknown } | null;
-        if (Array.isArray(file?.cookies)) this.#writeSession(project_id, profile_id, file, new Date().toISOString());
-      });
+    const clear = () => saved.filter(({ project_id, profile_id }) => Array.isArray((this.#sessionFile(project_id, profile_id) as { cookies?: unknown } | null)?.cookies));
+    try {
+      await this.#sessions.open(this.credentialProvider);
+      for (const { project_id, profile_id } of clear()) {
+        // One that fails must not leave the others in clear. It is tried again with the next request.
+        try { this.#operations.run(() => { this.#writeSession(project_id, profile_id, this.#sessionFile(project_id, profile_id), new Date().toISOString()); }); } catch { /* Counted below. */ }
+      }
+    } finally {
+      this.#clearSessions.clear();
+      for (const { project_id, profile_id } of clear()) this.#clearSessions.set(profile_id, project_id);
     }
+  }
+
+  /** How many sessions of an older version could not be encrypted and are still in clear. */
+  sessionsInClear(projectId: string): number {
+    return [...this.#clearSessions.values()].filter(item => item === projectId).length;
   }
 
   #sessionFile(projectId: string, profileId: string): unknown {
