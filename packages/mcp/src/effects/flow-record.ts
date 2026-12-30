@@ -29,6 +29,7 @@ const MOTIVES: Readonly<Record<string, string>> = {
   element_not_found: 'No apareció un elemento de la pantalla.',
   expected_not_met: 'La pantalla no mostró lo esperado.',
   figure_in_doubt: 'La cifra aparece junto a algo que puede cambiarla. Escribe el texto completo o elige un elemento más preciso.',
+  rule_in_doubt: 'Lo esperado no está a la vista como texto completo, pero la comparación con la que se aprobó este caso lo daba por bueno. Confirma la regla de este caso.',
   text_too_long: 'El elemento tiene demasiado texto para compararlo. Elige un elemento más preciso.',
   flow_not_authorized: 'El permiso se retiró o caducó antes de pulsar.',
   found_by_reference: 'Se encontró después en el sistema por su referencia.',
@@ -58,7 +59,7 @@ const MOTIVES: Readonly<Record<string, string>> = {
   test_sign_missing: 'Ya no se ve el aviso de que es un sistema de pruebas.',
   undeclared_effect: 'Un botón podía cambiar datos y no estaba en la lista autorizada.',
 };
-const explain = (motive: string) => MOTIVES[motive] ?? `No se pudo seguir (${motive}).`;
+export const explain = (motive: string) => MOTIVES[motive] ?? `No se pudo seguir (${motive}).`;
 
 /** Estado de una operación con las palabras del informe. */
 export function operationStatus(item: Operation, all: readonly Operation[]): string {

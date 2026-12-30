@@ -127,15 +127,28 @@ export function figureIsWhole(before: string, after: string, wanted: string): bo
   return true;
 }
 
+const COIN = `(?:(?<!\\p{L})${PESOS}[^\\S\\n]?)`;
+const SIGN_BEFORE = new RegExp(`(?:^|[\\s:]|${COIN})${DASH}${COIN}*$`, 'iu'), SIGN_AFTER = new RegExp(`^${DASH}[^\\S\\n]*(?:$|\\n)`, 'u');
+/** Between two figures, «(-)» may belong to either. */
+const SIGN_IN_BRACKETS = `\\(${DASH}\\)`;
+const SIGN_IN_BRACKETS_BEFORE = new RegExp(`(?<!\\d[^\\S\\n]?${COIN}?)${SIGN_IN_BRACKETS}[^\\S\\n]*${COIN}*$`, 'iu'), SIGN_IN_BRACKETS_AFTER = new RegExp(`^[^\\S\\n]*${COIN}*${SIGN_IN_BRACKETS}(?![^\\S\\n]*${COIN}*\\d)`, 'iu');
+const OPENS = new RegExp(`${COIN}*\\([^\\S\\n]*${COIN}*$`, 'iu'), CLOSES = new RegExp(`^(?:\\.\\d{2})?[^\\S\\n]*${COIN}*\\)`, 'iu');
+/** «($100.00)» is how accounting writes a negative. «Créditos (3)» counts something. */
+function isAccounting(before: string, after: string, wanted: string): boolean {
+  const opens = OPENS.exec(before)?.[0], closes = CLOSES.exec(after)?.[0];
+  return opens !== undefined && closes !== undefined && new RegExp(`${COIN}|\\.\\d{2}(?!\\d)`, 'iu').test(`${opens} ${wanted}${closes}`);
+}
+
 /**
- * It is surely another figure: a piece of a longer one, as «100» in «1,100», or a negative written as such, as «-$100». Anything else that
+ * It is surely another figure: a piece of a longer one, as «100» in «1,100», or a negative written as such, as «-$100», «(-) $100» or «($100.00)». Anything else that
  * makes a figure not good is a doubt, which is not a defect of the system.
  */
 export function isAnotherFigure(before: string, after: string, wanted: string): boolean {
   const next = after.replace(/^\.0{2}(?!\d)/, '');
   if ((/^\p{N}/u.test(wanted) && /\p{N}[.,'’]?$/u.test(before)) || (/\p{N}$/u.test(wanted) && /^[.,'’]?\p{N}/u.test(next)) || (/\p{N}[.,'’]$/u.test(wanted) && /^\p{N}/u.test(after))) return true;
   if (new RegExp(`^(?:${DASH}|\\p{Ps})|${DASH}$`, 'u').test(wanted)) return false;
-  return (START.test(wanted) && new RegExp(`(?:^|[\\s:])${DASH}(?:${PESOS}\\s?)*$`, 'iu').test(before.slice(-24))) ||
-    (END.test(wanted) && new RegExp(`^${DASH}[^\\S\\n]*(?:$|\\n)`, 'u').test(next.slice(0, 24)));
+  const near = before.slice(-24), then = next.slice(0, 24), starts = START.test(wanted), ends = END.test(wanted);
+  return (starts && (SIGN_BEFORE.test(near) || SIGN_IN_BRACKETS_BEFORE.test(near))) || (ends && (SIGN_AFTER.test(then) || SIGN_IN_BRACKETS_AFTER.test(then))) ||
+    (starts && ends && !RECORD.test(wanted) && isAccounting(near, after.slice(0, 24), wanted));
 }
 export const hasFigureAtEdge = (wanted: string): boolean => START.test(wanted) || END.test(wanted);

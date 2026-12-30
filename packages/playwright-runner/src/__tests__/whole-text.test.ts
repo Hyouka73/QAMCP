@@ -39,7 +39,7 @@ describe('qué pasa con un caso nuevo y con uno guardado', () => {
   });
 
   it('una cifra con algo dudoso al lado queda sin veredicto, y el aviso no copia la pantalla', async () => {
-    for (const text of ['Debe $100 mil a Ana', 'US$100', '(-) $100', '$100 (-)', '1 100 | $100 CR']) {
+    for (const text of ['Debe $100 mil a Ana', 'US$100', '($100 mil)', 'Saldo - $100', '1 100 | $100 CR']) {
       const error = await executeAssert(page(text), check('contains', '$100')).catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(NoVerdict);
       expect(error).not.toBeInstanceOf(RuleInDoubt);
@@ -48,7 +48,7 @@ describe('qué pasa con un caso nuevo y con uno guardado', () => {
     }
   });
 
-  it.each(['-$100', '$100-', '$1,100', '$100.50', '$200', 'Sin saldo'])('«%s» es un fallo cuando se espera «$100»', async text => {
+  it.each(['-$100', '($100)', '($100.00)', '(-) $100', '$100 (-)', '$100-', '$1,100', '$100.50', '$200', 'Sin saldo'])('«%s» es un fallo cuando se espera «$100»', async text => {
     await expect(executeAssert(page(text), check('contains', '$100'))).rejects.toThrow('Assertion failed');
   });
 

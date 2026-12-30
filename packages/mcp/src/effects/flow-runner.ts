@@ -255,7 +255,7 @@ async function recordProblem(context: FlowContext, page: Page, { id, reference, 
   } catch (error) { return context.signal.aborted ? 'cancelled' : error instanceof FlowPlanError ? error.code : 'created_record_mismatch'; }
 }
 
-class FlowRun {
+export class FlowRun {
   private readonly made = new Map<string, Made | { readonly problem: string }>();
   private readonly values = new Map<string, string>();
   /** Captura → operación que la produjo, para enlazar las reversas. */
@@ -346,29 +346,29 @@ class FlowRun {
   private async check(step: Extract<FlowStep, { type: 'assert' }>): Promise<void> {
     const { page } = this;
     const until = Date.now() + 5000;
-    let doubt = false;
+    let doubt: string | undefined;
     const holds = async () => {
       if (step.assertion_type === 'exists') return await page.locator(step.selector).count() > 0;
       if (step.assertion_type === 'visible') return await page.locator(step.selector).first().isVisible();
-      if (step.whole_text) {
-        const elements = await page.locator(step.selector).all();
-        if (elements.length > MAX_ELEMENTS) throw unsure('text_too_long');
-        const answers = await Promise.all(elements.map(async element => {
-          const text = await readVisibleText(element);
-          return step.assertion_type === 'equals' ? sameText(text, step.expected) ? 'yes' : 'no' : findWholeText(text, step.expected);
-        })).catch((error: unknown) => { throw error instanceof NoVerdict ? unsure('text_too_long') : error; });
-        doubt = answers.includes('doubt');
-        return answers.includes('yes');
-      }
+      const elements = await page.locator(step.selector).all();
+      if (elements.length > MAX_ELEMENTS) throw unsure('text_too_long');
+      const answers = await Promise.all(elements.map(async element => {
+        const text = await readVisibleText(element);
+        return step.assertion_type === 'equals' ? sameText(text, step.expected) ? 'yes' : 'no' : findWholeText(text, step.expected);
+      })).catch((error: unknown) => { throw error instanceof NoVerdict ? unsure('text_too_long') : error; });
+      if (answers.includes('yes')) return true;
+      if (step.whole_text) { doubt = answers.includes('doubt') ? 'figure_in_doubt' : undefined; return false; }
       const texts = (await page.locator(step.selector).allInnerTexts()).map(normalText);
-      return texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected))));
+      // Se aprobó cuando bastaba un trozo del texto: ni es bueno ni es un fallo, lo tiene que decir la persona.
+      doubt = texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected)))) ? 'rule_in_doubt' : undefined;
+      return false;
     };
     const presence = step.assertion_type === 'exists' || step.assertion_type === 'visible';
     const wanted = presence ? step.assertion_type === 'exists' ? 'existe' : 'visible' : safeText(step.expected ?? '');
     for (;;) {
       const good = await holds();
       if (good || Date.now() > until) {
-        if (!good && doubt) throw unsure('figure_in_doubt');
+        if (!good && doubt) throw unsure(doubt);
         this.seen = { expected: wanted, observed: presence ? good ? wanted : `no ${wanted}` : await this.text(step.selector) };
         if (good) return;
         throw new Stop('falla', 'expected_not_met');
