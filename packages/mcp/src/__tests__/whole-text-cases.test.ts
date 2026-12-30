@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { EphemeralCredentialProvider } from '@qap/auth';
-import { RULE_IN_DOUBT } from '@qap/playwright-runner';
+import { FIGURE_IN_DOUBT, RULE_IN_DOUBT, TEXT_TOO_LONG } from '@qap/playwright-runner';
 import { SchemaValidator } from '@qap/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -123,8 +123,8 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
   it('pide confirmar solo las reglas que quedaron en duda', () => {
     const run = (id: string, not_run_reason?: string) => ({ id, title: 'Caso ' + id, result: not_run_reason ? 'not_run' : 'passed', ...(not_run_reason ? { not_run_reason } : {}) }) as never;
     expect(rulesInDoubt([run('a'), run('b', 'Bloqueada: la sesión terminó.')], 'creditos')).toEqual({});
-    const asked = rulesInDoubt([run('a'), run('b', RULE_IN_DOUBT)], 'creditos');
-    expect(asked).toMatchObject({ reglas_por_confirmar: [{ case_id: 'b', titulo: 'Caso b' }], siguiente_accion: { tipo: 'decision', tool: 'qap_plan', module: 'creditos' } });
+    const asked = rulesInDoubt([run('a'), run('b', RULE_IN_DOUBT), run('c', FIGURE_IN_DOUBT), run('d', TEXT_TOO_LONG), run('e', 'Ejecución cancelada por AbortSignal')], 'creditos');
+    expect(asked).toMatchObject({ reglas_por_confirmar: [{ case_id: 'b', titulo: 'Caso b', motivo: RULE_IN_DOUBT }, { case_id: 'c', motivo: FIGURE_IN_DOUBT }, { case_id: 'd', motivo: TEXT_TOO_LONG }], siguiente_accion: { tipo: 'decision', tool: 'qap_plan', module: 'creditos' } });
     expect(JSON.stringify(asked)).toContain('No lo respondas tú');
   });
 });

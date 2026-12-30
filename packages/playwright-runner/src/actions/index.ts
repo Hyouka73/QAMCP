@@ -3,7 +3,7 @@ export * from './click.js';
 export * from './fill.js';
 
 export * from './assert.js';
-export { hasWholeText, readVisibleText, RULE_IN_DOUBT, RuleInDoubt, sameText } from './visible-text.js';
+export { FIGURE_IN_DOUBT, findWholeText, hasWholeText, NoVerdict, readVisibleText, RULE_IN_DOUBT, RuleInDoubt, sameText, TEXT_TOO_LONG } from './visible-text.js';
 export * from './wait-for.js';
 export * from './screenshot.js';
 

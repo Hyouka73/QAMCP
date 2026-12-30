@@ -2,7 +2,7 @@ import type { Page } from 'playwright-core';
 import type { TCStep } from '@qap/shared';
 import { describe, expect, it } from 'vitest';
 
-import { executeAssert, hasWholeText, RuleInDoubt } from '../actions/index.js';
+import { executeAssert, FIGURE_IN_DOUBT, hasWholeText, NoVerdict, RuleInDoubt, TEXT_TOO_LONG } from '../actions/index.js';
 
 describe('el texto esperado aparece completo', () => {
   it.each([
@@ -36,6 +36,30 @@ describe('qué pasa con un caso nuevo y con uno guardado', () => {
   it.each([['contains', 'inactivo', 'inactivo'], ['contains', 'Saldo', 'Saldo activo'], ['equals', '', 'activo']] as const)('%s con «%s» a la vista: el nuevo falla y el guardado queda en duda', async (type, seen, all) => {
     await expect(executeAssert(page(seen, all), check(type, 'activo'))).rejects.toThrow('Assertion failed');
     await expect(executeAssert(page(seen, all), check(type, 'activo', true))).rejects.toBeInstanceOf(RuleInDoubt);
+  });
+
+  it('una cifra con algo dudoso al lado queda sin veredicto, y el aviso no copia la pantalla', async () => {
+    for (const text of ['Debe $100 mil a Ana', 'US$100', '(-) $100', '$100 (-)', '1 100 | $100 CR']) {
+      const error = await executeAssert(page(text), check('contains', '$100')).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(NoVerdict);
+      expect(error).not.toBeInstanceOf(RuleInDoubt);
+      expect(error).toMatchObject({ message: FIGURE_IN_DOUBT });
+      expect(Object.keys(error as object)).toEqual([]);
+    }
+  });
+
+  it.each(['-$100', '$100-', '$1,100', '$100.50', '$200', 'Sin saldo'])('«%s» es un fallo cuando se espera «$100»', async text => {
+    await expect(executeAssert(page(text), check('contains', '$100'))).rejects.toThrow('Assertion failed');
+  });
+
+  it('si se pidió el texto exacto, lo que sobra es un fallo', async () => {
+    await expect(executeAssert(page('$100 mil'), check('equals', '$100'))).rejects.toThrow('Assertion failed');
+  });
+
+  it('un texto demasiado largo nunca se aprueba, tampoco en un caso guardado', async () => {
+    for (const type of ['contains', 'equals'] as const) for (const saved of [true, false]) for (const seen of ['activo ' + 'x'.repeat(100_000), null]) {
+      await expect(executeAssert(page(seen as string, 'activo'), check(type, 'activo', saved))).rejects.toThrow(TEXT_TOO_LONG);
+    }
   });
 
   it('el guardado que ya fallaba sigue fallando', async () => {

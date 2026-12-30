@@ -28,6 +28,8 @@ const MOTIVES: Readonly<Record<string, string>> = {
   effect_kind_mismatch: 'El botón no hace la clase de acción autorizada.',
   element_not_found: 'No apareció un elemento de la pantalla.',
   expected_not_met: 'La pantalla no mostró lo esperado.',
+  figure_in_doubt: 'La cifra aparece junto a algo que puede cambiarla. Escribe el texto completo o elige un elemento más preciso.',
+  text_too_long: 'El elemento tiene demasiado texto para compararlo. Elige un elemento más preciso.',
   flow_not_authorized: 'El permiso se retiró o caducó antes de pulsar.',
   found_by_reference: 'Se encontró después en el sistema por su referencia.',
   found_different: 'Está en el sistema con su referencia, pero el importe o el destino de su fila no son los autorizados.',

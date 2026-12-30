@@ -126,3 +126,16 @@ export function figureIsWhole(before: string, after: string, wanted: string): bo
   }
   return true;
 }
+
+/**
+ * It is surely another figure: a piece of a longer one, as «100» in «1,100», or a negative written as such, as «-$100». Anything else that
+ * makes a figure not good is a doubt, which is not a defect of the system.
+ */
+export function isAnotherFigure(before: string, after: string, wanted: string): boolean {
+  const next = after.replace(/^\.0{2}(?!\d)/, '');
+  if ((/^\p{N}/u.test(wanted) && /\p{N}[.,'’]?$/u.test(before)) || (/\p{N}$/u.test(wanted) && /^[.,'’]?\p{N}/u.test(next)) || (/\p{N}[.,'’]$/u.test(wanted) && /^\p{N}/u.test(after))) return true;
+  if (new RegExp(`^(?:${DASH}|\\p{Ps})|${DASH}$`, 'u').test(wanted)) return false;
+  return (START.test(wanted) && new RegExp(`(?:^|[\\s:])${DASH}(?:${PESOS}\\s?)*$`, 'iu').test(before.slice(-24))) ||
+    (END.test(wanted) && new RegExp(`^${DASH}[^\\S\\n]*(?:$|\\n)`, 'u').test(next.slice(0, 24)));
+}
+export const hasFigureAtEdge = (wanted: string): boolean => START.test(wanted) || END.test(wanted);

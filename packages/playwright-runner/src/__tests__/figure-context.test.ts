@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasWholeText } from '../actions/index.js';
+import { findWholeText, hasWholeText, TEXT_TOO_LONG } from '../actions/index.js';
 
 const DASHES = ['-', '–', '—', '‐', '‑', '‒', '―', '−', '﹣', '－', '⁻', '₋', '➖', '˗'];
 const FIGURES = ['100', '100.00', '$100', '$100.00', '1,100.00', '$1,100.00', '$1,100', 'MXN 100.00', '100.00 MXN'];
@@ -26,7 +26,7 @@ describe('una cifra rodeada de algo que puede cambiarla no se aprueba', () => {
   it('con cualquier guion o signo menos, en cualquier lado', () => { expect(accepted(forms(NEGATIVE, DASHES))).toBe(''); });
   it('con los miles separados por un espacio', () => { expect(accepted(forms(SPACED).filter(([, figure]) => /^\d/.test(figure)))).toBe(''); });
   it.each(['100 000', '100 000.00', '$100 000', '$100 000.00', '100 5', '$100 50'])('«%s» no es su primera parte', text => { for (const figure of ['100', '$100']) expect(hasWholeText(text, figure)).toBe(false); });
-  it.each([['100,000', '100,'], ['100.50', '100.'], ['-100', '#100'], ['1,100', ',100'], ['($100)', '$100)'], ['100-200', '100-'], ["1'000", "1'"], ['1.5 millones', '1.5'], ['1.100,00', '100,00'], ['100,00', '100'], ['１100', '100'], ['CR-100-2', 'CR-100'], ['A-CR-100', 'CR-100'], ['110:30', '10:30'], ['10:30:15', '10:30'], ['1.5%', '5%']])('«%s» no contiene «%s»', (text, figure) => { expect(hasWholeText(text, figure)).toBe(false); });
+  it.each([['100,000', '100,'], ['100.50', '100.'], ['-100', '#100'], ['1,100', ',100'], ['($100)', '$100)'], ["1'000", "1'"], ['1.5 millones', '1.5'], ['1.100,00', '100,00'], ['100,00', '100'], ['１100', '100'], ['CR-100-2', 'CR-100'], ['A-CR-100', 'CR-100'], ['110:30', '10:30'], ['10:30:15', '10:30'], ['1.5%', '5%']])('«%s» no contiene «%s»', (text, figure) => { expect(hasWholeText(text, figure)).toBe(false); });
   it.each([['entre paréntesis', WRAPPED], ['con la palabra o la clave de un negativo', NAMED], ['en otra escala', SCALE], ['como parte de otra cifra', PIECE], ['en otra moneda', FOREIGN]])('%s', (_name, list) => { expect(accepted(forms(list))).toBe(''); });
 });
 
@@ -35,5 +35,20 @@ describe('una cifra con algo inofensivo alrededor sí se aprueba', () => {
   it('en cada forma', () => { expect(forms(FINE).filter(([text, figure]) => !hasWholeText(text, figure)).map(([text, figure]) => `«${text}» por «${figure}»`)).toEqual([]); });
   it.each(['-$100.00', '($1,100.00)', '100.00-', '(-) $100.00', '$100.00 (-)', '$100 mil', 'US$100', '1 100.00', '100 USD', '$100.00 CR', '−100', '50%', '1.5 millones', '30/12/2026', '10:30', 'CR-20451', '55 1234 5678'])('«%s» escrito igual', figure => {
     for (const text of [figure, `Saldo ${figure}`, `Saldo: ${figure}.`, `Saldo\n${figure}\nPagado`]) expect([text, hasWholeText(text, figure)]).toEqual([text, true]);
+  });
+});
+
+describe('un fallo claro no es una duda', () => {
+  it.each([['-$100', '$100'], ['Saldo -$100', '$100'], ['Saldo: −$ 100.00', '$100.00'], ['-MXN 100', '100'], ['100.00-', '100.00'], ['$100.00-', '$100'], ['Saldo\n-$100\nPagado', '$100'], ['1,100', '100'], ['$1,100.00', '100.00'], ['100.50', '100'], ['$100.50', '$100'], ["1'100", '100'], ['2100', '100'],
+    ['1001', '100'], ['100,000', '100,'], ['200', '100'], ['', '100'], ['inactivo', 'activo'], ['Crédito 100x', 'édito 100']])('«%s» no es «%s»', (text, figure) => { expect(findWholeText(text, figure)).toBe('no'); });
+  it.each([['(-) $100', '$100'], ['$100 (-)', '$100'], ['($100.00)', '$100.00'], ['$100 mil', '$100'], ['100K', '100'], ['US$100', '$100'], ['1 100', '100'], ['100 %', '100'], ['Saldo - $100', '$100'], ['CR-100', '100'], ['100…', '100'], ['-$100 y $100 mil', '$100'], ['--100', '-100'], ['Saldo negativo: $100', '$100'], ['Total 100x', 'Total 100']])('«%s» deja la duda de si es «%s»', (text, figure) => {
+    expect(findWholeText(text, figure)).toBe('doubt');
+  });
+  it('una vez clara basta, aunque otra sea dudosa', () => { expect(findWholeText('-$100\n$100 mil\nSaldo $100', '$100')).toBe('yes'); });
+  it('en un texto largo mira cada cifra, y si es demasiado largo no contesta', () => {
+    expect(findWholeText('$100 mil '.repeat(11_000), '$100')).toBe('doubt');
+    expect(findWholeText('$100 mil '.repeat(11_000) + '\n$100', '$100')).toBe('yes');
+    expect(findWholeText('-' + '$ '.repeat(500) + '100', '100')).toBe('doubt');
+    expect(() => findWholeText('$100 ' + ' '.repeat(100_000), '$100')).toThrow(TEXT_TOO_LONG);
   });
 });

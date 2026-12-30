@@ -26,8 +26,7 @@ import {
   executeClick,
   executeFill,
   executeAssert,
-  RULE_IN_DOUBT,
-  RuleInDoubt,
+  NoVerdict,
   executeWaitFor,
   executeScreenshotWithMetadata,
   executeCapture,
@@ -917,7 +916,7 @@ export class PlaywrightRunner implements IRunner {
             stopped = sessionEnded ? SESSION_ENDED : sessionUnknown ? SESSION_UNKNOWN : options.signal?.aborted ? 'Ejecución cancelada por AbortSignal'
               : activeStepType === 'navigate' ? 'Bloqueada: QAP no pudo abrir la pantalla.' : refused ? REQUEST_STOPPED : undefined;
           }
-          if (err instanceof RuleInDoubt && !priorCase) stopped ??= RULE_IN_DOUBT;
+          if (err instanceof NoVerdict && !priorCase) stopped ??= err.message;
           caseResult = priorCase || stopped ? 'not_run' : 'failed';
           if (caseResult === 'not_run') totalNotRun++; else totalFailed++;
           executedStatuses.set(caseId, caseResult);

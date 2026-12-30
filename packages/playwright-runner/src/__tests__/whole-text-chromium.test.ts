@@ -6,7 +6,7 @@ import type { TCCase } from '@qap/shared';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { PlaywrightRunner, RULE_IN_DOUBT } from '../index.js';
+import { FIGURE_IN_DOUBT, PlaywrightRunner, RULE_IN_DOUBT, TEXT_TOO_LONG } from '../index.js';
 import { readVisibleText } from '../actions/visible-text.js';
 
 describe('solo cuenta el texto que se puede ver', () => {
@@ -60,6 +60,18 @@ describe('solo cuenta el texto que se puede ver', () => {
       const saved = await run(testCase());
       expect(saved.summary).toMatchObject({ passed: 0, failed: 0, not_run: 1 });
       expect(saved.cases[0].not_run_reason).toBe(RULE_IN_DOUBT);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it.each([['<p id="a">Debe $100 mil a Ficticia</p>', FIGURE_IN_DOUBT], [`<p id="a">$100 Ficticia ${'x '.repeat(60_000)}</p>`, TEXT_TOO_LONG]])('una duda no es un fallo y su aviso no lleva el texto de la pantalla (%#)', async (html, reason) => {
+    const root = mkdtempSync(join(tmpdir(), 'qap-duda-'));
+    const item: TCCase = { _version: '1.0.0', id: '3f0c9c39-6a63-4c55-8d0e-5d1f3a6b7c82', name: 'Saldo', steps: [{ type: 'navigate', url: 'data:text/html,' + encodeURIComponent(html) },
+      { type: 'assert', selector: '#a', assertion_type: 'contains', expected: '$100', whole_text: true }] };
+    try {
+      const result = await new PlaywrightRunner({ projectRoot: root }).execute({ modules: ['m'], cases: [item.id] }, { headless: true, registerSignalHandlers: false, storageResolver: () => Promise.resolve(item) });
+      expect(result.summary).toMatchObject({ passed: 0, failed: 0, not_run: 1 });
+      expect(result.cases[0].not_run_reason).toBe(reason);
+      expect(JSON.stringify(result.cases[0]).replaceAll(encodeURIComponent(html), '')).not.toContain('Ficticia');
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 60_000);
 });

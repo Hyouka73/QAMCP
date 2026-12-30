@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
 import type { StorageState } from '@qap/auth';
-import { captureFocusedOrFallbackScreenshot, hasWholeText, readVisibleText, sameText } from '@qap/playwright-runner';
+import { captureFocusedOrFallbackScreenshot, findWholeText, NoVerdict, readVisibleText, sameText } from '@qap/playwright-runner';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 
 import type { PermissionScope, PermissionStore, SiteGrant } from '../roles/permission-store.js';
@@ -61,6 +61,8 @@ export interface FlowContext {
 class Stop extends Error {
   constructor(readonly outcome: 'falla' | 'sin_comprobar', readonly reason: string) { super(reason); }
 }
+/** Elementos que se leen uno a uno en una comprobación. */
+const MAX_ELEMENTS = 500;
 const unsure = (reason: string) => new Stop('sin_comprobar', reason);
 const STEP_MS = 10_000;
 /** Una fila entera, para que la persona juzgue lo que QAP dio por hecho. */
@@ -344,12 +346,19 @@ class FlowRun {
   private async check(step: Extract<FlowStep, { type: 'assert' }>): Promise<void> {
     const { page } = this;
     const until = Date.now() + 5000;
+    let doubt = false;
     const holds = async () => {
       if (step.assertion_type === 'exists') return await page.locator(step.selector).count() > 0;
       if (step.assertion_type === 'visible') return await page.locator(step.selector).first().isVisible();
       if (step.whole_text) {
-        const seen = await Promise.all((await page.locator(step.selector).all()).map(readVisibleText));
-        return seen.some(text => (step.assertion_type === 'equals' ? sameText : hasWholeText)(text, step.expected));
+        const elements = await page.locator(step.selector).all();
+        if (elements.length > MAX_ELEMENTS) throw unsure('text_too_long');
+        const answers = await Promise.all(elements.map(async element => {
+          const text = await readVisibleText(element);
+          return step.assertion_type === 'equals' ? sameText(text, step.expected) ? 'yes' : 'no' : findWholeText(text, step.expected);
+        })).catch((error: unknown) => { throw error instanceof NoVerdict ? unsure('text_too_long') : error; });
+        doubt = answers.includes('doubt');
+        return answers.includes('yes');
       }
       const texts = (await page.locator(step.selector).allInnerTexts()).map(normalText);
       return texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected))));
@@ -359,6 +368,7 @@ class FlowRun {
     for (;;) {
       const good = await holds();
       if (good || Date.now() > until) {
+        if (!good && doubt) throw unsure('figure_in_doubt');
         this.seen = { expected: wanted, observed: presence ? good ? wanted : `no ${wanted}` : await this.text(step.selector) };
         if (good) return;
         throw new Stop('falla', 'expected_not_met');

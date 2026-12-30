@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import type { TCStep } from '@qap/shared';
 
-import { hasWholeText, readVisibleText, RuleInDoubt, sameText } from './visible-text.js';
+import { FIGURE_IN_DOUBT, findWholeText, NoVerdict, readVisibleText, RuleInDoubt, sameText } from './visible-text.js';
 
 export interface AssertObservation {
   expected: string | null;
@@ -87,7 +87,9 @@ export async function executeAssert(page: Page, step: TCStep): Promise<AssertObs
       if (!locator) return { expected, observed: expected };
       await locator.waitFor({ state: 'visible', timeout });
       const seen = await readVisibleText(locator);
-      if (hasWholeText(seen, expected)) return { expected, observed: seen.replace(/\s+/g, ' ').trim() };
+      const found = findWholeText(seen, expected);
+      if (found === 'yes') return { expected, observed: seen.replace(/\s+/g, ' ').trim() };
+      if (step.whole_text && found === 'doubt') throw new NoVerdict(FIGURE_IN_DOUBT);
       const text = step.whole_text ? seen : await locator.textContent();
       const observed = text?.trim() ?? '';
       const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
