@@ -97,7 +97,9 @@ function read(document: DocumentNode, operationName: string | undefined): Graphq
   if (used.size !== fragments.length) no('graphql_ilegible');
   for (const { variable, defaultValue } of operation.variableDefinitions ?? []) {
     named(variable.name.value);
-    if (defaultValue) value(variable.name.value, defaultValue);
+    // «$e: Int = 2» es el valor de lo que esa variable rellena.
+    const filled = states.filter(item => item.variable && item.value === variable.name.value);
+    if (defaultValue) (filled.length ? filled.map(item => item.field.split('.')) : [[variable.name.value]]).forEach(place => { value(variable.name.value, defaultValue, place); });
   }
   visit(document, {
     NamedType: node => { if (looksHarmful(node.name.value)) no('parece_accion'); },

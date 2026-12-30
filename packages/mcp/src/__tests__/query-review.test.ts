@@ -378,6 +378,11 @@ describe('GraphQL', () => {
   it('enseña un estado de GraphQL en un grupo, con sí o no, o en una variable', () => {
     expect(offer(query('{ clientes(id: 7, filtro: { estado: { id: 4 } }, autorizado: true) { id } }')).operations).toEqual([{ field: 'filtro.estado.id', value: '4' }, { field: 'autorizado', value: 'true' }]);
     expect(offer(query('query($e: Int, $c: Int) { clientes(id: $c, decision: $e) { id } }', { variables: { e: 2, c: 7 } })).operations).toEqual([{ field: 'decision', value: '2' }]);
+    // El registro escrito en la consulta y el estado en una variable, sin nada más.
+    expect(offer(query('query($e: Int) { clientes(id: 7, decision: $e) { id } }', { variables: { e: 2 } })).operations).toEqual([{ field: 'decision', value: '2' }]);
+    // El valor por defecto de la variable, también dentro de un grupo.
+    expect(offer(query('query($e: Int = 2) { clientes(id: 7, decision: $e) { id } }')).operations).toEqual([{ field: 'decision', value: '2' }]);
+    expect(offer(query('query($e: Int = 4) { clientes(id: 7, filtro: { estado: { id: $e } }) { id } }')).operations).toEqual([{ field: 'filtro.estado.id', value: '4' }]);
   });
   it('ni consultas guardadas, ni por lotes, ni con otro nombre, ni fuera de JSON', () => {
     for (const body of [{ id: 'abc' }, { extensions: { persistedQuery: { sha256Hash: 'ab' } } }, { query: '{ a }', extensions: {} }, { query: null }, { operationName: 'A', variables: {} }]) expect(problem(json('/graphql', body))).toBe('graphql_ilegible');

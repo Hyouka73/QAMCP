@@ -135,8 +135,8 @@ function reviewed(write: PageWrite, scope: QueryScope, key: Uint8Array, isSecret
   let chosen = false;
   const paged = !isGraphql && endsInList(url.pathname) && checked.some(({ path, text }) => isPagePath(path) && isSmallInteger(text));
   const isState = ({ path, kind }: Leaf) => path.length === 1 && isStateFilter(path[0]) && kind !== 'grupo vacío' && kind !== 'lista vacía';
-  /** Nada más, ni en la dirección ni en una cabecera, señala un registro. Vacío también puede: «ids[7]=» lo dice en el nombre. */
-  const alone = (state: Leaf) => !own.length && checked.every(leaf => leaf === state || isTokenPath(leaf.path) ||
+  /** Con GraphQL el registro puede ir escrito en la propia consulta. Nada más, ni en la dirección ni en una cabecera, señala un registro. Vacío también puede: «ids[7]=» lo dice en el nombre. */
+  const alone = (state: Leaf) => !isGraphql && !own.length && checked.every(leaf => leaf === state || isTokenPath(leaf.path) ||
     (!leaf.path.some(part => /\d/.test(part)) && (leaf.text === '' || onlyBrowses(leaf.path, leaf.text))));
   for (const leaf of checked) {
     const { path, kind, text } = leaf;
