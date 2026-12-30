@@ -45,6 +45,7 @@ import {
   type StateDependencies,
 } from './state-services.js';
 import { planBudget, verifyPlanIntegrity, type PlanVigenciaCheck } from './plan.handler.js';
+import { rulesInDoubt } from '../application/rules-in-doubt.js';
 import { keepDiscoveryOutOfGit } from '../application/discovery-images.js';
 import { projectRedaction } from '../chat-access.js';
 import { runsWithSession, sessionForOrigin } from '../application/session-run.js';
@@ -1256,11 +1257,12 @@ export class TestHandler implements IMcpToolHandler {
           functional_verdict: verdict }, true);
       }
     }
+    const confirmRules = rulesInDoubt(executionResult.cases, moduleName);
     if (attemptId && executionResult.summary.passed + executionResult.summary.failed === 0) {
       return result({ status: 'blocked', code: 'no_cases_executed', module: moduleName, environment,
         cases: executionResult.cases, desbloquear_con: 'qap_plan',
         siguiente_accion: { tipo: 'trabajo', tool: 'qap_plan', module: moduleName,
-          descripcion: 'Revisa los motivos de bloqueo de cada caso y recupera un plan ejecutable.' } }, true);
+          descripcion: 'Revisa los motivos de bloqueo de cada caso y recupera un plan ejecutable.' }, ...confirmRules }, true);
     }
     if (attemptId && (
       !provisional ||
@@ -1666,6 +1668,7 @@ export class TestHandler implements IMcpToolHandler {
       cases: executionResult.cases,
       ...(attemptRecord ? { siguiente_accion: { tipo: 'trabajo', tool: 'qap_report', executionId,
         descripcion: 'Genera el informe de esta ejecución registrada con QAP.' } } : {}),
+      ...confirmRules,
       started_at: executionResult.started_at,
       finished_at: executionResult.finished_at,
     });

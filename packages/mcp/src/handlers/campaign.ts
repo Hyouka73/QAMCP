@@ -9,6 +9,7 @@ import type { DiscoveryRevisionRecord } from '../application/discovery-dossier.j
 import { inspectedInitialView, inventoryVisibilityExpectation } from '../application/discovery-case-evidence.js';
 import { resolveContainedPath } from '../application/safe-storage.js';
 import { stableStringify } from '../application/lineaged-case.js';
+import { suggestedCheck } from '../application/suggested-check.js';
 import type { McpInvocationContext } from '../dispatcher.js';
 
 import { Continuity } from './continuity.js';
@@ -53,7 +54,7 @@ export function inventoryPlan(revision: DiscoveryRevisionRecord, scope?: string[
       b.structural.required_fields - a.structural.required_fields || b.structural.forms - a.structural.forms);
 }
 
-function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
+export function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
   const expected = req.acceptance_criteria[0];
   // Una comprobación de pantalla ya tiene su caso; no es una regla de la que sacar otro.
   if (expected === inventoryVisibilityExpectation) return;
@@ -62,7 +63,7 @@ function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
   const hash = createHash('sha256').update(JSON.stringify([req.project_id, req.requirement_id, req.revision])).digest('hex');
   const caseId = [hash.slice(0,8), hash.slice(8,12), '8' + hash.slice(13,16), 'a' + hash.slice(17,20), hash.slice(20,32)].join('-');
   const steps = [{ type: 'navigate', url: read.pin.url },
-    { type: 'assert', selector: read.selector, assertion_type: 'contains', expected }];
+    { type: 'assert', selector: read.selector, assertion_type: suggestedCheck(expected, read.selector), expected, whole_text: true }];
   return { case_id: caseId, title: 'Verificar ' + req.title, requirement_id: req.requirement_id, steps };
 }
 

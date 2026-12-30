@@ -88,7 +88,7 @@ export type FlowStep = EffectStep
   | { readonly type: 'navigate'; readonly url: string }
   | { readonly type: 'fill' | 'select'; readonly selector: string; readonly value: string }
   | { readonly type: 'click' | 'waitFor'; readonly selector: string }
-  | { readonly type: 'assert'; readonly selector: string; readonly assertion_type: 'contains' | 'equals' | 'visible' | 'exists'; readonly expected: string };
+  | { readonly type: 'assert'; readonly selector: string; readonly assertion_type: 'contains' | 'equals' | 'visible' | 'exists'; readonly expected: string; readonly whole_text?: true };
 
 export interface FlowCase { readonly caseId: string; readonly title: string; readonly steps: readonly FlowStep[] }
 export interface PlannedAction { readonly caseId: string; readonly stepIndex: number; readonly step: EffectStep }
@@ -264,6 +264,10 @@ class Reader {
     const value = this.raw[name];
     if (typeof value !== 'string' || !value.trim() || value.length > max || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return this.refuse(name);
     return value;
+  }
+  /** La persona aprobó leerlo completo y a la vista. */
+  wholeText(reads: boolean): boolean {
+    return this.has('whole_text') && ((reads && this.raw.whole_text === true) || this.refuse('whole_text'));
   }
   optional(name: string, max?: number): string | undefined { return this.has(name) ? this.text(name, max) : undefined; }
   pairs(name: string): Record<string, string> | undefined {
@@ -505,10 +509,11 @@ function parseStep(raw: Raw, where: string, origin: string, effects: readonly Ef
   if (type === 'navigate') { reader.known('type', 'url'); return { type, url: reader.address('url', origin) }; }
   if (type === 'fill' || type === 'select') { reader.known('type', 'selector', 'value'); return { type, selector: reader.text('selector'), value: reader.text('value', 500) }; }
   if (type === 'assert') {
-    reader.known('type', 'selector', 'assertion_type', 'expected');
+    reader.known('type', 'selector', 'assertion_type', 'expected', 'whole_text');
     const assertion = reader.has('assertion_type') ? reader.one('assertion_type', ['contains', 'equals', 'visible', 'exists']) : 'contains';
-    return { type, selector: reader.text('selector'), assertion_type: assertion,
-      expected: assertion === 'contains' || assertion === 'equals' ? reader.text('expected') : reader.optional('expected') ?? '' };
+    const reads = assertion === 'contains' || assertion === 'equals';
+    return { type, selector: reader.text('selector'), assertion_type: assertion, expected: reads ? reader.text('expected') : reader.optional('expected') ?? '',
+      ...(reader.wholeText(reads) ? { whole_text: true } : {}) };
   }
   reader.known('type', 'selector', 'timeout');
   return { type, selector: reader.text('selector') };

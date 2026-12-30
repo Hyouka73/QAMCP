@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import type {
   CanonicalExecutionSummary,
@@ -141,6 +142,10 @@ function mapRequirementRow(row: Record<string, unknown>): ServiceRequirementReco
     updated_at: rowStr(row.updated_at),
   };
 }
+
+/** A check of a text that is written now asks for it complete and in sight. The saved ones keep what the person approved. */
+const withWholeText = (step: Record<string, unknown>): Record<string, unknown> =>
+  step.type === 'assert' && ['contains', 'equals'].includes(String(step.assertion_type)) && step.selector ? { ...step, whole_text: true } : step;
 
 function mapCaseRow(row: Record<string, unknown>): ServiceTestCaseRecord {
   return {
@@ -380,7 +385,7 @@ export class Block3ExecutionRepo {
           : 'missing';
 
         const hasOracle = Boolean(expectedOutcome) && oracleSource !== 'missing';
-        const steps = hasOracle
+        const given = hasOracle
           ? [...(item.steps ?? [])]
           : [...(item.steps ?? [])].filter((s) => s.type !== 'assert');
         const oracleStatus: OracleStatus = hasOracle ? 'accredited' : 'missing_oracle';
@@ -400,6 +405,8 @@ export class Block3ExecutionRepo {
           throw legacyBlockedError('propose_cases', caseId);
         }
         const existing = ownerRow ? mapCaseRow(ownerRow) : null;
+        // Proposing again the very same case does not change how it was approved.
+        const steps = existing && isDeepStrictEqual(existing.steps, given) ? given : given.map(withWholeText);
 
         const observation: ServiceTestCaseRecord['observation'] = {
           source_kind: item.observation?.source_kind ?? 'observed_dom',
@@ -590,7 +597,7 @@ export class Block3ExecutionRepo {
             assertion_type: decision.assert_type ?? 'contains',
             expected: trimmedOutcome,
           },
-        ];
+        ].map(withWholeText);
         const nextExpectation: ServiceTestCaseRecord['expectation'] = {
           oracle_status: 'confirmed_by_qa',
           expected_outcome: trimmedOutcome,

@@ -1,6 +1,8 @@
 import type { Page } from 'playwright-core';
 import type { TCStep } from '@qap/shared';
 
+import { hasWholeText, readVisibleText, RuleInDoubt, sameText } from './visible-text.js';
+
 export interface AssertObservation {
   expected: string | null;
   observed: string | null;
@@ -84,34 +86,39 @@ export async function executeAssert(page: Page, step: TCStep): Promise<AssertObs
       const expected = step.expected ?? '';
       if (!locator) return { expected, observed: expected };
       await locator.waitFor({ state: 'visible', timeout });
-      const text = await locator.textContent();
+      const seen = await readVisibleText(locator);
+      if (hasWholeText(seen, expected)) return { expected, observed: seen.replace(/\s+/g, ' ').trim() };
+      const text = step.whole_text ? seen : await locator.textContent();
       const observed = text?.trim() ?? '';
       const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
       // The code of the page may break the line in the middle of a text that is read in one.
-      if (!text || !(text.includes(expected) || (flat(expected) && flat(text).includes(flat(expected))))) {
+      // Approved before words had to be complete and in sight.
+      if (step.whole_text || !text || !(text.includes(expected) || (flat(expected) && flat(text).includes(flat(expected))))) {
         throw createAssertionError(
           `Assertion failed: Se esperaba que '${step.selector}' contuviera '${expected}', pero se obtuvo '${observed}'.`,
           expected,
           observed,
         );
       }
-      return { expected, observed };
+      throw new RuleInDoubt();
     }
 
     case 'equals': {
       const expected = step.expected ?? '';
       if (locator) {
         await locator.waitFor({ state: 'visible', timeout });
-        const text = await locator.textContent();
+        const seen = await readVisibleText(locator);
+        if (sameText(seen, expected)) return { expected, observed: seen.replace(/\s+/g, ' ').trim() };
+        const text = step.whole_text ? seen : await locator.textContent();
         const observed = text?.trim() ?? '';
-        if (observed !== expected.trim()) {
+        if (step.whole_text || observed !== expected.trim()) {
           throw createAssertionError(
             `Assertion failed: Se esperaba que '${step.selector}' fuera igual a '${expected}', pero fue '${observed}'.`,
             expected,
             observed,
           );
         }
-        return { expected, observed };
+        throw new RuleInDoubt();
       } else {
         // Aserción general de valor o URL si no hay selector
         const currentUrl = page.url();

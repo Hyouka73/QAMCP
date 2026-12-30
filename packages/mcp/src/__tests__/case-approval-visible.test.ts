@@ -121,7 +121,7 @@ describe('nadie aprueba un caso que no ve entero', () => {
     expect(steps[1]).toMatch(/^2\. \{"type":"waitFor"/);
     expect(steps[2]).toMatch(/^3\. \{"type":"assert"/);
     expect(paying[1]).toContain('"codigosDeLaPagina":["csrf_token"]');
-    expect(paying[2]).toBe('3. comprobar que el texto de #resultado contenga «Pago aplicado»');
+    expect(paying[2]).toBe('3. comprobar que en #resultado se lea «Pago aplicado», completo y a la vista');
   });
 
   it('un secreto dentro de un paso en palabras tampoco se pregunta', async () => {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
 import type { StorageState } from '@qap/auth';
-import { captureFocusedOrFallbackScreenshot } from '@qap/playwright-runner';
+import { captureFocusedOrFallbackScreenshot, hasWholeText, readVisibleText, sameText } from '@qap/playwright-runner';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 
 import type { PermissionScope, PermissionStore, SiteGrant } from '../roles/permission-store.js';
@@ -347,6 +347,10 @@ class FlowRun {
     const holds = async () => {
       if (step.assertion_type === 'exists') return await page.locator(step.selector).count() > 0;
       if (step.assertion_type === 'visible') return await page.locator(step.selector).first().isVisible();
+      if (step.whole_text) {
+        const seen = await Promise.all((await page.locator(step.selector).all()).map(readVisibleText));
+        return seen.some(text => (step.assertion_type === 'equals' ? sameText : hasWholeText)(text, step.expected));
+      }
       const texts = (await page.locator(step.selector).allInnerTexts()).map(normalText);
       return texts.some(text => (step.assertion_type === 'equals' ? text === normalText(step.expected) : text.includes(normalText(step.expected))));
     };

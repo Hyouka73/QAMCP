@@ -154,6 +154,11 @@
             "enum": ["equals", "contains", "visible", "exists", "not_visible", "not_exists", "count", "attribute"],
             "description": "Type of assertion to perform"
           },
+          "whole_text": {
+            "type": "boolean",
+            "const": true,
+            "description": "The expected text has to be in sight with its words and figures complete. Without it, a case approved before gets no verdict when only a piece matches"
+          },
           "expected_count": {
             "type": "integer",
             "description": "Expected number of elements matching the selector (for assertion_type 'count')",
