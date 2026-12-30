@@ -8,7 +8,7 @@ describe('el texto esperado aparece completo', () => {
   it.each([
     ['Estado: activo', 'activo'], ['activo', 'activo'], ['(activo)', 'activo'], ['inactivo, activo', 'activo'], ['Crédito activo.', 'Crédito'],
     ['Año 2026', 'Año'], ['Peña Núñez', 'Núñez'], ['Peña Nu\u0301n\u0303ez', 'Núñez'], ['Saldo total: $1,100.00 MXN', '$1,100.00'], ['$1,100.00', '1,100.00'], ['$ 1,100.00', '1,100.00'],
-    ['$1,100.00', '$1,100'], ['Debe 100, 200 y 300', '100'], ['Total 100.', '100'], ['30-12-2026 $100.00', '$100.00'], ['CR-100', 'CR-100'], ['(CR-100)', 'CR-100'], ['CR-100 - Ana', 'CR-100'], ['Debe (en total) $100.00', '$100.00'],
+    ['$1,100.00', '$1,100'], ['Debe $100, $200 y $300', '$100'], ['Total 100.', '100'], ['30-12-2026 $100.00', '$100.00'], ['CR-100', 'CR-100'], ['(CR-100)', 'CR-100'], ['CR-100 - Ana', 'CR-100'], ['Debe (en total) $100.00', '$100.00'],
     ['($1,100.00)', '($1,100.00)'], ['Saldo ($1,100.00)', '($1,100.00)'], ['100.00-', '100.00-'], ['–$100', '–$100'], ['-MXN 100', '-MXN 100'], ["$1'234,567.00", "$1'234,567.00"], ['$.50', '$.50'], ['Saldo -$ 100.00 MXN', '-$ 100.00 MXN'], ['-$100.00', '-$100.00'], ['Tasa 10%', '10%'], ['Guardar\u00a0 \n cambios', 'Guardar cambios'],
     ['Folio:123', 'Folio'], ['$1,100.00$', '$1,100.00'], ['*Obligatorio', '*Obligatorio'], ['con\u00ADtrato', 'contrato'], ['Pagado 1,100.00, falta 0.50', '1,100.00'],
   ])('«%s» contiene «%s»', (text, expected) => { expect(hasWholeText(text, expected)).toBe(true); });

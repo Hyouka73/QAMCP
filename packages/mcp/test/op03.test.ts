@@ -106,7 +106,7 @@ it.each([false, true, 'unknown', 'permission'])('U05–U15 Quiero probar este si
         const caseId = [hash.slice(0,8), hash.slice(8,12), '8' + hash.slice(13,16), 'a' + hash.slice(17,20), hash.slice(20,32)].join('-');
         const confirmationDigest = sha({ caseId, moduleKey, version: 1, requirementId: requirement,
           requirementRevision: req.revision, steps: [{ type: 'navigate', url },
-            { type: 'assert', selector, assertion_type: 'contains', expected }],
+            { type: 'assert', selector, assertion_type: 'contains', expected, whole_text: true }],
           expectation: { oracle_status: 'accredited', expected_outcome: expected, source: 'user' } });
         reads.push({ requirement, selector, pin: { projectId, url, confirmationDigest: requirement === 'bad' ? '0'.repeat(64) : confirmationDigest } });
       }

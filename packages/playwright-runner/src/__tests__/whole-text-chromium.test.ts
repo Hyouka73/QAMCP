@@ -32,6 +32,23 @@ describe('solo cuenta el texto que se puede ver', () => {
     expect(await read('<div style="height:2000px"></div><p>activo</p>')).toBe('activo');
   });
 
+  it('separa las líneas de la página, pero no la que solo se dobla por falta de sitio', async () => {
+    const lines = async (html: string) => { await page.setContent('<div id="a">' + html + '</div>'); return (await readVisibleText(page.locator('#a'))).split('\n').map(line => line.replace(/\s+/g, ' ').trim()); };
+    expect(await lines('<p>$100.00</p><p>-$20.00</p>')).toEqual(['$100.00', '-$20.00']);
+    expect(await lines('$100.00<br>-$20.00')).toEqual(['$100.00', '-$20.00']);
+    expect(await lines('<table><tr><td>Pago</td><td>$100.00</td></tr><tr><td>Cargo</td><td>-$20.00</td></tr></table>')).toEqual(['Pago $100.00', 'Cargo -$20.00']);
+    expect(await lines('<div style="width:1px"><span>-</span> <span>$100.00</span></div>')).toEqual(['- $100.00']);
+    expect(await lines('<p>Saldo\n   -\n$100.00</p>')).toEqual(['Saldo - $100.00']);
+  });
+
+  it('lee el signo que pone un estilo y deja fuera los adornos', async () => {
+    const style = '<style>.n::before{content:"-"}.p::before{content:"("}.p::after{content:")"}.k::after{content:" mil"}.o::before{content:"\\2022"}</style>';
+    expect(await read(style + 'Saldo <b class="n">$100.00</b>')).toBe('Saldo -$100.00');
+    expect(await read(style + '<b class="p"><i>$100.00</i></b> total')).toBe('($100.00) total');
+    expect(await read(style + '<b class="k">$100</b>')).toBe('$100 mil');
+    expect(await read(style + '<b class="o">$100</b>')).toBe('$100');
+  });
+
   it('en una ejecución, el caso nuevo falla y el guardado queda sin veredicto', async () => {
     const root = mkdtempSync(join(tmpdir(), 'qap-texto-'));
     const url = 'data:text/html,' + encodeURIComponent('<p id="a">inactivo</p>');

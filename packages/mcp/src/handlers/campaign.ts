@@ -54,14 +54,14 @@ export function inventoryPlan(revision: DiscoveryRevisionRecord, scope?: string[
       b.structural.required_fields - a.structural.required_fields || b.structural.forms - a.structural.forms);
 }
 
-function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
+export function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
   const expected = req.acceptance_criteria[0];
   if (req.validation_status !== 'confirmed' || req.source !== 'user' || !expected?.trim() ||
       req.acceptance_criteria.length !== 1 || !['low', 'medium'].includes(req.risk_level)) return;
   const hash = createHash('sha256').update(JSON.stringify([req.project_id, req.requirement_id, req.revision])).digest('hex');
   const caseId = [hash.slice(0,8), hash.slice(8,12), '8' + hash.slice(13,16), 'a' + hash.slice(17,20), hash.slice(20,32)].join('-');
   const steps = [{ type: 'navigate', url: read.pin.url },
-    { type: 'assert', selector: read.selector, assertion_type: suggestedCheck(expected, read.selector), expected }];
+    { type: 'assert', selector: read.selector, assertion_type: suggestedCheck(expected, read.selector), expected, whole_text: true }];
   return { case_id: caseId, title: 'Verificar ' + req.title, requirement_id: req.requirement_id, steps };
 }
 

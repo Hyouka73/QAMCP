@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,9 @@ import { QapApplicationService } from '../application/application-service.js';
 import { withPriorCases } from '../application/prior-cases.js';
 import { readableStep } from '../application/readable-steps.js';
 import { rulesInDoubt } from '../application/rules-in-doubt.js';
+import { stableStringify } from '../application/lineaged-case.js';
 import { suggestedCheck } from '../application/suggested-check.js';
+import { projectCase } from '../handlers/campaign.js';
 import { materializeReviewedCase, runConversationalCaseWorkflow } from '../handlers/conversational-case-workflow.js';
 
 const open = { type: 'navigate', url: '/creditos' };
@@ -73,6 +76,22 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
     expect(await again()).toMatchObject({ status: 'unchanged' });
     asBefore(saved.case_id);
     expect(await again()).toMatchObject({ status: 'blocked', code: 'human_review_gateway_required' });
+  });
+
+  it('el caso de una campaña se guarda igual que se vuelve a proyectar', () => {
+    for (const description of ['$1,100.00', 'Activo']) {
+      const { requirement_id } = service.block3.upsertRequirement({ projectId, moduleId: propose([open, check('contains')], 'TC-0').module_id, moduleKey: 'creditos', title: description, description, source: 'user', validationStatus: 'confirmed', acceptanceCriteria: [description], riskLevel: 'medium', riskDecision: 'not_required' });
+      const requirement = service.listServiceRequirements(projectId, 'creditos').find(row => row.requirement_id === requirement_id)!;
+      const project = () => projectCase(requirement, { requirement: requirement_id, selector: '#saldo', pin: { url: 'http://localhost:4720/creditos' } } as unknown as Parameters<typeof projectCase>[1])!;
+      service.proposeModuleCases({ projectId, moduleKey: 'creditos', proposals: [project()] });
+      const saved = service.listServiceCases(projectId, 'creditos').find(row => row.case_id === project().case_id)!;
+      expect(stableStringify(saved.steps)).toBe(stableStringify(project().steps));
+      expect(saved.oracle_status).toBe('accredited');
+      // The host signs what it reviewed before the case exists.
+      expect(saved.confirmation_digest).toBe(createHash('sha256').update(JSON.stringify({ caseId: saved.case_id, moduleKey: 'creditos', version: 1, requirementId: requirement_id, requirementRevision: requirement.revision,
+        steps: [{ type: 'navigate', url: 'http://localhost:4720/creditos' }, { type: 'assert', selector: '#saldo', assertion_type: description === 'Activo' ? 'equals' : 'contains', expected: description, whole_text: true }],
+        expectation: { oracle_status: 'accredited', expected_outcome: description, source: 'user' } })).digest('hex'));
+    }
   });
 
   it('un paso previo conserva la comparación con la que se aprobó', () => {
