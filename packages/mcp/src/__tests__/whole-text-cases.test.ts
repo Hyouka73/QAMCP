@@ -99,7 +99,7 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
     const flow = (step: Record<string, unknown>) => parseSteps('TC-1', [step], 'http://localhost:4720', []);
     expect(flow({ ...check('contains'), whole_text: true })).toEqual([{ ...check('contains'), whole_text: true }]);
     expect(flow(check('contains'))).toEqual([check('contains')]);
-    for (const step of [{ ...check('contains'), whole_text: false }, { type: 'assert', selector: '#saldo', assertion_type: 'visible', whole_text: true }]) expect(() => flow(step)).toThrow('whole_text');
+    for (const step of [{ ...check('contains'), whole_text: false }, { type: 'assert', selector: '#saldo', assertion_type: 'visible', whole_text: true }]) expect(() => flow(step)).toThrow('flow_step_invalid');
   });
 
   it('un paso previo conserva la comparación con la que se aprobó', () => {
