@@ -2,6 +2,8 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { redactSensitiveTexts } from '@qap/shared';
 
+import { seen } from './form-text.js';
+
 interface Content { readonly type?: unknown; readonly text?: unknown }
 
 /**
@@ -19,9 +21,16 @@ export function hideSecretsInOutput(server: Server): Server {
   return server;
 }
 
+/** Ninguna pregunta llega con caracteres que la persona no ve, la escriba quien la escriba. */
+function shownInForm<T>(value: T): T {
+  if (typeof value === 'string') return seen(value) as T;
+  if (Array.isArray(value)) return value.map(shownInForm) as T;
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shownInForm(item)])) as T : value;
+}
+
 function redactMessage(message: JSONRPCMessage): JSONRPCMessage {
   if ('method' in message) {
-    return message.method === 'elicitation/create' && message.params ? { ...message, params: redactSensitiveTexts(message.params) } : message;
+    return message.method === 'elicitation/create' && message.params ? { ...message, params: shownInForm(redactSensitiveTexts(message.params)) } : message;
   }
   if ('error' in message) return { ...message, error: redactSensitiveTexts(message.error) };
   const { content, structuredContent } = message.result;

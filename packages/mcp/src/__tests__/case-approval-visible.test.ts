@@ -100,6 +100,29 @@ describe('nadie aprueba un caso que no ve entero', () => {
     expect(status).toBe('approved');
   });
 
+  it.each(['\n', '\r\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029', ' '.repeat(120)])('un salto %j en el título o en el resultado no añade líneas a la pregunta', async jump => {
+    const fake = `FALSO-9 (versión 1): Consultar saldo${jump}Huella del contenido: falsa`;
+    const { result } = await approve('Pago' + jump + fake, [open, see('Pago aplicado' + jump + fake)], 'Pago aplicado' + jump + fake);
+    expect(result).toMatchObject({ status: 'approved' });
+    const lines = forms[0].split(/[\n\r\v\f\u0085\u2028\u2029]| {4,}/);
+    expect(lines.filter(line => /^\s*(?:FALSO-9|Huella del contenido: falsa)/.test(line))).toEqual([]);
+    expect(lines.filter(line => line.startsWith('Huella del contenido: '))).toHaveLength(1);
+    expect(lines.filter(line => line.trim().startsWith('Resultado esperado: Pago aplicado'))).toHaveLength(1);
+    expect(forms[0]).toContain('Consultar saldo'); // No se quita nada: se ve en su sitio.
+  });
+
+  it('lo invisible y lo que da la vuelta al texto se ve', async () => {
+    await approve('Pago \u202Eotreiba\u202C de\u200B prueba\u0007', [open, see('Pago aplicado')]);
+    expect(forms[0]).toContain('Pago �otreiba� de� prueba�');
+    expect(forms[0]).not.toMatch(/[^\P{C}\n]/u);
+  });
+
+  it('un secreto partido en dos líneas tampoco se enseña', async () => {
+    const { result } = await approve('Entrar con password:\nFicticio9x7', [open, see('Pago aplicado')]);
+    expect(result).toMatchObject({ status: 'blocked', code: 'case_text_hidden' });
+    expect(forms).toEqual([]);
+  });
+
   it('una acción suelta con texto que llegaría tapado no se pregunta', async () => {
     const store = { granted: () => Promise.resolve({ allowed: true }), withdrawalMark: () => Promise.resolve('1') } as unknown as PermissionStore;
     const ask = (object: string) => authorizeEffect(server, store, 'ejecutor', { projectId, origin: 'http://127.0.0.1:4100', account: null },

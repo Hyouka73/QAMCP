@@ -6,6 +6,7 @@ import type { ServiceTestCaseRecord } from '@qap/shared';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 
+import { oneLine } from '../form-text.js';
 import { acquireProjectOperation, ProjectOperationError } from '../project-reset.js';
 import { ANSWER_TIMEOUT_MS } from '../roles/chat-test-authorizer.js';
 import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
@@ -260,14 +261,14 @@ async function permitSite({ store, server, source, scope, folder, signal, browse
     const session = scope.account === null ? null : source.session(scope.projectId, scope.account);
     if (session === undefined) return blocked('session_required', 'La cuenta no tiene una sesión vigente. Vuelve a dar acceso y repite.');
     const text = url.origin === scope.origin && !url.search && !url.hash ? await readNotice({ session, scope, signal, ...(browserArgs ? { browserArgs } : {}) }, url.href, where.selector) : undefined;
-    if (text && saysTest(text) && safeText(text) === text) sign = { kind: 'aviso', text, page: url.pathname, selector: where.selector };
+    if (text && saysTest(text) && safeText(text) === text && oneLine(text) === text) sign = { kind: 'aviso', text, page: url.pathname, selector: where.selector };
   }
   if (!sign) {
     return blocked('test_site_unknown', `No puedo comprobar que ${scope.origin} sea de pruebas: su nombre no lo dice y no hay un aviso en pantalla que lo diga. No haré cambios ahí. ` +
       'Se puede seguir explorando sin cambios, o pedir a quien lo administra que ponga un aviso visible de pruebas.');
   }
   const mark = await store.withdrawalMark();
-  const message = `QAP pide permiso para cambiar datos en un sistema que NO está en este equipo.\nSistema registrado: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n` +
+  const message = `QAP pide permiso para cambiar datos en un sistema que NO está en este equipo.\nSistema registrado: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${oneLine(folder)}\n` +
     `Parece de pruebas por ${sign.kind === 'nombre' ? `su nombre («${sign.text}»)` : `este aviso en ${sign.page}: «${sign.text}»`}. QAP no puede saberlo con certeza.\n\n` +
     'Esto no autoriza ninguna acción. Antes de cada prueba verás su lista y tendrás que aceptarla. Puedes retirarlo cuando quieras.';
   if (arrivesHidden(message)) return blocked('case_text_hidden', 'La pregunta llegaría con texto tapado, porque algo parece un secreto. No se ha preguntado ni autorizado nada.');
@@ -360,7 +361,7 @@ async function prepare({ store, server, source, scope, folder, signal }: Context
     plan.actions.some(({ step }) => again(old, step) || sameAction(old, step))).reverse();
   const list = describeActions(plan);
   const warning = elicitationHookWarning(folder);
-  const message = `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}${site ? ' · NO está en este equipo' : ''}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n` +
+  const message = `QAP pide permiso para una prueba que cambia datos.\nSistema: ${scope.origin}${site ? ' · NO está en este equipo' : ''}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${oneLine(folder)}\n` +
     (site ? `Se reconoce como pruebas por ${site.sign.kind === 'nombre' ? 'su nombre' : 'su aviso'} («${site.sign.text}») y por lo que dijiste el ${new Date(site.grantedAt).toISOString().slice(0, 10)}.\n` +
       `Topes: ${canonicalAmount(BigInt(site.perOperation))} por operación y ${canonicalAmount(BigInt(site.perTest))} por prueba, en ${site.currency}. Esta lista cuenta ${canonicalAmount(cost)}.\n` +
       `Entre todas las pruebas: gastado ${canonicalAmount(spent)} de ${canonicalAmount(BigInt(site.total))}.\n` : '') +

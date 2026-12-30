@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { oneLine } from '../form-text.js';
+
 const MAX_BYTES = 1024 * 1024;
 
 /** `undefined`: no se pudo leer, así que no se puede descartar. */
@@ -46,5 +48,5 @@ export function elicitationHookWarning(folder: string, env: NodeJS.ProcessEnv = 
   return [
     ...(found.length ? [`Hay un programa configurado que puede contestar los formularios en tu lugar: ${found.join(', ')}. Si no lo pusiste tú, quítalo y retira los permisos.`] : []),
     ...(unknown.length ? [`No se pudo comprobar si algo contesta los formularios en tu lugar: ${unknown.join(', ')}.`] : []),
-  ].join(' ');
+  ].map(oneLine).join(' ');
 }

@@ -23,6 +23,7 @@ import {
 import { arrivesHidden, FlowPlanError, hasEffects, hidesText, parseSteps } from '../effects/flow-plan.js';
 import { effectsEnabled } from '../effects/flow-tool.js';
 import { addressProblem, externalEnabled, isLocal, nameSigns } from '../effects/site.js';
+import { oneLine } from '../form-text.js';
 import { reviewDigest } from '../host-review.js';
 import { requestRuleReview, type RuleReviewInvocation } from '../client-elicitation-authorizers.js';
 import { EFFECTS, FLOW_TOOL } from '../roles/policy.js';
@@ -447,12 +448,13 @@ function selectRequestedCasesInScope<T extends { readonly case_id: string }>(
 /**
  * Un caso tal como lo lee la persona que lo aprueba. El detector de secretos revisa el formulario al salir y tomaría
  * «caso@v1: título» por «usuario@sitio: contraseña», y `tokenFields`, que solo lleva nombres de campos, por un código.
+ * Título y resultado los escribe la IA: van en una línea y con su nombre, para que no parezcan otro caso.
  * Va un paso por línea porque en una línea larga puede no ver una contraseña.
  */
 const reviewedText = (c: ServiceTestCaseRecord): string => [
-  `${c.case_id} (versión ${c.version}): ${c.title}`,
-  c.expectation.expected_outcome ?? '',
-  ...c.steps.map(step => JSON.stringify(step).replaceAll('"tokenFields":', '"codigosDeLaPagina":')),
+  `${oneLine(c.case_id)} (versión ${c.version}): ${oneLine(c.title)}`,
+  ...(c.expectation.expected_outcome ? [`Resultado esperado: ${oneLine(c.expectation.expected_outcome)}`] : []),
+  ...c.steps.map(step => oneLine(JSON.stringify(step).replaceAll('"tokenFields":', '"codigosDeLaPagina":'))),
 ].join('\n');
 
 export async function runConversationalCaseWorkflow(

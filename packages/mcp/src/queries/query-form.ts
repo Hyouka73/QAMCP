@@ -1,6 +1,7 @@
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 
 import { OperationLog } from '../effects/operation-log.js';
+import { oneLine } from '../form-text.js';
 import { ANSWER_TIMEOUT_MS } from '../roles/chat-test-authorizer.js';
 import { elicitationHookWarning } from '../roles/elicitation-hooks.js';
 import type { PermissionScope, PermissionStore } from '../roles/permission-store.js';
@@ -72,7 +73,7 @@ export async function askQueries({ store, server, scope, folder, production, sig
   try {
     answer = await server.elicitInput({
       mode: 'form',
-      message: `Estas peticiones parecen consultas. No puedo asegurar que no cambien nada. ¿Las dejo pasar al explorar este sistema?\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n\n` +
+      message: `Estas peticiones parecen consultas. No puedo asegurar que no cambien nada. ¿Las dejo pasar al explorar este sistema?\nSistema: ${scope.origin}\nCuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${oneLine(folder)}\n\n` +
         `${items.map((item, at) => `${at + 1}. ${describe(item)}`).join('\n')}\n\n${others ? others + '\n' : ''}` +
         'Marca solo las que aceptas. Pueden cambiar la página y las fechas indicadas; cualquier otro cambio se bloquea. Valen 7 días y puedes retirarlas cuando quieras.',
       requestedSchema: { type: 'object', properties: Object.fromEntries(items.map((item, at) => [`consulta_${at + 1}`, { type: 'boolean' as const, title: `${at + 1}. ${item.address}`, default: false }])) },

@@ -4,6 +4,7 @@ import type { CallToolResult, JSONRPCMessage, MessageExtraInfo, RequestId, Tool 
 
 import { flowTool, handleFlow, type FlowSource } from '../effects/flow-tool.js';
 import { externalEnabled } from '../effects/site.js';
+import { oneLine } from '../form-text.js';
 import { askQueries, listQueries } from '../queries/query-form.js';
 
 import { ANSWER_TIMEOUT_MS } from './chat-test-authorizer.js';
@@ -147,7 +148,7 @@ async function handlePermissions(
     answer = await server.elicitInput({
       mode: 'form',
       message: `QAP pide permiso para cambiar datos.\nSistema: ${scope.origin} (todo lo que haya en esa dirección)\n` +
-        `Cuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${folder}\n` +
+        `Cuenta: ${scope.account ?? 'sin iniciar sesión'}\nCarpeta: ${oneLine(folder)}\n` +
         `Ya autorizado: ${held.length ? held.map(item => `${item.effect} (desde ${day(item.grantedAt).slice(0, 10)})`).join(', ') : 'nada'}\n` +
         'Marca solo lo que autorizas. Vale también en otras conversaciones sobre esta carpeta, hasta que caduque o lo retires. ' +
         'Para borrar, enviar, pagar, revertir y dispersar, QAP te enseñará además qué va a hacer exactamente.' + (warning ? `\nAviso: ${warning}` : ''),
