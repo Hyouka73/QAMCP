@@ -283,7 +283,7 @@ describe('P0.3a — Autoridad de reglas y revisión de solo lectura', () => {
     const fixed = await decide();
     expect(fixed.isError, JSON.stringify(fixed.data)).toBe(false);
     expect(saved()?.steps.filter(step => step.type === 'assert')).toEqual([
-      { type: 'assert', selector: '#panel', assertion_type: 'contains', expected: saved()?.expectation.expected_outcome },
+      { type: 'assert', selector: '#panel', assertion_type: 'contains', expected: saved()?.expectation.expected_outcome, whole_text: true },
     ]);
     const approved = await approve();
     expect(approved.data, JSON.stringify(approved.data)).toMatchObject({ status: 'approved' });

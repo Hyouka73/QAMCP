@@ -12,7 +12,8 @@ import { QapApplicationService } from '../application/application-service.js';
 import { withPriorCases } from '../application/prior-cases.js';
 import { readableStep } from '../application/readable-steps.js';
 import { rulesInDoubt } from '../application/rules-in-doubt.js';
-import { materializeReviewedCase } from '../handlers/conversational-case-workflow.js';
+import { suggestedCheck } from '../application/suggested-check.js';
+import { materializeReviewedCase, runConversationalCaseWorkflow } from '../handlers/conversational-case-workflow.js';
 
 const open = { type: 'navigate', url: '/creditos' };
 const check = (assertion_type: string, expected = '$1,100.00') => ({ type: 'assert', selector: '#saldo', assertion_type, expected });
@@ -29,14 +30,13 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
   const propose = (steps: Record<string, unknown>[], case_id = 'TC-1') => service.proposeModuleCases({ projectId, moduleKey: 'creditos', proposals: [{ case_id, title: 'Ver el saldo', expected_outcome: '$1,100.00', oracle_source: 'user',
     expectation_metadata: { decision_status: 'accredited' }, steps }] }).all_cases[0];
   /** As a version before this one left it. */
-  const savedBefore = () => {
-    const saved = propose([open, check('contains')]);
+  const asBefore = (case_id: string) => {
     const file = readdirSync(join(base, 'host'), { recursive: true }).map(String).find(name => name.endsWith('app-service.sqlite'))!;
     const db = new DatabaseSync(join(base, 'host', file));
-    db.prepare('UPDATE service_test_cases SET steps_json = ? WHERE case_id = ?').run(JSON.stringify([open, check('contains')]), saved.case_id);
+    db.prepare('UPDATE service_test_cases SET steps_json = ? WHERE case_id = ?').run(JSON.stringify([open, check('contains')]), case_id);
     db.close();
-    return saved;
   };
+  const savedBefore = () => { const saved = propose([open, check('contains')]); asBefore(saved.case_id); return saved; };
 
   it('al proponer y al confirmar la regla, y el caso sigue valiendo para el programa', () => {
     const saved = propose([open, check('contains'), check('equals'), check('visible')]);
@@ -63,6 +63,18 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
     expect(decided.steps.at(-1)).toMatchObject({ expected: '$1,100.00', whole_text: true });
   });
 
+  it('confirmar otra vez una regla ya acreditada no se salta si el caso guardado sigue con la comparación de antes', async () => {
+    const [{ module_id: moduleId }] = [propose([open, check('contains')], 'TC-0')];
+    const { requirement_id } = service.block3.upsertRequirement({ projectId, moduleId, moduleKey: 'creditos', title: 'Saldo', description: '$1,100.00', source: 'user', validationStatus: 'confirmed', acceptanceCriteria: ['$1,100.00'], riskLevel: 'medium', riskDecision: 'not_required' });
+    const [saved] = service.proposeModuleCases({ projectId, moduleKey: 'creditos', proposals: [{ case_id: 'TC-1', title: 'Ver el saldo', requirement_id, expected_outcome: '$1,100.00', steps: [open, check('contains')] }] }).proposed;
+    service.approveCaseBatch({ projectId, moduleKey: 'creditos', caseIds: [saved.case_id], approvedBy: 'qa' });
+    const again = () => runConversationalCaseWorkflow(join(base, 'proyecto'), 'creditos', { action: 'decide_oracles',
+      decisions: [{ case_id: saved.case_id, expected_outcome: '$1,100.00', assert_selector: '#saldo', assert_type: 'contains' }] }, { applicationService: service });
+    expect(await again()).toMatchObject({ status: 'unchanged' });
+    asBefore(saved.case_id);
+    expect(await again()).toMatchObject({ status: 'blocked', code: 'human_review_gateway_required' });
+  });
+
   it('un paso previo conserva la comparación con la que se aprobó', () => {
     const saved = propose([open, check('contains')]);
     service.approveCaseBatch({ projectId, moduleKey: 'creditos', caseIds: [saved.case_id], approvedBy: 'qa' });
@@ -77,6 +89,9 @@ describe('los casos nuevos exigen el texto completo y a la vista', () => {
     expect(readableStep(check('contains'))).toBe('comprobar que el texto de #saldo contenga «$1,100.00»');
     for (const odd of [{ ...check('contains'), whole_text: false }, { ...check('contains'), whole_text: 'true' }, { type: 'assert', selector: '#a', whole_text: true }, { ...open, whole_text: true }]) expect(readableStep(odd)).toBe(JSON.stringify(odd));
   });
+
+  it.each([['Activo', '#estado', 'equals'], ['no activo', '#estado', 'equals'], ['Pagada', 'td.estado', 'equals'], ['Al día', '.x', 'equals'], ['En proceso', '.x', 'equals'], ['Activo', 'body', 'contains'], ['Activo', undefined, 'contains'],
+    ['Pago aplicado', '#estado', 'contains'], ['$1,100.00', '#saldo', 'contains']])('para «%s» en %s propone %s', (expected, selector, check) => { expect(suggestedCheck(expected, selector)).toBe(check); });
 
   it('pide confirmar solo las reglas que quedaron en duda', () => {
     const run = (id: string, not_run_reason?: string) => ({ id, title: 'Caso ' + id, result: not_run_reason ? 'not_run' : 'passed', ...(not_run_reason ? { not_run_reason } : {}) }) as never;

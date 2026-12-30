@@ -14,6 +14,7 @@ import type { DiscoveryDossierScope } from '../application/discovery-dossier.js'
 import { hasReviewedInventoryVisibility, inspectedInitialView, inventoryVisibilityExpectation,
   isInitialInventory, visibleInventoryControl } from '../application/discovery-case-evidence.js';
 import { LineagedCaseError } from '../application/lineaged-case.js';
+import { suggestedCheck } from '../application/suggested-check.js';
 import {
   resolveScopedBusinessRules,
   type DiscoveryDossierRuleResolution,
@@ -110,7 +111,7 @@ function normalizeStepsForProposal(
       assertHint?.assertion_type === 'contains' ||
       assertHint?.assertion_type === 'equals'
         ? assertHint.assertion_type
-        : 'contains';
+        : suggestedCheck(expectedOutcome, assertHint?.selector);
     steps.push({
       type: 'assert',
       selector: assertHint?.selector?.trim() || 'body',
@@ -824,7 +825,7 @@ export async function runConversationalCaseWorkflow(
           d.assert_type === 'contains' ||
           d.assert_type === 'equals'
             ? d.assert_type
-            : 'contains',
+            : undefined,
         risk_accepted: d.risk_accepted === true,
         risk_note: typeof d.risk_note === 'string' ? d.risk_note.trim() : undefined,
       });
@@ -844,7 +845,9 @@ export async function runConversationalCaseWorkflow(
           module: moduleName,
         });
       }
-      matchedPairs.push({ current: found, decision: { ...dec, case_id: found.case_id } });
+      const selector = dec.assert_selector || found.steps.find(step => step.type === 'assert')?.selector;
+      matchedPairs.push({ current: found, decision: { ...dec, case_id: found.case_id,
+        assert_type: dec.assert_type ?? suggestedCheck(dec.expected_outcome, typeof selector === 'string' ? selector : undefined) } });
     }
 
     // A read of an unchanged confirmed requirement creates no new decision, review or batch approval.
@@ -857,7 +860,8 @@ export async function runConversationalCaseWorkflow(
         current.confirmed_at && current.conformity_status !== 'rejected' && current.oracle_status === 'accredited' &&
         current.expectation.expected_outcome === decision.expected_outcome && !decision.risk_accepted && !decision.risk_note &&
         assertion.length === 1 && assertion[0].selector === decision.assert_selector &&
-        assertion[0].assertion_type === decision.assert_type && assertion[0].expected === decision.expected_outcome;
+        assertion[0].assertion_type === decision.assert_type && assertion[0].expected === decision.expected_outcome &&
+        (!['contains', 'equals'].includes(String(assertion[0].assertion_type)) || assertion[0].whole_text === true);
     })) return { status: 'unchanged', reused: true, case_ids: matchedPairs.map(p => p.current.case_id) };
 
     const reviewGateway = deps.ruleReviewGateway;

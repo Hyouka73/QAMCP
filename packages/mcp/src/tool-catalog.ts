@@ -610,7 +610,7 @@ export const TOOLS: Tool[] = [
                   case_id: { type: 'string' },
                   expected_outcome: { type: 'string', description: 'Texto que debe mostrar la pantalla. Para que el caso se pueda ejecutar, es el mismo que se busca con assert_type contains o equals.' },
                   assert_selector: { type: 'string', description: 'Selector del elemento que debe mostrar expected_outcome.' },
-                  assert_type: { type: 'string', enum: ['visible', 'exists', 'contains', 'equals'] },
+                  assert_type: { type: 'string', enum: ['visible', 'exists', 'contains', 'equals'], description: 'Para un estado, como «activo» o «pagado», usa equals con el selector de su propio elemento: con contains, «activo» también pasa dentro de «no activo».' },
                   risk_accepted: { type: 'boolean' },
                   risk_note: { type: 'string' },
                 },
