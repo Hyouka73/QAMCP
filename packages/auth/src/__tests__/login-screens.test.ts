@@ -1,9 +1,4 @@
-import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { chromium, type Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,8 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { executeAutoLogin, InteractiveLoginRequired } from '../modes/auto-login.js';
 import { singlePasswordSend } from '../modes/login-form.js';
 
-// The same screens for QAP and for the watcher of the first pass, which uses the built package.
-const script = fileURLToPath(new URL('../../../../scripts/qap-first-pass-watch.mjs', import.meta.url));
 const ACCOUNT = 'cuentainventada';
 const PASSWORD = 'Clave-Inventada 88';
 
@@ -57,19 +50,16 @@ const stops: Record<string, { html: string; reason: string; text?: string }> = {
   'dos botones que no dicen cuál entra': { html: form({ button: '<button>Norte</button><button>Sur</button>' }), reason: 'login_button_unclear' },
   'solo un botón de "Crear cuenta"': { html: form({ button: '<button>Crear cuenta</button>' }), reason: 'login_button_unclear' },
 };
-const CODES: Record<string, string> = { notice_over_form: 'aviso_encima', challenge_detected: 'pide_verificacion_humana', login_button_unclear: 'boton_de_acceso_dudoso' };
 
 describe('pantallas de acceso', () => {
   let browser: Browser;
   let server: Server;
-  let base: string;
   let origin: string;
   const pages = [...Object.values(enters), ...Object.values(stops).map(item => item.html), TWICE];
   const received: Record<string, string[]> = {};
 
   beforeAll(async () => {
-    base = mkdtempSync(join(tmpdir(), 'qap-screens-'));
-    // The first part of the address says which screen and who opens it.
+    // The first part of the address says which screen.
     server = createServer((request, response) => {
       const [, key, ...rest] = (request.url ?? '').split('/');
       let body = '';
@@ -93,7 +83,6 @@ describe('pantallas de acceso', () => {
     await browser.close();
     server.closeAllConnections();
     server.close();
-    rmSync(base, { recursive: true, force: true });
   });
 
   const qap = async (index: number) => {
@@ -108,39 +97,27 @@ describe('pantallas de acceso', () => {
       return { submits, reason: error.reason, text: error.detail };
     } finally { await context.close(); }
   };
-  const watcher = (index: number) => new Promise<string>(done => {
-    execFile(process.execPath, [script, 'entrada', `${origin}/${index}-vigia/`, join(base, `${index}.json`)],
-      { env: { ...process.env, CUENTA: ACCOUNT, CLAVE: PASSWORD, ESPERA_AVISO: '4000' } }, (_error, stdout, stderr) => done(stdout + stderr));
-  });
 
   it.concurrent.each(Object.keys(enters).map((name, index) => ({ name, index })))('entra con un solo envío: $name', async ({ index }) => {
-    const [own, watched] = [await qap(index), await watcher(index)];
-    expect(own).toEqual({ submits: 1 });
-    expect(watched).toContain('"entro": true');
+    expect(await qap(index)).toEqual({ submits: 1 });
     expect(received[`${index}-qap`]).toEqual(['POST /entrar']);
-    expect(received[`${index}-vigia`]).toEqual(['POST /entrar']);
   }, 60_000);
 
   it.concurrent.each(Object.entries(stops).map(([name, screen], index) => ({ name, ...screen, index: index + Object.keys(enters).length })))(
     'se detiene sin enviar ni aceptar nada: $name', async ({ index, reason, text }) => {
-      const [own, watched] = [await qap(index), await watcher(index)];
+      const own = await qap(index);
       expect(own).toMatchObject({ submits: 0, reason });
-      expect(watched).toContain(`ERROR ${CODES[reason]}\n`);
-      if (text) {
-        expect(own.text).toContain(text);
-        expect(watched).toContain(text);
-      }
-      expect([received[`${index}-qap`], received[`${index}-vigia`]]).toEqual([undefined, undefined]);
+      if (text) expect(own.text).toContain(text);
+      expect(received[`${index}-qap`]).toBeUndefined();
     }, 60_000);
 
   it('bloquea en la red el segundo envío de una página que envía dos veces', async () => {
     const index = pages.length - 1;
-    const [own, watched] = await Promise.all([qap(index), watcher(index)]);
+    const own = await qap(index);
     // The page breaks its own sign-in, so QAP may not know the result. What matters: one attempt, and never "wrong password".
     expect(own.submits).toBe(1);
     expect(own.reason).not.toBe('credentials_rejected');
-    expect(watched).toContain('segundo_envio POST');
-    expect([received[`${index}-qap`], received[`${index}-vigia`]]).toEqual([['POST /entrar'], ['POST /entrar']]);
+    expect(received[`${index}-qap`]).toEqual(['POST /entrar']);
   }, 60_000);
 
   it('deja salir la contraseña una vez, también si es igual a la cuenta', () => {

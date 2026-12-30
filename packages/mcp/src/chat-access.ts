@@ -8,6 +8,7 @@ import type { QapApplicationService } from './application/application-service.js
 import { atomicWritePrivateFile, resolveContainedPath } from './application/safe-storage.js';
 import { CONSENT_TIMEOUT_MS } from './client-elicitation-authorizers.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
+import { oneLine } from './form-text.js';
 import { loginAttempts, type AttemptResult } from './login-attempts.js';
 import { accountIsSecret, withoutPassword } from './secret-text.js';
 import { findLoginRoute } from './verified-handoff.js';
@@ -58,7 +59,7 @@ export async function requestLoginRetry(server: Server | undefined, request: { o
         '¿Vuelvo a enviar la contraseña?',
         '',
         'Sistema: ' + request.origin,
-        'Cuenta: ' + request.account,
+        'Cuenta: ' + oneLine(request.account),
         '',
         request.result === 'rejected' ? 'El sistema ya rechazó esta misma contraseña. Repetirla puede bloquear la cuenta.'
           : 'La envié una vez y no supe si el sistema la aceptó. Si es incorrecta, repetirla puede bloquear la cuenta.',
@@ -83,8 +84,8 @@ export async function requestChatConsent(server: Server | undefined, request: { 
         '¿Permites que QAP entre en este sistema?',
         '',
         'Sistema: ' + request.origin,
-        'Cuenta: ' + (request.hidden ? 'la que escribiste (no la muestro porque es igual a la contraseña)' : request.username),
-        'Carpeta: ' + request.root,
+        'Cuenta: ' + (request.hidden ? 'la que escribiste (no la muestro porque es igual a la contraseña)' : oneLine(request.username)),
+        'Carpeta: ' + oneLine(request.root),
         '',
         'La contraseña se guarda cifrada en este equipo y QAP vuelve a entrar solo cuando caduca la sesión.',
         'Este permiso sirve para entrar y mirar. No permite crear, modificar, borrar ni enviar.',
@@ -103,7 +104,8 @@ export async function requestChatConsent(server: Server | undefined, request: { 
   return outcome;
 }
 
-const LOCKOUT_NOTICE = 'Windows puede contar un fallo de contraseña cada vez que se abre. Con varios seguidos, bloquea tu cuenta unos minutos.';
+// Sin la palabra «contraseña»: el detector de secretos revisa los formularios y taparía la frase.
+const LOCKOUT_NOTICE = 'Windows puede contar cada apertura como un inicio de sesión fallido. Con varios seguidos, bloquea tu cuenta unos minutos.';
 
 /** One question about the browser. Without a way to ask it in the chat, the answer is not a yes. */
 async function requestBrowserConsent(server: Server | undefined, event: string, title: string, lines: readonly string[], signal: AbortSignal): Promise<ChatConsent> {

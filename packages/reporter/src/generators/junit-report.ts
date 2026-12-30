@@ -1,4 +1,6 @@
-import type { ExecutionResult, ExecutedCase } from '@qap/shared';
+import { redactSensitiveTexts, type ExecutionResult, type ExecutedCase } from '@qap/shared';
+
+import { operationsSummary } from './operations.js';
 
 /**
  * Generador de reporte JUnit XML para integración con pipelines CI/CD (S5-004).
@@ -49,7 +51,8 @@ function renderTestCase(caseItem: ExecutedCase, module: string, structural: bool
   return `    <testcase ${attrs}></testcase>`;
 }
 
-export function generateJunitReport(result: ExecutionResult): string {
+export function generateJunitReport(source: ExecutionResult): string {
+  const result = redactSensitiveTexts(source);
   const { summary } = result;
   const structural = result.scope === 'structural';
   const startedMs = Date.parse(result.started_at);
@@ -61,10 +64,14 @@ export function generateJunitReport(result: ExecutionResult): string {
 
   const testcasesXml = result.cases.map((c) => renderTestCase(c, result.module, structural)).join('\n');
 
+  const { counts, unverified } = operationsSummary(result);
+  const propertiesXml = counts.length ? `    <properties>\n${[...counts, ['Casos ejecutados sin comprobar', unverified] as const].map(([label, count]) =>
+    `      <property name="${escapeXml(label)}" value="${count}"/>`).join('\n')}\n    </properties>\n` : '';
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
   <testsuite name="${escapeXml(result.module)}" tests="${summary.total}" failures="${summary.failed}" skipped="${summary.skipped + summary.not_run + (structural ? summary.passed : 0)}" time="${totalTimeSec}">
-${testcasesXml}
+${propertiesXml}${testcasesXml}
   </testsuite>
 </testsuites>
 `;

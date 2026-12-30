@@ -1,5 +1,6 @@
 import type { Page } from 'playwright-core';
 
+import type { PageData } from './page-data.js';
 import { isPlainScreenText, ScreenTexts } from './screen-words.js';
 
 export type ShownKind = 'encabezados' | 'columnas' | 'etiquetas' | 'botones' | 'pestanas' | 'campos';
@@ -13,47 +14,6 @@ export interface PageSnapshot {
 }
 
 const MAX_TEXTS = 60;
-const MAX_DATA = 50_000;
-/** Parts of an answer that describe the screen and not the records. */
-const SCREEN_KEYS = /^(?:cols|columns|columnas|headers|encabezados)$/i;
-
-/** Texts that reached the page as data. What the page shows of them is a record, wherever it puts it. */
-export class PageData {
-  private readonly texts = new Set<string>();
-  private readonly phrases = new Set<string>();
-  /** Too much to compare, or an answer of this section that QAP cannot read: only the fixed words of a screen are trusted. */
-  unknown = false;
-
-  add(body: string): void {
-    if (!body.trim()) return;
-    try { this.collect(JSON.parse(body)); } catch { this.unknown = true; }
-  }
-
-  collect(root: unknown): void {
-    const pending = [root];
-    while (pending.length) {
-      const value = pending.pop();
-      if (typeof value === 'string') {
-        const text = value.replace(/\s+/g, ' ').trim().toLowerCase();
-        if (text.length < 3 || text.length > 200) continue;
-        if (this.texts.size >= MAX_DATA) { this.unknown = true; return; }
-        this.texts.add(text);
-        if (text.includes(' ')) this.phrases.add(text);
-      } else if (Array.isArray(value)) for (const item of value) pending.push(item);
-      else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) if (!SCREEN_KEYS.test(key)) pending.push(item);
-    }
-  }
-
-  has(text: string): boolean {
-    const lower = text.toLowerCase();
-    if (this.unknown || this.texts.has(lower)) return true;
-    // The name and the surname often travel apart.
-    const words = lower.split(/[^\p{L}\d]+/u).filter(word => word.length > 2);
-    if (words.length > 1 && words.every(word => this.texts.has(word))) return true;
-    for (const phrase of this.phrases) if (lower.includes(phrase)) return true;
-    return false;
-  }
-}
 
 /**
  * Runs in the page. `read` lists the texts, `cover` hides everything that is not permitted and keeps hiding what appears later,

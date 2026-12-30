@@ -1,0 +1,48 @@
+{
+  "mcpServers": {
+    "orquestador": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/servidor.mjs"
+      ],
+      "env": {
+        "QAP_ROLE": "orquestador",
+        "QAP_USE_CLIENT_ELICITATION": "1",
+        "QAP_CLI_ENTRYPOINT": "${user_config.qap_cli}"
+      }
+    },
+    "explorador": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/servidor.mjs"
+      ],
+      "env": {
+        "QAP_ROLE": "explorador",
+        "QAP_USE_CLIENT_ELICITATION": "1",
+        "QAP_CLI_ENTRYPOINT": "${user_config.qap_cli}"
+      }
+    },
+    "ejecutor": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/servidor.mjs"
+      ],
+      "env": {
+        "QAP_ROLE": "ejecutor",
+        "QAP_USE_CLIENT_ELICITATION": "1",
+        "QAP_CLI_ENTRYPOINT": "${user_config.qap_cli}"
+      }
+    },
+    "documentador": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/servidor.mjs"
+      ],
+      "env": {
+        "QAP_ROLE": "documentador",
+        "QAP_USE_CLIENT_ELICITATION": "1",
+        "QAP_CLI_ENTRYPOINT": "${user_config.qap_cli}"
+      }
+    }
+  }
+}

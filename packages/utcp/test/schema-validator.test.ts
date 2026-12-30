@@ -32,6 +32,7 @@ describe('assertSupportedSchema (fail-closed)', () => {
 });
 
 describe('validateAgainstSchema', () => {
+  afterEach(() => vi.restoreAllMocks());
   it.each([
     [{ type: 'string' }, 'a', 1, 'type'], [{ type: 'integer' }, 1, 1.5, 'type'], [{ type: 'number' }, 1.5, '1', 'type'],
     [{ type: 'null' }, null, 0, 'type'], [{ type: 'array' }, [], {}, 'type'], [{ type: 'object' }, {}, [], 'type'],
@@ -49,6 +50,10 @@ describe('validateAgainstSchema', () => {
     [{ format: 'date-time' }, '2024-01-01T00:00:00Z', '2024-01-01', 'format'], [{ format: 'int32' }, 1, 2 ** 31, 'format'],
     [{ format: 'int64' }, 1, 2 ** 53, 'format'],
   ])('%j acepta %j y rechaza %j por %s', (schema, good, bad, keyword) => {
+    // Aquí se prueba el veredicto, no el plazo de `pattern`: con el equipo saturado, 250 ms pueden pasar sin que se evalúe nada.
+    // El plazo lo cubren «interrumpe un pattern…» y «transcurridos %d ms…».
+    const runInContext = vm.runInContext.bind(vm);
+    vi.spyOn(vm, 'runInContext').mockImplementation((code, context) => runInContext(code, context) as unknown);
     expect(() => assertSupportedSchema(schema)).not.toThrow();
     expect(validateAgainstSchema(schema, good)).toEqual([]);
     expect(validateAgainstSchema(schema, bad).map((v) => v.keyword)).toEqual([keyword]);

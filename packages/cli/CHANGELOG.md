@@ -24,6 +24,8 @@ La versión anterior en npm es la 2.1.2. La 2.1.3 existió en el repositorio, pe
 
 ### Novedades
 
+- El servidor MCP, los reportes y el visor ocultan las frases que llevan un secreto. Los datos guardados en `.qa` no se cifran.
+- En Windows, `mcp`, `run` y `test` avisan por stderr si la versión de Node puede cerrarse de golpe al abrir conexiones de red. Se recomienda la 24.16.0 o posterior.
 - `qap_start` acepta `username` y `password` junto con `base_url`. QAP pregunta en el chat, una sola vez, si puede entrar en ese sistema con esa cuenta desde esa carpeta; guarda la contraseña cifrada en el equipo y la reutiliza en otras conversaciones y al caducar la sesión. No abre ventanas. Si el cliente MCP no puede mostrar la pregunta, no guarda nada. La contraseña también queda en el historial del chat.
 - Al iniciar sesión, QAP espera a que se cierre un aviso que tape el formulario. Si sigue ahí o pide algo, se detiene y muestra su texto. También se detiene ante una verificación humana o si no está claro qué botón entra, y la contraseña sale una sola vez.
 - `qap_session_plan` acepta `desde_inventario` con la petición de la persona. Arma el plan con lo ya explorado, sin preguntar por el objetivo, los roles ni los flujos. Lo que la persona no dijo queda como supuesto en `por_confirmar`, para contarlo junto al final, y no cuenta como confirmado.

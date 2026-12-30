@@ -31,7 +31,7 @@ export async function withLocalQapClient<T>(
 ): Promise<T> {
   if (workspaceRoot !== undefined && !isAbsolute(workspaceRoot)) throw new Error('workspaceRoot debe ser una ruta absoluta.');
   const composition = await loadHostComposition();
-  const server = createMcpServer({ ...composition.options, visibleBrowserAccepted: true });
+  const server = createMcpServer({ ...composition.options, operatorCli: true, visibleBrowserAccepted: true });
   const client = new Client({ name: 'qap-cli', version: '1.0.0' },
     workspaceRoot === undefined ? {} : { capabilities: { roots: {} } });
   if (workspaceRoot !== undefined) {

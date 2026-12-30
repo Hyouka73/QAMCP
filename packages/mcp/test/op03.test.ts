@@ -125,6 +125,20 @@ it.each([false, true, 'unknown', 'permission'])('U05–U15 Quiero probar este si
         return data;
       } finally { await client.close(); }
     };
+    if (!baseline) {
+      // QAP reads the entry and notes its links. Nothing else is opened or tested until sections are chosen.
+      const chooser = await w.connect(reads);
+      try {
+        const noted = await chooser.call('qap_start');
+        expect(noted.onboarding_inventory).toMatchObject({ choice_pending: true, can_scope: false });
+        expect(noted.work).toBeUndefined();
+        expect(requests).toEqual(['/']);
+        const chosen = await chooser.call('qap_discover', { ...noted.siguiente_accion.parametros,
+          visit: ['/clientes', '/ayuda'].map(path => ({ path, reason: 'Quiero probar este sistema' })) });
+        expect(chosen.onboarding_inventory).toMatchObject({ choice_pending: false, can_scope: true });
+        expect([...requests].sort()).toEqual(['/', '/ayuda', '/clientes']);
+      } finally { await chooser.close(); }
+    }
     if (interrupt === 'permission') {
       const pending = await start();
       expect(pending.work.slice(1).every((item: { phase: string }) => item.phase === 'authorization_required')).toBe(true);

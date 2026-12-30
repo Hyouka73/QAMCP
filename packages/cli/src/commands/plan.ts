@@ -13,7 +13,7 @@ import {
   generateRbacNegativeCases,
 } from '@qap/knowledge';
 import type { AuthProfile, ModuleContext, RuleEntry, TCCase } from '@qap/shared';
-import { SchemaValidator, normalizeSlug, normalizeTcCase } from '@qap/shared';
+import { SchemaValidator, normalizeSlug, normalizeTcCase, redactSensitiveTexts } from '@qap/shared';
 import YAML from 'yaml';
 
 import { CliError } from '../errors.js';
@@ -420,7 +420,7 @@ async function plan(moduleName: string, options: PlanCommandOptions): Promise<vo
       const validation = validator.validateTcCase(testCase);
       if (!validation.valid) {
         const detail = validation.errors.map((error) => error.message).join('; ');
-        throw codedError('generated_case_invalid', printable(`El caso '${testCase.name}' generado no cumple tc-case.schema.json: ${detail}`));
+        throw codedError('generated_case_invalid', printable(`El caso '${redactSensitiveTexts(testCase.name)}' generado no cumple tc-case.schema.json: ${detail}`));
       }
     }
   });

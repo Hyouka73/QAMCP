@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { ProcessingBudget } from '@qap/engine';
-import { acquireProjectOperation, callLocalQapTool, resetHostDirectory, withLocalQapClient } from '@qap/mcp';
+import { QapApplicationService, acquireProjectOperation, callLocalQapTool, resetHostDirectory, withLocalQapClient } from '@qap/mcp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ExitCode, type CliError } from '../errors.js';
@@ -752,13 +752,14 @@ describe('qap status (cliente de qap_status)', () => {
 
       it('proyecto borrado', async () => {
         authorizeProject(root);
-        await withLocalQapClient(async (client) => {
-          const tool = async (name: string, args: Record<string, unknown>) => (await callLocalQapTool(client, name, args)).payload;
-          const { project_id } = await tool('qap_status', { targetPath: root });
-          const preview = await tool('qap_project', { action: 'delete_preview', project_id });
-          const confirmation_token = preview.confirmation_token ?? (preview.preview as Record<string, unknown> | undefined)?.confirmation_token;
-          expect(await tool('qap_project', { action: 'delete_confirm', project_id, confirmation_token, decision: 'confirm_delete' })).toMatchObject({ status: 'deleted' });
-        }, { workspaceRoot: root });
+        await withLocalQapClient(client => callLocalQapTool(client, 'qap_status', { targetPath: root }), { workspaceRoot: root });
+        // En el CLI nadie puede contestar la pregunta de borrado: aquí se borra desde el servicio.
+        const directory = resetHostDirectory();
+        const service = new QapApplicationService({ hostRootDir: join(directory, '..', 'application'), projectOperationDirectory: directory });
+        try {
+          const { project_id } = service.findActiveProjectByRoot(root)!;
+          await service.confirmDelete(project_id, service.previewDelete(project_id).confirmation_token, 'confirm_delete');
+        } finally { service.close(); }
         seedProject();
         await blocked('project_deleted_tombstone');
       }, 60_000);

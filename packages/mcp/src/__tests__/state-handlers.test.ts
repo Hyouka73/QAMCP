@@ -247,7 +247,7 @@ describe('VNEXT-012 real MCP and physical persistence', () => {
       // Nested secret keys are refused at the server boundary, before any tool validation.
       // Direct document paths are refused as such (document-path-disabled.test.ts).
       expect(response.data.code).toBe(/"(?:password|token)":/.test(JSON.stringify(args)) ? 'invalid_auth_arguments'
-        : 'source_of_truth' in args ? 'direct_document_path_unavailable' : 'invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
+        : 'base_url' in args ? 'sensitive_text_rejected' : 'source_of_truth' in args ? 'direct_document_path_unavailable' : 'invalid_arguments'); expect(JSON.stringify(response)).not.toContain(canary);
     }
     const sensitiveRoot = join(directory(), canary); mkdirSync(sensitiveRoot); legacy(sensitiveRoot);
     const outside = await call(client, 'qap_project', { action: 'create', targetPath: sensitiveRoot });

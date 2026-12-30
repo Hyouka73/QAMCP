@@ -3,7 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { chromium, type Browser } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { PageData, takeSnapshot } from '../crawler/page-snapshot.js';
+import { PageData } from '../crawler/page-data.js';
+import { takeSnapshot } from '../crawler/page-snapshot.js';
 import { ScreenTexts } from '../crawler/screen-words.js';
 
 const servers: Server[] = [];

@@ -4,6 +4,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import './bundled-browser.mjs';
+
 const repo = resolve(process.argv[2]);
 const output = resolve(process.argv[3]);
 const load = p => import(pathToFileURL(join(repo, p)).href);

@@ -1,4 +1,6 @@
-import { blockedByPriorStep, onlyBlocked, stoppedAfterChanges, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
+import { blockedByPriorStep, onlyBlocked, redactSensitiveTexts, stoppedAfterChanges, type ExecutionResult, type ExecutedCase, type ExecutedStep } from '@qap/shared';
+
+import { isUnverified, operationsSummary, UNVERIFIED_LABEL } from './operations.js';
 
 /** Shown wherever a stored result could be read as a functional verdict. */
 export const STRUCTURAL_SCOPE_NOTE = 'Solo se comprobó la estructura de la página. El resultado no es un veredicto funcional.';
@@ -41,9 +43,9 @@ function renderStep(step: ExecutedStep, index: number): string {
   return line + expObs + message + shot + artErr;
 }
 
-function renderCase(caseItem: ExecutedCase): string {
+function renderCase(caseItem: ExecutedCase, unverified: boolean): string {
   const duration = typeof caseItem.duration_ms === 'number' ? `${caseItem.duration_ms} ms` : '—';
-  const header = `### ${escapeMd(caseItem.title)} (${escapeMd(caseItem.id)}) — ${statusLabel(stoppedAfterChanges(caseItem) ? 'changed' : blockedByPriorStep(caseItem) ? 'blocked' : caseItem.result)} — ${duration}`;
+  const header = `### ${escapeMd(caseItem.title)} (${escapeMd(caseItem.id)}) — ${unverified ? UNVERIFIED_LABEL : statusLabel(stoppedAfterChanges(caseItem) ? 'changed' : blockedByPriorStep(caseItem) ? 'blocked' : caseItem.result)} — ${duration}`;
 
   const failureInfo = caseItem.failure_type
     ? `\n- Tipo de fallo: \`${escapeMd(caseItem.failure_type)}\``
@@ -57,16 +59,20 @@ function renderCase(caseItem: ExecutedCase): string {
   return `${header}${failureInfo}${notRunInfo}\n\n${stepsMd}`;
 }
 
-export function generateMarkdownReport(result: ExecutionResult): string {
+export function generateMarkdownReport(source: ExecutionResult): string {
+  const result = redactSensitiveTexts(source);
   const { summary } = result;
 
+  const { unverified, counts, warning } = operationsSummary(result);
   const summaryTable = [
-    '| Total | Pasaron | Fallaron | Omitidos | No ejecutados |',
-    '|---|---|---|---|---|',
-    `| ${summary.total} | ${summary.passed} | ${summary.failed} | ${summary.skipped} | ${summary.not_run} |`,
+    ...(warning ? [`**Atención:** ${warning}`, ''] : []),
+    ...(counts.length ? [`**Operaciones** · ${counts.map(([label, count]) => `${label}: ${count}`).join(' · ')}`, ''] : []),
+    `| Total | Pasaron | Fallaron | Omitidos |${unverified ? ` ${UNVERIFIED_LABEL} |` : ''} No ejecutados |`,
+    `|---|---|---|---|${unverified ? '---|' : ''}---|`,
+    `| ${summary.total} | ${summary.passed} | ${summary.failed} | ${summary.skipped} |${unverified ? ` ${unverified} |` : ''} ${summary.not_run - unverified} |`,
   ].join('\n');
 
-  const casesMd = result.cases.map(renderCase).join('\n\n');
+  const casesMd = result.cases.map(item => renderCase(item, isUnverified(result, item))).join('\n\n');
   const artifactLines: string[] = [];
   if (result.attempt_id) {
     artifactLines.push(`- Intento: \`${escapeMd(result.attempt_id)}\``);
@@ -91,7 +97,7 @@ export function generateMarkdownReport(result: ExecutionResult): string {
   return [
     `# Reporte de ejecución: ${escapeMd(result.module)}`,
     '',
-    `Entorno: **${escapeMd(result.env)}** · Resultado global: **${statusLabel(onlyBlocked(result) ? 'blocked' : result.result)}**`,
+    `Entorno: **${escapeMd(result.env)}** · Resultado global: **${unverified && result.result === 'error' ? UNVERIFIED_LABEL : statusLabel(onlyBlocked(result) ? 'blocked' : result.result)}**`,
     '',
     ...(result.scope === 'structural' ? [`**Alcance:** ${STRUCTURAL_SCOPE_NOTE}`, ''] : []),
     summaryTable,

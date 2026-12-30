@@ -1,6 +1,7 @@
 import type { Page, Response } from 'playwright-core';
 
-import { PageData, takeSnapshot } from './page-snapshot.js';
+import { heldData, PageData } from './page-data.js';
+import { takeSnapshot } from './page-snapshot.js';
 import { ScreenTexts } from './screen-words.js';
 
 const MAX_SCRIPTS = 20_000_000;
@@ -50,6 +51,11 @@ export class CoveredCamera {
     } catch { if (answer && document === this.#document) this.#unread = true; }
   }
 
+  /** The rows of the page and what the server left written in it, which never arrive as an answer. */
+  async #learnHeld(): Promise<void> {
+    try { for (const held of await this.page.evaluate(heldData)) this.#data.add(held); } catch { this.#unread = true; }
+  }
+
   /** Another page is about to be opened. */
   opened(): void { this.#document++; this.#unread = false; }
 
@@ -58,7 +64,7 @@ export class CoveredCamera {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<true>(done => { timer = setTimeout(() => { done(true); }, WAIT_MS); });
     // An answer that is still arriving may already be on the screen.
-    if (await Promise.race([Promise.all(this.#reading).then(() => false), late])) this.#unread = true;
+    if (await Promise.race([Promise.all([...this.#reading, this.#learnHeld()]).then(() => false), late])) this.#unread = true;
     clearTimeout(timer);
     this.#data.unknown = this.#unread;
     return (await takeSnapshot(this.page, this.#data, this.redact, WAIT_MS, this.#system)).image;

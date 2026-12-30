@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 
 import type { IStorage } from '@qap/engine';
 import { validateDefinitions } from '@qap/knowledge';
+import { redactSensitiveTexts } from '@qap/shared';
 
 import { buildKnowledgeGraph } from '../graph/graph-builder.js';
 import { getTemplateHtml } from '../template/index.js';
@@ -159,17 +160,17 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
       const definitions = viewerPath(projectRoot, parts);
       const defs = definitions ? validateDefinitions(definitions) :
         { valid: false, modules: [], flows: [], capabilities: [], guardrails: [], errors: [] };
-      json(res, { success: true, ...defs, errors: defs.errors.map(() => 'Definición no válida') }, head);
+      json(res, { success: true, ...redactSensitiveTexts(defs), errors: defs.errors.map(() => 'Definición no válida') }, head);
       return;
     }
     if (pathname === '/api/graph') {
       for (const dir of ['project', 'modules', 'flows', 'executions']) assertViewerTree(projectRoot, ['.qa', dir]);
-      json(res, await buildKnowledgeGraph(storage), head);
+      json(res, redactSensitiveTexts(await buildKnowledgeGraph(storage)), head);
       return;
     }
     if (pathname === '/api/runs') {
       const runs = withRunDatabase(projectRoot, db => db.listRuns()) ?? [];
-      json(res, { success: true, count: runs.length, runs }, head);
+      json(res, { success: true, count: runs.length, runs: redactSensitiveTexts(runs) }, head);
       return;
     }
     const runId = pathname.startsWith('/api/runs/') ? pathname.slice('/api/runs/'.length) : '';
@@ -177,7 +178,7 @@ export async function startViewerServer(options: ViewerServerOptions): Promise<V
       assertViewerTree(projectRoot, [...RUNTIME, 'runs', runId]);
       const run = withRunDatabase(projectRoot, db => db.getRun(runId));
       if (run) {
-        json(res, { success: true, run }, head);
+        json(res, { success: true, run: redactSensitiveTexts(run) }, head);
         return;
       }
     }

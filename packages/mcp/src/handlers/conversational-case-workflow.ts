@@ -14,14 +14,20 @@ import type { DiscoveryDossierScope } from '../application/discovery-dossier.js'
 import { hasReviewedInventoryVisibility, inspectedInitialView, inventoryVisibilityExpectation,
   isInitialInventory, visibleInventoryControl } from '../application/discovery-case-evidence.js';
 import { LineagedCaseError } from '../application/lineaged-case.js';
+import { readableStep } from '../application/readable-steps.js';
 import {
   resolveScopedBusinessRules,
   type DiscoveryDossierRuleResolution,
   type DossierRuleAmbiguity,
   type RuleAssertType,
 } from '../application/scoped-rule-resolver.js';
+import { arrivesHidden, FlowPlanError, hasEffects, hidesText, parseSteps } from '../effects/flow-plan.js';
+import { effectsEnabled } from '../effects/flow-tool.js';
+import { addressProblem, externalEnabled, isLocal, nameSigns } from '../effects/site.js';
+import { oneLine } from '../form-text.js';
 import { reviewDigest } from '../host-review.js';
 import { requestRuleReview, type RuleReviewInvocation } from '../client-elicitation-authorizers.js';
+import { EFFECTS, FLOW_TOOL } from '../roles/policy.js';
 
 import type { HumanReviewRequest } from './canonical-interview-service.js';
 import { binding, isObject, type StateDependencies } from './state-services.js';
@@ -256,8 +262,8 @@ async function synthesizeProposalsFromProjectState(
   const targetUrl = resolveAbsoluteRouteUrl(baseUrl, routeForProposal);
   const effectiveRouteHint = initial ? new URL(targetUrl).pathname : routeForProposal ?? '/';
   const initialView = initial && revision ? inspectedInitialView(revision.dossier, effectiveRouteHint) : undefined;
-  const observedControl = initial && revision ? visibleInventoryControl(revision.dossier, effectiveRouteHint) : undefined;
-  const observedSmoke = observedControl ? {
+  const observedControl = revision ? visibleInventoryControl(revision.dossier, effectiveRouteHint) : undefined;
+  let observedSmoke = observedControl ? {
     selector: observedControl.control.selector_candidates[0],
     expected_outcome: inventoryVisibilityExpectation,
   } : undefined;
@@ -348,6 +354,8 @@ async function synthesizeProposalsFromProjectState(
       })
     : [];
 
+  // Con reglas del módulo, los casos salen de ellas: ver un control no propone nada encima.
+  if (proposals.length > 0) observedSmoke = undefined;
   if (proposals.length === 0) {
     const primaryLabel = observedControls[0] ?? observedHeadings[0] ?? moduleKey;
     proposals.push({
@@ -437,6 +445,18 @@ function selectRequestedCasesInScope<T extends { readonly case_id: string }>(
   }
   return selected;
 }
+
+/**
+ * Un caso tal como lo lee la persona que lo aprueba. El detector de secretos revisa el formulario al salir y tomaría
+ * «caso@v1: título» por «usuario@sitio: contraseña», y `tokenFields`, que solo lleva nombres de campos, por un código.
+ * Título y resultado los escribe la IA: van en una línea y con su nombre, para que no parezcan otro caso.
+ * Va un paso por línea porque en una línea larga puede no ver una contraseña. Va en palabras si las palabras lo dicen todo.
+ */
+const reviewedText = (c: ServiceTestCaseRecord): string => [
+  `${oneLine(c.case_id)} (versión ${c.version}): ${oneLine(c.title)}`,
+  ...(c.expectation.expected_outcome ? [`Resultado esperado: ${oneLine(c.expectation.expected_outcome)}`] : []),
+  ...c.steps.map((step, index) => `  ${index + 1}. ${oneLine(readableStep(step))}`),
+].join('\n');
 
 export async function runConversationalCaseWorkflow(
   root: string,
@@ -875,7 +895,9 @@ export async function runConversationalCaseWorkflow(
     const envName = options?.effectiveScope?.environment_name ?? snapshot.environment?.name ?? 'default';
     const tenantId = options?.effectiveScope?.tenant_id ?? snapshot.environment?.default_tenant ?? 'default';
     const role = options?.effectiveScope?.role ?? 'default';
-    const revisionId = options?.discoveryRevisionId ?? null;
+    // La comprobación de visibilidad solo vale contra la exploración que la mostró: se anota la vigente del módulo.
+    const latestModuleRevisionId = options?.effectiveScope && !options.discoveryRevisionId
+      ? appService.findLatestDiscoveryRevisionForScope(options.effectiveScope)?.revision_id : undefined;
     const validatedDecisions: OracleDecisionInput[] = [];
     const recordedOracleConfirmations: Array<{
       readonly case_id: string;
@@ -890,6 +912,9 @@ export async function runConversationalCaseWorkflow(
 
     for (const { current, decision: dec } of matchedPairs) {
       const routePathname = current.observation.route || serviceMod.route_hint || '/';
+      const structural = dec.expected_outcome === inventoryVisibilityExpectation && dec.assert_type === 'visible' && Boolean(dec.assert_selector);
+      const revisionId = options?.discoveryRevisionId ??
+        (structural ? latestModuleRevisionId : undefined) ?? null;
       const ruleKey = normalizeSlug(current.title).replace(/-/g, '_') || `case_${current.case_id}`;
       const requirementId =
         current.requirement_id?.trim() ||
@@ -902,9 +927,10 @@ export async function runConversationalCaseWorkflow(
         .find((r) => r.requirement_id === requirementId);
       const existingRevision = existingReq?.revision ?? 0;
       const questionId = `oracle:${current.case_id}:v${current.version}`;
-      const questionText =
-        (current.expectation.business_risk_question ??
-        `¿Cuál es el resultado de negocio esperado para "${current.title}"?`) + replacedChecksNotice(current.steps);
+      const questionText = (structural
+        ? '¿Confirmas esta comprobación de pantalla? QAP mirará que el control siga visible. No es una regla del negocio.'
+        : current.expectation.business_risk_question ??
+          `¿Cuál es el resultado de negocio esperado para "${current.title}"?`) + replacedChecksNotice(current.steps);
       const assertType: RuleAssertType =
         dec.assert_type === 'visible' || dec.assert_type === 'exists' ||
         dec.assert_type === 'contains' || dec.assert_type === 'equals' ? dec.assert_type : 'contains';
@@ -926,7 +952,7 @@ export async function runConversationalCaseWorkflow(
       const proposal = {
         title: current.title,
         description: dec.expected_outcome,
-        category: 'business_rule' as const,
+        category: structural ? 'ui' as const : 'business_rule' as const,
         acceptance_criteria: [dec.expected_outcome],
       };
       const evidenceRefs = [...new Set(current.observation.evidence_refs)];
@@ -1048,6 +1074,7 @@ export async function runConversationalCaseWorkflow(
         },
         assertSelector: dec.assert_selector ?? null,
         assertType,
+        structural,
       });
 
       validatedDecisions.push(dec);
@@ -1127,6 +1154,23 @@ export async function runConversationalCaseWorkflow(
         descripcion: 'Propón una aserción ejecutable que compruebe la expectativa acreditada, o selecciona los casos aptos para el lote.' },
     });
 
+    // Nadie debe autorizar lo que no ve.
+    const hidden = eligibleCases.filter(c => hidesText(c.title, c.expectation.expected_outcome, c.steps) || arrivesHidden(reviewedText(c))).map(c => c.case_id);
+    if (hidden.length > 0) return blocked('case_text_hidden', { case_ids: hidden, razon: 'Hay texto tapado en el caso. Propónlo de nuevo sin ese texto antes de pedir su aprobación.' });
+
+    // Antes de preguntar: un caso que cambia datos tiene sus propias comprobaciones.
+    const changing = eligibleCases.filter(c => hasEffects(c.steps));
+    if (changing.length > 0) {
+      const url = snapshot.environment?.base_url;
+      const reachable = url && (isLocal(url) || (externalEnabled(process.env) && !appService.isProductionAddress(url) && !nameSigns(url).real && !addressProblem(new URL(url).origin)));
+      if (!effectsEnabled(process.env) || !reachable) return blocked('effects_not_available', { case_ids: changing.map(c => c.case_id) });
+      try { for (const c of changing) parseSteps(c.case_id, c.steps, new URL(url).origin, EFFECTS); }
+      catch (error) {
+        if (error instanceof FlowPlanError) return blocked(error.code, { razon: error.detail });
+        throw error;
+      }
+    }
+
     const alreadyConfirmed = eligibleCases.every(
       (c) =>
         ['approved', 'pass', 'fail', 'not_run', 'technical_error', 'human_accepted'].includes(c.conformity_status) &&
@@ -1192,11 +1236,7 @@ export async function runConversationalCaseWorkflow(
       const batchProposal = {
         title: `Lote de ${sortedEligible.length} caso(s) para '${moduleName}'`,
         description: sortedEligible
-          .map((c) => [
-            `${c.case_id}@v${c.version}: ${c.title}`,
-            c.expectation.expected_outcome ?? '',
-            JSON.stringify(c.steps),
-          ].join('\n'))
+          .map(reviewedText)
           .join('\n\n'),
         category: 'functional' as const,
       };
@@ -1326,7 +1366,10 @@ export async function runConversationalCaseWorkflow(
     }
 
     const validator = new SchemaValidator();
+    const flows = approval.approved_cases.filter(tc => hasEffects(tc.steps)).map(tc => tc.case_id);
     for (const tc of approval.approved_cases) {
+      // No se escribe entre las pruebas normales: qap_test no debe ni intentarlo.
+      if (flows.includes(tc.case_id)) continue;
       const normalizedTc = materializeReviewedCase(tc, moduleName);
       const tcValidation = validator.validateTcCase(normalizedTc);
       if (!tcValidation.valid) {
@@ -1354,7 +1397,11 @@ export async function runConversationalCaseWorkflow(
         title: c.title,
         question: c.expectation.business_risk_question,
       })),
-      siguiente_accion: {
+      ...(flows.length ? { casos_que_cambian_datos: flows } : {}),
+      siguiente_accion: flows.length === approval.approved_cases.length ? {
+        tipo: 'trabajo', tool: FLOW_TOOL, parametros: { accion: 'preparar', casos: flows },
+        descripcion: 'Casos aprobados. Cambian datos, así que falta un permiso para la lista exacta de acciones.',
+      } : {
         tipo: 'trabajo',
         tool: 'qap_plan',
         descripcion: `Lote aprobado (${approval.approved_cases.length} caso(s)). Genera el plan DAG con qap_plan antes de ejecutar qap_test.`,

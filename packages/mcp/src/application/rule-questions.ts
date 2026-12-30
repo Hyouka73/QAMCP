@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { ServiceTestCaseRecord } from '@qap/shared';
 
 import type { VerifiableRuleReviewGateway } from '../client-elicitation-authorizers.js';
+import { oneLine } from '../form-text.js';
 
 import { keepDiscoveryOutOfGit } from './discovery-images.js';
 import type { DiscoveryDossierView, DiscoveryRevisionRecord } from './discovery-dossier.js';
@@ -36,7 +37,8 @@ export function visibleTexts(inventory: DiscoveryRevisionRecord, path: string): 
   const found: Rule[] = [];
   for (const [kind, place] of PLACES) {
     for (const { text, hidden } of shown[kind] ?? []) {
-      if (!hidden && text.length >= 3 && text !== UNKNOWN && !found.some(item => item.text === text)) {
+      // The person chooses what they read: a text that would reach them changed is not offered.
+      if (!hidden && text.length >= 3 && text !== UNKNOWN && oneLine(text) === text && !found.some(item => item.text === text)) {
         found.push({ text, selector: `${place}:has-text("${quoted(text)}") >> visible=true >> nth=0` });
       }
     }
@@ -94,7 +96,7 @@ export interface Answered { readonly item: ServiceTestCaseRecord; readonly rule:
 export async function askRules(root: string, cases: readonly ServiceTestCaseRecord[], inventory: DiscoveryRevisionRecord, ask: AskPerson, signal?: AbortSignal):
   Promise<{ readonly answered: Answered[]; readonly unknown: ServiceTestCaseRecord[]; readonly left: number } | undefined> {
   const batch = cases.slice(0, PER_FORM);
-  const fields = Object.fromEntries(batch.map((item, index) => [`caso_${index + 1}`, { type: 'string' as const, title: `${item.title} (${item.observation.route})`,
+  const fields = Object.fromEntries(batch.map((item, index) => [`caso_${index + 1}`, { type: 'string' as const, title: oneLine(`${item.title} (${item.observation.route})`),
     enum: [...visibleTexts(inventory, item.observation.route).map(rule => rule.text), UNKNOWN] }]));
   const answer = await ask([
     '¿Qué tiene que mostrar cada pantalla para que esté bien?',

@@ -72,6 +72,7 @@ import {
   type DiscoveryDossierScope,
   type DiscoveryRevisionRecord,
 } from './discovery-dossier.js';
+import { visibilityCheckNote } from './discovery-case-evidence.js';
 import { LegacyQaImporter } from './legacy-qa-importer.js';
 import {
   LINEAGED_CASE_SCHEMA,
@@ -280,6 +281,8 @@ export interface QapApplicationServiceOptions {
   readonly credentialProvider?: ICredentialProvider;
   readonly deleteTokenTtlMs?: number;
   readonly onProjectDeleted?: (projectId: string, canonicalRoot: string) => void;
+  /** Permisos que la persona dio para el sistema probado: viven en el almacén de credenciales, no en esta base. */
+  readonly forgetPermissions?: (projectId: string) => Promise<void>;
 }
 
 export interface CreateProjectInput {
@@ -539,6 +542,7 @@ export class QapApplicationService {
   private readonly activeWork = new Map<string, Set<ActiveTaskHandle>>();
   private readonly deleteTokenTtlMs: number;
   private readonly onProjectDeleted?: (projectId: string, canonicalRoot: string) => void;
+  private readonly forgetPermissions?: (projectId: string) => Promise<void>;
 
   constructor(options: QapApplicationServiceOptions) {
     const safeHost = assertSafeHostPath(options.hostRootDir);
@@ -551,6 +555,7 @@ export class QapApplicationService {
     this.credentialProvider = options.credentialProvider ?? new EphemeralCredentialProvider();
     this.deleteTokenTtlMs = options.deleteTokenTtlMs ?? 10 * 60_000;
     this.onProjectDeleted = options.onProjectDeleted;
+    this.forgetPermissions = options.forgetPermissions;
   }
 
   get projectOperationDirectory(): string { return this.#operations.directory; }
@@ -1257,6 +1262,13 @@ export class QapApplicationService {
       existing.close();
       this.#knowledgeStores.delete(projectId);
     }
+  }
+
+  /** ¿Está este sistema registrado como producción en algún proyecto? Cuentan todos, también los borrados o de otra carpeta. */
+  isProductionAddress(address: string): boolean {
+    const host = (text: string) => { try { return new URL(text).hostname.replace(/\.$/, ''); } catch { return undefined; } };
+    const wanted = host(address);
+    return this.#store.all<{ base_url: string }>('SELECT base_url FROM environments WHERE is_production = 1').some(item => host(item.base_url) === wanted);
   }
 
   upsertEnvironment(input: UpsertEnvironmentInput): EnvironmentRecord {
@@ -2099,6 +2111,8 @@ export class QapApplicationService {
         // Best-effort vault cleanup; permission authority already revoked profile/project
       }
     }
+    // Aunque falle, un permiso va ligado a este identificador, que ya no volverá a usarse.
+    await this.forgetPermissions?.(projectId).catch(() => undefined);
 
     return this.#operations.run(() => {
       options.validateScope?.();
@@ -3620,6 +3634,8 @@ export class QapApplicationService {
     };
     readonly assertSelector?: string | null;
     readonly assertType?: RuleAssertType | null;
+    /** La persona confirma que algo se ve en pantalla. Se guarda como comprobación: no crea una regla de negocio. */
+    readonly structural?: boolean;
   }): {
     readonly decision: RuleConfirmationDecisionRecord;
     readonly requirement: ServiceRequirementRecord | null;
@@ -3672,10 +3688,11 @@ export class QapApplicationService {
           requirementId: deterministicReqId,
           title: params.title.trim(),
           description: params.expectedOutcome.trim(),
-          category: 'business_rule',
+          category: params.structural ? 'ui' : 'business_rule',
           source: 'user',
           validationStatus: 'confirmed',
           acceptanceCriteria: [params.expectedOutcome.trim()],
+          ...(params.structural ? { riskNote: visibilityCheckNote(params.assertSelector ?? '') } : {}),
         });
         if (priorReq && req.revision === priorReq.revision) {
           this.#store.run(
@@ -3687,7 +3704,7 @@ export class QapApplicationService {
           req = this.block3.getRequirement(params.projectId, req.requirement_id)!;
         }
         revision = req.revision;
-        rule = this.writeScopedBusinessRuleRow({
+        if (!params.structural) rule = this.writeScopedBusinessRuleRow({
           ruleId,
           projectId: params.projectId,
           sourceKind: 'confirmed_requirement',

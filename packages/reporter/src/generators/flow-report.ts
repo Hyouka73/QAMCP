@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { redactSensitiveTexts } from '@qap/shared';
+
 /**
  * Generador de reportes de ejecución de flujos (HTML y JSON) para S82-005.
  */
@@ -237,7 +239,7 @@ export function normalizeFlowResult(raw: unknown): FlowReportResult {
 }
 
 export function generateFlowJsonReport(flowResult: FlowReportResult): string {
-  return JSON.stringify(flowResult, null, 2);
+  return JSON.stringify(redactSensitiveTexts(flowResult), null, 2);
 }
 
 function renderCasesHtml(cases?: FlowCaseExecutionResult[]): string {
@@ -261,7 +263,8 @@ function renderCasesHtml(cases?: FlowCaseExecutionResult[]): string {
       </table>`;
 }
 
-export function generateFlowHtmlReport(flowResult: FlowReportResult): string {
+export function generateFlowHtmlReport(source: FlowReportResult): string {
+  const flowResult = redactSensitiveTexts(source);
   const terminalStatus = flowResult.terminalStatus ?? (flowResult.status === 'passed' ? 'passed' : 'failed');
   const summaryCounts = flowResult.summary;
   const summaryLineHtml = summaryCounts

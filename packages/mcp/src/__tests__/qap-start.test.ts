@@ -159,7 +159,9 @@ it('starts from a client without roots or elicitation and persists separate MCP 
     expect(client!.getInstructions()).toContain('Solo incluye el login como objetivo de prueba cuando el usuario solicite explícitamente probar la autenticación.');
     expect(await call('qap_start', { targetPath: outside })).toMatchObject({ code: 'workspace_outside_configured_root' });
     expect(existsSync(join(outside, '.qa'))).toBe(false);
-    expect(await call('qap_start', { base_url: 'https://fixture:private@example.test/' })).toMatchObject({ code: 'invalid_arguments' });
+    const withAccess = await call('qap_start', { base_url: 'https://fixture:private@example.test/' });
+    expect(withAccess).toMatchObject({ status: 'blocked', code: 'sensitive_text_rejected', persistence: 'not_attempted' });
+    expect(JSON.stringify(withAccess)).not.toMatch(/fixture|private|example\.test/);
     const start = await call('qap_start', { targetPath: workspace, base_url: 'http://127.0.0.1:' + address.port });
     expect(start, JSON.stringify(start)).toMatchObject({ status: 'success', initialized: true, fase: 'ONBOARDING',
       conversation_id: expect.any(String),

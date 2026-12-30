@@ -30,6 +30,7 @@ export const ERROR_CODES: Readonly<Record<string, readonly [exitCode: ExitCode, 
   no_executable_test_cases: [ExitCode.DATA_ERROR, 'el módulo no tiene casos con pasos ejecutables'],
   persistence_failed: [ExitCode.DATA_ERROR, 'no se pudo guardar el plan'],
   plan_not_persisted: [ExitCode.DATA_ERROR, 'la herramienta respondió sin guardar el plan'],
+  sensitive_text_rejected: [ExitCode.DATA_ERROR, 'el texto parece contener una contraseña, un código o un acceso, y QAP no ha guardado nada; quítalo y repite el comando'],
   // Acceso a los archivos del proyecto.
   project_files_unusable: [ExitCode.UNAVAILABLE, 'no se pudo leer o escribir un archivo del proyecto'],
   project_state_unreadable: [ExitCode.UNAVAILABLE, 'no se pudo leer el estado del proyecto'],
@@ -276,6 +277,8 @@ export function toolError(payload: ToolPayload, root: string, tool: string): Cli
     return codedError('mcp_tool_failed', `${tool} terminó con un fallo no previsto (${printable(code)}).\n` +
       'El detalle está en los registros de QAP, en el directorio del host.');
   }
+  // El texto del servidor le habla al agente («sigue con lo demás»); aquí lo lee una persona.
+  if (code === 'sensitive_text_rejected') return codedError(code);
   const detail = toolMessage(payload);
   const unlock = typeof payload.desbloquear_con === 'object' && payload.desbloquear_con !== null
     ? (payload.desbloquear_con as ToolPayload) : {};

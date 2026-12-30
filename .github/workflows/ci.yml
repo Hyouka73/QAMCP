@@ -51,12 +51,13 @@ jobs:
         with:
           version: 12.3.4
 
-      # Versión exacta: es la de las mediciones (véase packages/utcp/vitest.config.ts).
+      # Versión exacta. En Windows no debe bajar de la 24.16.0: las anteriores pueden abortar al abrir una
+      # conexión TCP (véase packages/utcp/docs/caida-connect-windows.md).
       - name: Instalar Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 10
         with:
-          node-version: 24.15.0
+          node-version: 24.22.1
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -129,7 +130,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 10
         with:
-          node-version: 24.15.0
+          node-version: 24.22.1
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 

@@ -142,7 +142,7 @@ Con `expose_output: true`, una variable de `inherit_env` solo se considera sensi
 
 #### Caída de Node en Windows
 
-En Windows se ha visto abortar con `0xc0000409`, con baja probabilidad, un proceso de Node que abre conexiones TCP (medidas en `packages/utcp/docs/caida-connect-windows.md`; causa sin confirmar). `qap_utcp` conecta dentro del proceso del servidor MCP: si ocurre en uso real, se lleva el servidor completo y hay que volver a conectarlo y a registrar los contratos. La semilla fija de las pruebas no protege al servidor.
+En Windows se ha visto abortar con `0xc0000409`, con baja probabilidad, un proceso de Node que abre conexiones TCP (medidas en `packages/utcp/docs/caida-connect-windows.md`). Es un defecto de Node corregido en la 24.16.0 y la 26.1.0; la rama 22.x lo conserva. `qap_utcp` conecta dentro del proceso del servidor MCP: si ocurre en uso real, se lleva el servidor completo y hay que volver a conectarlo y a registrar los contratos. La semilla fija de las pruebas no protege al servidor.
 
 ### `mobile`
 

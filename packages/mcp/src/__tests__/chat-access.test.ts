@@ -13,6 +13,7 @@ import { takeChatCredential } from '../chat-access.js';
 import { withoutPassword } from '../secret-text.js';
 
 import { expectPrivateRun } from './helpers/private-run.js';
+import { acceptOnly } from './helpers/accept-only.js';
 import { toolText } from './helpers/tool-result.js';
 
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
@@ -106,13 +107,8 @@ async function setup(): Promise<Rig> {
       if (forms) {
         client.setRequestHandler(ElicitRequestSchema, request => {
           self.forms.push(request.params.message);
-          const fields = (request.params as { requestedSchema?: { properties?: Record<string, { enum?: string[] }> } }).requestedSchema?.properties ?? {};
-          // The review of a rule has its own answers; the first one confirms it.
-          if (!('authorize' in fields) && self.answer === 'accept') {
-            return { action: 'accept', content: Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.enum?.[0] ?? true])) };
-          }
-          return self.answer === 'accept' || self.answer === 'refuse'
-            ? { action: 'accept', content: { authorize: self.answer === 'accept' } } : { action: self.answer };
+          if (self.answer === 'accept') return acceptOnly('entrar', 'reenviar', 'explorar', 'reglas', 'revisar')(request.params);
+          return self.answer === 'refuse' ? { action: 'accept', content: { authorize: false } } : { action: self.answer };
         });
       }
       await client.connect(new StdioClientTransport({
@@ -345,8 +341,14 @@ describe('acceso por el chat en una carpeta nueva', () => {
     expect(first.siguiente_accion).toMatchObject({ tool: 'qap_discover', parametros: { profile: first.autenticacion.profile } });
     const { parametros } = first.siguiente_accion;
     expect(await rig.call('qap_discover', { ...parametros, path: rig.url + '/pedidos' })).toMatchObject({ code: 'address_not_noted' });
+    // The address is used, so the saved password in it is refused before anything is opened or written.
+    expect(await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos?con=' + PASSWORD, reason: 'Probar pedidos' }] }))
+      .toMatchObject({ code: 'sensitive_text_rejected', campo: 'visit[].path' });
+    expect(written(rig.base)).not.toContain('Qz7291');
+    // A reason that carries it is covered and the section is visited. `call` checks that no answer repeats it.
     const chosen = await rig.call('qap_discover', { ...parametros, visit: [{ path: '/pedidos', reason: 'Probar pedidos con ' + PASSWORD }] });
-    expect(chosen, JSON.stringify(chosen)).toMatchObject({ seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    expect(chosen, JSON.stringify(chosen)).toMatchObject({ omitido: { motivos: [0] }, seleccion: [{ path: '/pedidos', estado: 'elegida' }], onboarding_inventory: { can_scope: true, inspected_routes: 2 } });
+    expect(written(rig.workspace)).toContain('Elegida: Pedidos');
     expect(written(rig.base)).not.toContain('Qz7291');
   }, 180_000);
 

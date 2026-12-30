@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 
+import { redactCredentials } from '@qap/shared';
+
 import type { QapApplicationService } from '../application/application-service.js';
 import { resolveContainedPath } from '../application/safe-storage.js';
 import type { SiguienteAccion } from '../guidance.js';
@@ -33,9 +35,12 @@ export function investigateReadme(root: string) {
 export function indexReadme(service: QapApplicationService, projectId: string, root: string) {
   const doc = investigateReadme(root);
   if (!doc) return;
-  const existing = service.listIngestedDocuments(projectId).find(d => d.sha256 === doc.sha);
+  // El README es de la carpeta, pero lo que QAP guarda de él pasa por el mismo filtro que todo lo demás.
+  const { text: body, count } = redactCredentials(doc.body);
+  const sha = count === 0 ? doc.sha : createHash('sha256').update(body).digest('hex');
+  const existing = service.listIngestedDocuments(projectId).find(d => d.sha256 === sha);
   const row = existing ?? service.saveIngestedDocument({
-    projectId, sourceRef: 'README.md', format: 'md', rawContent: doc.body, analyzedBy: 'heuristic',
+    projectId, sourceRef: 'README.md', format: 'md', rawContent: body, analyzedBy: 'heuristic',
     proposalOnly: true, extracted: { roles: [], routes: [], critical_flows: [] },
   });
   return { doc_id: row.doc_id, reused: Boolean(existing), status: 'proposal', access_hint: doc.access_hint };

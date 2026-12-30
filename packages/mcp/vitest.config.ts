@@ -16,7 +16,7 @@ const maxWorkers = process.platform === 'win32'
   : 2;
 
 // Mitigation, not a retry: on Windows a Node process that opens TCP connections (utcp-tool.test.ts) has been seen
-// to abort with 0xc0000409. The cause is not confirmed; see packages/utcp/docs/caida-connect-windows.md.
+// to abort with 0xc0000409. It is a libuv bug fixed in Node 24.16.0; see packages/utcp/docs/caida-connect-windows.md.
 const execArgv = process.platform === 'win32' ? ['--random-seed=1'] : [];
 
 // Time budget of every test and hook that does not declare its own (vitest's defaults are 5 s and 10 s).

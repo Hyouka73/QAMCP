@@ -14,6 +14,8 @@ Compara la 2.1.2, la última versión publicada en npm, con la 3.0.0.
 
 El mínimo es 22.16.0. La 2.1.2 no declaraba ninguno y se compilaba para Node 18. npm avisa si la versión no cumple, pero solo impide la instalación con `engine-strict`.
 
+En Windows usa la 24.16.0 o posterior; si estás en la rama 26, la 26.1.0 o posterior. Las anteriores, y toda la rama 22 hasta la 22.24.0, tienen un defecto de Node que de vez en cuando cierra el proceso al abrir una conexión de red (código `0xc0000409`, sin mensaje). Si el servidor MCP se cierra así, vuelve a conectarlo. El servidor, `qap run` y `qap test` avisan al arrancar con una versión afectada, pero funcionan igual.
+
 ## Carpetas autorizadas
 
 La 2.1.2 trabajaba en cualquier carpeta. Ahora el servidor MCP y los comandos que lo usan exigen que esté autorizada en el equipo:
@@ -127,6 +129,17 @@ Al eliminar una ejecución se borran su archivo, sus reportes y su carpeta, y su
 ## `update` y `rollback` en scripts
 
 `update` no estaba implementado en la 2.1.2 y `rollback` no existía. Los dos piden confirmación. Sin terminal interactiva y sin `--yes` terminan con código 2 y no escriben nada; `update --dry-run` y un módulo sin diferencias terminan con 0.
+
+## Secretos en las respuestas
+
+El servidor MCP, los reportes y el visor sustituyen por `[REDACTED]` la frase que contiene una contraseña, un token u otro secreto, aunque proceda de un documento que cargaste.
+
+- **Solo afecta a lo que se muestra.** Los datos de `.qa` y de la base de QAP se guardan sin cifrar, con el texto original. Los reportes generados con una versión anterior tampoco cambian.
+- Reconoce el secreto por la palabra que lo acompaña (`contraseña: …`, «la contraseña es …», `--password …`), por su forma (`Bearer …`, un JWT, una clave de API conocida) o por la columna de una tabla. No reconoce una palabra suelta que no dice qué es.
+- El mismo detector decide lo que se guarda: QAP no guarda una regla, un dato o la frase de un documento que lleve un secreto, y responde `sensitive_text_rejected` o lo avisa.
+- Puede ocultar alguna frase que no lleva ningún secreto.
+
+No pongas contraseñas reales en los documentos que cargues.
 
 ## Límites
 

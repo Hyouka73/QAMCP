@@ -156,6 +156,8 @@ export class BlockedPageRequests {
   private readonly seen: Array<{ method: string; url: string; reason: BlockedRequestReason; page: string; body?: { data: string | null; type?: string } }> = [];
   private kept = 0;
   total = 0;
+  /** Covers the parts of an address that came as data. It is used at the end, when everything that came is known. */
+  cover: (path: string) => string = path => path;
   constructor(private readonly origin: string, private readonly redact: (text: string) => string) {}
   add(method: string, url: string, reason: BlockedRequestReason, body?: { data: string | null; type?: string }): void {
     this.total++;
@@ -166,10 +168,12 @@ export class BlockedPageRequests {
     this.seen.push({ method, url, reason, page: this.page, ...(body ? { body: fits ? body : { data: OVERSIZED } } : {}) });
   }
   list(): BlockedPageRequest[] {
+    // The host of another system stays, and so does the name of a code file.
+    const cover = (address: string) => address.replace(/^([^/]*)(\/.*?)(\/[^/]+\.(?:js|mjs|css))?$/, (_all, host: string, path: string, file = '') => host + this.cover(path) + file);
     const found = new Map<string, BlockedPageRequest>();
     for (const item of this.seen) {
-      const address = publicAddress(item.url, this.origin, this.redact, this.names);
-      const page = item.page && publicAddress(item.page, this.origin, this.redact, this.names);
+      const address = cover(publicAddress(item.url, this.origin, this.redact, this.names));
+      const page = item.page && cover(publicAddress(item.page, this.origin, this.redact, this.names));
       const shape = item.body && this.redact(requestShape(item.body.data, item.body.type, this.names)).slice(0, 1000);
       const key = [item.method, address, item.reason, page, shape].join(' ');
       const known = found.get(key);

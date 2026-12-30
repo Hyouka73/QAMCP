@@ -49,10 +49,10 @@ const LINKS = new Set('a al con de del e el en entre la las lo los no o para por
 const SURNAMES = new Set(['cortes', 'dias']);
 
 const MAX_TEXTS = 100_000;
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
-function isScreenWord(word: string): boolean {
+export function isScreenWord(word: string): boolean {
   const text = plain(word);
   if (SURNAMES.has(text)) return false;
   // "clientes", "solicitudes", "activas". Any other feminine is listed: "ana" would come from "año", and "plaza" from "plazo".

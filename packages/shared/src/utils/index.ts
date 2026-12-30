@@ -25,6 +25,15 @@ export {
 // Slug normalization utilities (C3)
 export { normalizeSlug } from './slug-utils.js';
 
+// Redacción de secretos en los textos que se muestran
+export {
+  isSensitiveModuleVariableName,
+  REDACTED_MODULE_VARIABLE,
+  redactModuleVariableValue,
+  redactSensitiveTexts,
+} from './sensitive-text.js';
+export { carriesCredential, containsKnownSecret, namesSecret, redactCredentials } from './credential-text.js';
+
 // Which links and addresses act when they are opened
 export { addressKey, addressRisk, assetNameAllowed, isActionAddress, linkRisk, textRisk, type LinkRisk, type ObservedLinkName } from './link-safety.js';
 export * from './browser-choice.js';

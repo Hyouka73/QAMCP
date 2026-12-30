@@ -14,8 +14,16 @@ import { ProjectHandler } from '../handlers/project.handler.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { workspaceStorageKey } from '../project-reset.js';
 
+import { answersDeletion } from './helpers/deletion-answer.js';
+
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
+
+/**
+ * Tope para que no se quede colgado el script que autoriza carpetas, que arranca otro Node. Con la CPU al 100 % superó
+ * los 12 s que tenía. No es un plazo del producto ni lo mide ninguna prueba.
+ */
+const SCRIPT_TIMEOUT_MS = 30_000;
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'qap-r1-'));
@@ -29,7 +37,7 @@ function fixture() {
   const accessA = service.authority.grant({ project_id: pa, capability: 'access', scope: { root_path: a }, granted_by: 'host' });
   service.authority.grant({ project_id: pb, capability: 'access', scope: { root_path: b }, granted_by: 'host' });
   const helper = (root: string) => execFileSync(process.execPath, [resolve('../../scripts/qap-authorize-workspace.mjs'), root], {
-    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: app, QAP_MCP_WORKSPACE_HOST_DIR: host }, timeout: 12000, windowsHide: true,
+    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: app, QAP_MCP_WORKSPACE_HOST_DIR: host }, timeout: SCRIPT_TIMEOUT_MS, windowsHide: true,
   });
   helper(a); helper(b);
   const registry = join(host, 'authorized-roots.json');
@@ -88,6 +96,7 @@ it('enforces create and lifecycle restrictions on two compiled stdio servers', a
   const clients: Client[] = [];
   for (let i = 0; i < 2; i++) {
     const client = new Client({ name: `r3-stdio-${i}`, version: '1' }, {});
+    answersDeletion(client);
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
       env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
         QAP_MCP_WORKSPACE_ROOT: root, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' } }));
@@ -115,6 +124,7 @@ it('confirms a current preview once through compiled stdio and preserves the nei
   }
   bootstrap.close();
   const client = new Client({ name: 'delete-confirm-stdio', version: '1' }, { capabilities: { roots: {} } });
+  answersDeletion(client);
   client.setRequestHandler(ListRootsRequestSchema, () => ({ roots: [{ uri: pathToFileURL(f.a).href }] }));
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
     env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
@@ -184,6 +194,7 @@ it.each([false, true])('finishes an interrupted deletion once across compiled se
   const beforeB = snapshotB();
   const connect = async () => {
     const client = new Client({ name: 'delete-interruption-stdio', version: '1' }, {});
+    answersDeletion(client);
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
       env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
         QAP_MCP_WORKSPACE_ROOT: f.a, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' } }));
@@ -259,6 +270,7 @@ require('node:module').syncBuiltinESMExports();`);
     QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_ROOT: f.a, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' };
   const transport = new StdioClientTransport({ command: process.execPath, args: ['--require', hook, resolve('dist/server.js')], stderr: 'pipe', env });
   const client = new Client({ name: 'kill-delete-server', version: '1' }, {});
+  answersDeletion(client);
   await client.connect(transport);
   const call = async (c: Client, action: string, args: Record<string, unknown>) => {
     const response = await c.callTool({ name: 'qap_project', arguments: { action, ...args } }, undefined, { timeout: 15000 });
@@ -283,6 +295,7 @@ require('node:module').syncBuiltinESMExports();`);
     await deletion;
     await client.close();
     const restart = new Client({ name: 'restart-delete-server', version: '1' }, {});
+    answersDeletion(restart);
     await restart.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe', env }));
     try {
       expect(f.db.prepare('SELECT status FROM projects WHERE project_id = ?').get(f.pa)).toMatchObject({ status: 'deleted' });
@@ -362,6 +375,7 @@ require('node:module').syncBuiltinESMExports();`);
   const env = { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_ROOT: f.a, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' };
   const transport = new StdioClientTransport({ command: process.execPath, args: ['--require', hook, resolve('dist/server.js')], stderr: 'pipe', env });
   const first = new Client({ name: 'reconcile-holder', version: '1' }, {});
+  answersDeletion(first);
   let output = '';
   const reached = new Promise<void>((done, reject) => {
     const timeout = setTimeout(() => reject(new Error(`cleanup barrier timeout: ${output}`)), 15000);
@@ -378,6 +392,7 @@ require('node:module').syncBuiltinESMExports();`);
     if (mode === 'contender') {
       const otherTransport = new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe', env });
       const other = new Client({ name: 'reconcile-contender', version: '1' }, {});
+      answersDeletion(other);
       let otherOutput = ''; otherTransport.stderr!.on('data', (chunk: Buffer) => { otherOutput += chunk.toString(); });
       try {
         await other.connect(otherTransport).catch(() => undefined);
@@ -389,6 +404,7 @@ require('node:module').syncBuiltinESMExports();`);
     } else process.kill(transport.pid!);
     await connecting; await first.close();
     const restart = new Client({ name: 'reconcile-restart', version: '1' }, {});
+    answersDeletion(restart);
     await restart.connect(new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe', env }));
     try {
       expect(f.db.prepare('SELECT status FROM projects WHERE project_id = ?').get(f.pa)).toMatchObject({ status: 'deleted' });
@@ -448,6 +464,7 @@ it('isolates project IDs and revocation through the compiled stdio server', asyn
     [table, f.db.prepare(`SELECT * FROM ${table} WHERE project_id = ? ORDER BY rowid`).all(f.pb)]));
   const beforeB = rows();
   const client = new Client({ name: 'r1-stdio', version: '1' }, {});
+  answersDeletion(client);
   const transport = new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
     env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
       QAP_MCP_WORKSPACE_ROOT: f.a, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' } });
@@ -472,6 +489,7 @@ it('isolates project IDs and revocation through the compiled stdio server', asyn
   }
   const names = (await client.listTools()).tools.map(tool => tool.name);
   const exported = new Client({ name: 'exported-stdio', version: '1' }, {});
+  answersDeletion(exported);
   const exportedTransport = new StdioClientTransport({ command: process.execPath,
     args: ['--input-type=module', '-e', "import { startMcpServer } from './dist/index.js'; await startMcpServer();"], stderr: 'pipe',
     env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
@@ -517,6 +535,7 @@ it('isolates project IDs and revocation through the compiled stdio server', asyn
   expect(listing.projects.map((p: { project_id: string }) => p.project_id)).toEqual([f.pa]);
   expect(JSON.stringify(listing)).not.toContain(f.pb);
   const scoped = new Client({ name: 'r1-roots', version: '1' }, { capabilities: { roots: { listChanged: false } } });
+  answersDeletion(scoped);
   scoped.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: pathToFileURL(f.a).href }] }));
   const scopedTransport = new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
     env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
@@ -552,6 +571,7 @@ it('authorizes import destination and persisted source through compiled stdio', 
   });
   const before = snapshot();
   const client = new Client({ name: 'r2-stdio', version: '1' }, {});
+  answersDeletion(client);
   const transport = new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
     env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
       QAP_MCP_WORKSPACE_ROOT: f.a, QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' } });
@@ -670,6 +690,7 @@ it('preserves connected Knowledge, application tables and files for rejected com
 
   const openClient = async (root: string, roots?: string[]) => {
     const client = new Client({ name: 'r2-knowledge-stdio', version: '1' }, roots ? { capabilities: { roots: { listChanged: false } } } : {});
+    answersDeletion(client);
     if (roots) client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: roots.map(path => ({ uri: pathToFileURL(path).href })) }));
     const transport = new StdioClientTransport({ command: process.execPath, args: [resolve('dist/server.js')], stderr: 'pipe',
       env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: f.host, QAP_MCP_APP_SERVICE_DIR: f.app,
@@ -736,7 +757,7 @@ it('preserves connected Knowledge, application tables and files for rejected com
   expect(snapshot()).toEqual(revoked);
   f.service.authority.grant({ project_id: f.pa, capability: 'access', scope: { root_path: f.a }, granted_by: 'host' });
   const admin = (...args: string[]) => execFileSync(process.execPath, [resolve('../../scripts/qap-authorize-workspace.mjs'), ...args], {
-    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_HOST_DIR: f.host }, timeout: 12000, windowsHide: true,
+    env: { ...process.env, QAP_MCP_APP_SERVICE_DIR: f.app, QAP_MCP_WORKSPACE_HOST_DIR: f.host }, timeout: SCRIPT_TIMEOUT_MS, windowsHide: true,
   }).toString();
   const sourceBefore = files(external);
   const grant = JSON.parse(admin('import-read-grant', external));

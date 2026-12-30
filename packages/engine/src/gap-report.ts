@@ -8,7 +8,7 @@
  */
 
 import type { RuleEntry, CategoryWaiver, ModuleStateInfo } from '@qap/shared';
-import { isValidRoleName } from '@qap/shared';
+import { isValidRoleName, redactSensitiveTexts } from '@qap/shared';
 
 import { ProcessingBudget, type ProcessingOptions } from './processing-budget.js';
 
@@ -108,7 +108,8 @@ export function generateSessionGapReport(
   params: SessionGapReportParams,
   { budget = new ProcessingBudget() }: ProcessingOptions = {}
 ): string {
-  const { sessionId, startedAt, closedAt, projectContext, plan, modules, moduleRules, discoveredRoutes } = params;
+  // Los textos proceden de documentos y de la memoria del proyecto. El resumen solo cuenta: usa los originales.
+  const { sessionId, startedAt, closedAt, projectContext, plan, modules, moduleRules, discoveredRoutes } = redactSensitiveTexts(params);
 
   const summary = computeSessionGapSummary(params, { budget });
   const lines: string[] = [];

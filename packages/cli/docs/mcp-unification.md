@@ -217,7 +217,8 @@ Con código 0, o con una línea `qap: error: <texto>` y otro código:
 **Límites conocidos:**
 
 - `context` y `module_context` ocultan con `[REDACTED]` las variables de nombre sensible o cuyo valor presenta formato de credencial o secreto; un secreto bajo un nombre genérico y sin formato reconocible seguiría visible, por lo que no se deben guardar contraseñas en `variables`.
-- La redacción solo cubre `variables`. `rules` no tiene esquema: `module_context` devuelve sus elementos tal cual, salvo los vacíos, y `context` imprime entero el que no tiene `description` ni `name`. Un secreto escrito en una regla queda visible. Un `rules` que no es una lista cuenta como vacío, sin aviso.
+- En los demás textos se oculta la frase que lleva el secreto. Solo cambia lo que se muestra: los datos guardados en `.qa` siguen sin cifrar. El detalle está en la [guía de migración](migracion-3.0.0.md#secretos-en-las-respuestas).
+- `rules` no tiene esquema: `module_context` devuelve sus elementos, salvo los vacíos, y `context` imprime entero el que no tiene `description` ni `name`. Un `rules` que no es una lista cuenta como vacío, sin aviso.
 - `qap_prune` exige una autorización publicada también en un host que la llame sin el CLI. Rechaza claves desconocidas, booleanos escritos como texto y números negativos, y `olderThanDays: 0` ya no equivale a 30.
 - Con `views/default/` presente, `update` compara y escribe la raíz del módulo, y no modifica la vista: QAP sigue leyendo la vista y no lo actualizado. Solo avisa: `shadowed_by` en las dos respuestas, con los archivos de la vista que corresponden a los que se sobrescriben, y una línea `Aviso: <archivo> tiene prioridad sobre el archivo que se actualiza; QAP seguirá leyendo la vista.` en el CLI, tras el diff.
 - El CLI y `@qap/mcp` tienen que ser de la misma versión. Con un `@qap/mcp` anterior, que no devuelve `applied`, `update` termina con código 1 y `el servidor confirmó 0 de N cambio(s)` aunque los cambios se hayan escrito. Ocurre, por ejemplo, con `packages/mcp/dist` sin recompilar.
@@ -264,6 +265,7 @@ Fuera de este contrato quedan el propio host y la máquina: si el directorio de 
 | `no_executable_test_cases` | 65 | `plan` | El módulo no tiene casos con pasos |
 | `persistence_failed` | 65 | `plan` | No se pudo escribir `plan.json` |
 | `plan_not_persisted` | 65 | `plan` | `qap_plan` respondió sin guardar el plan ni dar un código de esta lista (no verificado) |
+| `sensitive_text_rejected` | 65 | Ambos | El texto enviado parece contener una contraseña, un código o un acceso. No se guarda nada |
 
 **Acceso a los archivos.** Salvo en `workspace_*`, el texto es el código del sistema (`EPERM`, `EISDIR`, `ENOTDIR`…) y la ruta respecto al proyecto, si se conoce.
 

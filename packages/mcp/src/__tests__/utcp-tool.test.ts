@@ -14,6 +14,11 @@ import { closeAll, connect, eventLog, gate, isAlive, onClose, reply, temporaryDi
 
 /** Todo lo que puede lanzar un proceso o agotar un presupuesto de validación. */
 const SLOW = 30_000;
+/**
+ * Para las pruebas que recorren todas las respuestas de `RESPONSES`, con dos llamadas al servidor por cada una: tardan de
+ * 10 a 17 s con el equipo libre y de 20 a 30 s con la CPU al 100 %. No miden ningún plazo del producto.
+ */
+const EVERY_RESPONSE = 90_000;
 const TOOL = 'qap_utcp';
 const INVALID = { code: 'invalid_arguments', message: 'Invalid tool arguments.' };
 const VALUE = 'valor-confidencial-4815';
@@ -883,7 +888,7 @@ describe('qap_utcp: invarianza de la salida retenida', () => {
     expect(body).toMatchObject({ code, dispatched: true, evidence: { response: { status, complete: true } } });
     if (code === 'ok') expect(body.output).toEqual({ withheld: true, reason: mode, contract_check: 'not_reported' });
     else expect(body).not.toHaveProperty('output');
-  }, SLOW);
+  }, EVERY_RESPONSE);
 
   describe.each(MODES)('respuestas que no llegan enteras, %s', (mode) => {
     const contents = ['Location: /cb?token=4821', 'Location: /cb?token=9377', 'Set-Cookie: sid=luna', 'X-Eco: ' + GUESS];

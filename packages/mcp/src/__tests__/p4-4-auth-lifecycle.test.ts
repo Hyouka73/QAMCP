@@ -25,6 +25,7 @@ import { createMcpServer } from '../server.js';
 import type { IWorkspaceAuthorizer } from '../workspace-authorizer.js';
 import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { authorizeRoot, createAuthorizedMcpServer } from './fixtures/authorized-host.js';
+import { acceptOnly } from './helpers/accept-only.js';
 
 // In-memory keychain mock para pruebas deterministas sin dependencias del llavero del SO
 const inMemoryKeychain = new Map<string, string>();
@@ -202,6 +203,14 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
           }),
       allowSpaReadOnly: true,
     });
+    // La persona contesta en el chat si QAP puede abrir una ventana.
+    const windowAnswer = vi.fn(() => true);
+    if (useAuthAuthorizer) {
+      vi.spyOn(server, 'getClientCapabilities').mockReturnValue({ elicitation: { form: {} } });
+      const answer = acceptOnly('entrar', 'reenviar', 'explorar');
+      vi.spyOn(server, 'elicitInput').mockImplementation(form => Promise.resolve(
+        form.message.includes('ventana del navegador') ? { action: 'accept', content: { authorize: windowAnswer() } } : answer(form as { message: string })));
+    }
     // @ts-expect-error accessing internal request handler
     const handler = server._requestHandlers.get(CallToolRequestSchema.shape.method.value) as (
       req: unknown,
@@ -239,7 +248,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       source_of_truth: { type: 'prd', notes: 'PRD.md', declared: true, source: 'user' },
     });
 
-    return { hostDir, workspaceDir, appService, bootstrap, callHostTool };
+    return { hostDir, workspaceDir, appService, bootstrap, callHostTool, windowAnswer };
   }
 
   const callTool = async (name: string, args: Record<string, unknown> = {}): Promise<{ res: CallToolResult; parsed: ToolResponseData; text: string }> => {
@@ -737,7 +746,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       await page.goto(`${fixtureServer.baseUrl}/protected`);
     });
     try {
-      const { callHostTool } = await createHostFixture(TEST_CREDENTIALS.password, true);
+      const { callHostTool, windowAnswer } = await createHostFixture(TEST_CREDENTIALS.password, true);
 
     await callHostTool('qap_session_plan', {
       modules: [
@@ -747,7 +756,7 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       auth: { required: true, method: 'handoff', roles: ['operador'] },
     });
 
-    const { parsed } = await callHostTool('qap_auth_add', {
+    const signIn = () => callHostTool('qap_auth_add', {
       profile: 'operador-handoff',
       env: 'local',
       username: 'operador',
@@ -757,11 +766,19 @@ describe('P4.4: Ciclo de Vida E2E de Autenticación con Playwright Real (MCP)', 
       verification_route: '/protected',
       post_login_condition: { type: 'selector_present', value: 'a[href="/dashboard"]' },
     });
+      const openedWindow = () => launchSpy.mock.calls.some(([options]) => options?.headless === false);
 
+      // Sin el sí de la persona no se abre ninguna ventana.
+      windowAnswer.mockReturnValueOnce(false);
+      expect((await signIn()).parsed).toMatchObject({ status: 'blocked', code: 'visible_browser_not_authorized' });
+      expect(openedWindow()).toBe(false);
+
+      const { parsed } = await signIn();
+      expect(windowAnswer).toHaveBeenCalledTimes(2);
       expect(parsed.status, JSON.stringify(parsed)).toBe('success');
       expect(parsed).toMatchObject({ code: 'authentication_verified', profile: 'operador-handoff', environment: 'local', verified: true });
       expect(JSON.stringify(parsed)).not.toContain(AUTH_COOKIE_VALID_VALUE);
-      expect(launchSpy.mock.calls.some(([options]) => options?.headless === false)).toBe(true);
+      expect(openedWindow()).toBe(true);
     } finally {
       launchSpy.mockRestore();
     }

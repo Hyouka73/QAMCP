@@ -10,6 +10,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { acceptOnly } from './helpers/accept-only.js';
+
 const serverPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/server.js');
 type Answer = Record<string, any>;
 
@@ -50,7 +52,8 @@ async function setup(pages: Record<string, string> = PAGES) {
   const connect = async () => {
     await client?.close();
     client = new Client({ name: 'two-step-test', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-    client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept', content: { authorize: true } }));
+    const answer = acceptOnly('explorar');
+    client.setRequestHandler(ElicitRequestSchema, ({ params }) => answer(params));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], cwd: workspace, stderr: 'ignore',
       env: { PATH: process.env.PATH ?? '', NODE_ENV: 'test', QAP_DISABLE_INTERACTIVE_AUTH: '1', QAP_MCP_HOST_DATA_DIR: host,
         QAP_MCP_APP_SERVICE_DIR: join(host, 'application'), QAP_MCP_WORKSPACE_HOST_DIR: join(host, 'workspaces'),

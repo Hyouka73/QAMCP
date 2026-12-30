@@ -83,4 +83,16 @@ describe('Criterio 5: Reporte de brechas dinámico sin textos fijos ("Ninguna")'
     expect(report).not.toContain('Ninguna');
     expect(report).not.toContain('ninguna');
   });
+
+  it('no muestra un secreto que viene de un documento, y el resumen cuenta lo mismo', () => {
+    const params = (secret: string) => ({
+      sessionId: 'sess-secreto', startedAt: '2026-12-28T10:00:00.000Z', closedAt: '2026-12-28T10:30:00.000Z',
+      projectContext: { objective: `Administrar pedidos${secret}`, roles: [{ name: 'admin' }], critical_flows: [{ name: `factura${secret}` }] },
+      plan: [], modules: {}, moduleRules: {},
+    });
+    const report = generateSessionGapReport(params('. password: Ficticio9x7'));
+    expect(report).not.toContain('Ficticio9x7');
+    expect(report).toContain('[REDACTED]');
+    expect(computeSessionGapSummary(params('. password: Ficticio9x7'))).toEqual(computeSessionGapSummary(params('')));
+  });
 });

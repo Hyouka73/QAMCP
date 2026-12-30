@@ -120,4 +120,4 @@ El entorno parte vacío, pero en Windows el propio runtime añade variables del 
 
 ## Limitación conocida en Windows
 
-Con Node 24.15.0 se ha medido que un proceso que abre conexiones TCP puede abortar con `0xc0000409`, con baja probabilidad y sin que este paquete pueda interceptarlo. Medidas, reproducción e hipótesis sobre la causa: [docs/caida-connect-windows.md](docs/caida-connect-windows.md).
+Con Node 22.x, 24 anterior a la 24.16.0 o 26.0.0, un proceso que abre conexiones TCP puede abortar con `0xc0000409`, con baja probabilidad y sin que este paquete pueda interceptarlo. Es un defecto de Node: usa la 24.16.0 o posterior, o la 26.1.0 o posterior. Medidas, reproducción y causa: [docs/caida-connect-windows.md](docs/caida-connect-windows.md).

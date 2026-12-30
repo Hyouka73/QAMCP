@@ -3,7 +3,7 @@
 import type { Locator, Page } from 'playwright-core';
 
 // What a person checks before sending a password: nothing is over the form, nobody asks for a proof of being human,
-// and the button is the one that signs in. QAP and scripts/qap-first-pass-watch.mjs share it.
+// and the button is the one that signs in.
 
 /** A greeting that closes by itself has this time to leave. */
 export const NOTICE_WAIT_MS = 20_000;

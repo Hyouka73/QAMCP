@@ -173,6 +173,16 @@ export function stageProvisionalMcpFinalization(
   return nextReference;
 }
 
+/**
+ * Copia el contenido de `source` en `target`, que ya existe, sin sobrescribir nada. Va entrada por entrada porque, desde
+ * Node 24.22.0, `cpSync` con `errorOnExist` rechaza un directorio de destino que exista, aunque esté vacío.
+ */
+function copyInto(source: string, target: string): void {
+  for (const name of fs.readdirSync(source)) {
+    fs.cpSync(path.join(source, name), path.join(target, name), { recursive: true, errorOnExist: true, force: false });
+  }
+}
+
 /** Publish a prepared operation. Existing run IDs and artifact directories are never overwritten. */
 export function publishProvisionalExecution(
   reference: ProvisionalExecution,
@@ -237,12 +247,12 @@ export function publishProvisionalExecution(
     runCopied = true;
     // Written before any public artifact. Recovery only touches directories bearing this marker.
     fs.writeFileSync(markerPath, JSON.stringify(pendingPayload), { flag: 'wx', mode: 0o600, flush: true });
-    if (fs.existsSync(sourceRun)) fs.cpSync(sourceRun, targetRun, { recursive: true, errorOnExist: true, force: false });
+    if (fs.existsSync(sourceRun)) copyInto(sourceRun, targetRun);
     if (fs.existsSync(sourceShots)) {
       ensureConfinedDir(root, '.qa/reports/screenshots');
       fs.mkdirSync(targetShots);
       shotsCopied = true;
-      fs.cpSync(sourceShots, targetShots, { recursive: true, errorOnExist: true, force: false });
+      copyInto(sourceShots, targetShots);
     }
     const persisted = persistRuntimeEvidenceBundle({ ...bundle, projectRoot: root, insertOnly: true });
     if (persisted.committed) committedInSqlite = true;

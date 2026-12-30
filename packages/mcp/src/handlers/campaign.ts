@@ -6,7 +6,7 @@ import { FileSystemStorage } from '@qap/knowledge';
 import { SchemaValidator, type ServiceRequirementRecord } from '@qap/shared';
 
 import type { DiscoveryRevisionRecord } from '../application/discovery-dossier.js';
-import { inspectedInitialView } from '../application/discovery-case-evidence.js';
+import { inspectedInitialView, inventoryVisibilityExpectation } from '../application/discovery-case-evidence.js';
 import { resolveContainedPath } from '../application/safe-storage.js';
 import { stableStringify } from '../application/lineaged-case.js';
 import type { McpInvocationContext } from '../dispatcher.js';
@@ -55,6 +55,8 @@ export function inventoryPlan(revision: DiscoveryRevisionRecord, scope?: string[
 
 function projectCase(req: ServiceRequirementRecord, read: ReviewedRead) {
   const expected = req.acceptance_criteria[0];
+  // Una comprobación de pantalla ya tiene su caso; no es una regla de la que sacar otro.
+  if (expected === inventoryVisibilityExpectation) return;
   if (req.validation_status !== 'confirmed' || req.source !== 'user' || !expected?.trim() ||
       req.acceptance_criteria.length !== 1 || !['low', 'medium'].includes(req.risk_level)) return;
   const hash = createHash('sha256').update(JSON.stringify([req.project_id, req.requirement_id, req.revision])).digest('hex');

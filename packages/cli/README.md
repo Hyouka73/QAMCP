@@ -6,7 +6,7 @@ Si vienes de la 2.1.2, lee antes la [guía de migración a 3.0.0](https://github
 
 ## Requisitos
 
-- Node.js 22.16.0 o posterior.
+- Node.js 22.16.0 o posterior. En Windows se recomienda la 24.16.0 o posterior (en la rama 26, la 26.1.0): las anteriores, y toda la rama 22 hasta hoy, tienen un defecto que de vez en cuando cierra QAP al conectarse a una aplicación.
 - Chromium de Playwright, solo para explorar y ejecutar pruebas en el navegador: `npx playwright-core@1.63.0 install chromium`.
 - Windows con escritorio para `qap clean`, `qap reset` y `qap auth set-secret`, que piden la confirmación o la contraseña en un diálogo de Windows. En otros sistemas, de `clean` y `reset` solo funciona `--preview`.
 

@@ -9,8 +9,8 @@ import type {
   HumanReviewRequest,
   IHumanReviewGateway,
 } from './handlers/canonical-interview-service.js';
-import { withReadableSteps } from './application/readable-steps.js';
 import type { AskPerson } from './application/rule-questions.js';
+import { indented, oneLine } from './form-text.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import type { ITestAuthorizer, TestExecutionAuthorizationRequest, TestExecutionAuthorizationResult } from './test-authorizer.js';
 import type { IWorkspaceAuthorizer, WorkspaceAuthorizationRequest, WorkspaceAuthorizationResult } from './workspace-authorizer.js';
@@ -106,7 +106,7 @@ export class ClientElicitationWorkspaceAuthorizer implements IWorkspaceAuthorize
         decision: 'unavailable', code: 'workspace_gui_unavailable', reason: 'The MCP client does not support form elicitation.' };
     }
     const startedAt = Date.now();
-    const response = await askForConsent(server, `Autorizar este workspace local para QAP:\n${request.canonicalPath}`, signal);
+    const response = await askForConsent(server, `Autorizar este workspace local para QAP:\n${oneLine(request.canonicalPath)}`, signal);
     recordDiagnostic(this.diagnosticSink, 'workspace', response, startedAt);
     if (response.outcome === 'approved') return { decision: 'approved', root: request.canonicalPath };
     if (response.outcome === 'rejected') return { decision: 'rejected', root: request.canonicalPath, reason: 'Workspace authorization was explicitly declined.' };
@@ -131,8 +131,8 @@ export class ClientElicitationDiscoveryAuthorizer implements IDiscoveryAuthorize
     const limits = request.limits;
     const operation = request.interactiveOperation?.operation;
     const message = operation
-      ? `Autorizar la operación ${operation} sobre ${request.targetUrl}. No se solicitarán ni enviarán credenciales mediante este formulario.\n\n${request.interactiveOperation?.details ?? ''}`
-      : `Autorizar navegación HTTP GET de solo lectura a ${request.targetUrl}. ` +
+      ? `Autorizar la operación ${operation} sobre ${oneLine(request.targetUrl)}. No se solicitarán ni enviarán credenciales mediante este formulario.\n\n${request.interactiveOperation?.details ?? ''}`
+      : `Autorizar navegación HTTP GET de solo lectura a ${oneLine(request.targetUrl)}. ` +
         `Límites: ${limits?.max_pages ?? 10} páginas, ${limits?.max_requests ?? 50} solicitudes, ` +
         `${limits?.max_redirects ?? 5} redirecciones; cada destino debe seguir dentro del alcance autorizado.`;
     const startedAt = Date.now();
@@ -224,18 +224,18 @@ type ClientAction = 'accept' | 'decline' | 'cancel';
 
 function reviewMessage(request: Readonly<HumanReviewRequest>): string {
   return [
-    'Proyecto: ' + request.projectRoot,
-    'Módulo: ' + request.moduleKey,
-    'Requisito: ' + request.requirementId,
-    'Pregunta: ' + request.question.text,
-    'Propuesta: ' + request.proposal.title,
-    withReadableSteps(request.proposal.description, request.context),
-    ...(request.proposal.category ? ['Categoría: ' + request.proposal.category] : []),
+    'Proyecto: ' + oneLine(request.projectRoot),
+    'Módulo: ' + oneLine(request.moduleKey),
+    'Requisito: ' + oneLine(request.requirementId),
+    'Pregunta: ' + oneLine(request.question.text),
+    'Propuesta: ' + oneLine(request.proposal.title),
+    indented(request.proposal.description),
+    ...(request.proposal.category ? ['Categoría: ' + oneLine(request.proposal.category)] : []),
     ...(request.proposal.acceptance_criteria?.length
-      ? ['Criterios de aceptación:', ...request.proposal.acceptance_criteria] : []),
-    'Ámbito: ' + request.context,
+      ? ['Criterios de aceptación:', ...request.proposal.acceptance_criteria.map(item => '   - ' + oneLine(item))] : []),
+    'Ámbito: ' + oneLine(request.context),
     ...(request.question.evidenceRefs.length
-      ? ['Referencias: ' + request.question.evidenceRefs.map(ref => ref.id + '@' + ref.revision).join(', ')] : []),
+      ? ['Referencias: ' + request.question.evidenceRefs.map(ref => oneLine(ref.id + '@' + ref.revision)).join(', ')] : []),
     'Revisión: ' + request.statementVersion,
     'Huella del contenido: ' + request.statementDigest,
   ].join('\n');

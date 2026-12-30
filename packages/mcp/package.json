@@ -30,6 +30,7 @@
     "@qap/reporter": "workspace:*",
     "@qap/shared": "workspace:*",
     "@qap/utcp": "workspace:*",
+    "graphql": "^16.15.0",
     "playwright-core": "^1.62.1",
     "yaml": "^2.9.0"
   },

@@ -26,6 +26,7 @@ import { WorkspaceBootstrap } from '../workspace-bootstrap.js';
 import { createMcpServer, type McpServerOptions } from '../server.js';
 import { authorizeRoot } from './fixtures/authorized-host.js';
 import { toolText } from './helpers/tool-result.js';
+import { answersDeletion } from './helpers/deletion-answer.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -85,6 +86,7 @@ async function openMcpClient(options: {
     hostRegistryPath: registry,
   });
   const client = new Client({ name: 'block1-test-client', version: '1.0.0' }, {});
+  answersDeletion(client);
   const [t1, t2] = InMemoryTransport.createLinkedPair();
   await server.connect(t2);
   await client.connect(t1);
@@ -603,6 +605,7 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     service.close();
     const connect = async () => {
       const client = new Client({ name: 'restart-stdio-test', version: '1' }, {});
+      answersDeletion(client);
       const transport = new StdioClientTransport({ command: process.execPath, args: [join(process.cwd(), 'dist', 'server.js')],
         env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: workspaceHost, QAP_MCP_APP_SERVICE_DIR: appHost,
           QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' }, stderr: 'pipe' });
@@ -672,6 +675,7 @@ describe('Bloque 1 — Identidad, estado duradero, aislamiento, autoridad y borr
     for (const root of [aRoot, bRoot]) operatorAuthorize(service, registry, root);
     service.close();
     const client = new Client({ name: 'stdio-delete-test', version: '1' }, {});
+    answersDeletion(client);
     const transport = new StdioClientTransport({ command: process.execPath, args: [join(process.cwd(), 'dist', 'server.js')],
       env: { ...process.env as Record<string, string>, QAP_MCP_WORKSPACE_HOST_DIR: workspaceHost, QAP_MCP_APP_SERVICE_DIR: appHost,
         QAP_DISABLE_INTERACTIVE_AUTH: '1', NODE_ENV: 'test' }, stderr: 'pipe' });

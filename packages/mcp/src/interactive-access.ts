@@ -33,6 +33,7 @@ import type { AuthProfile, PreviousAccountReference } from '@qap/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
+import { oneLine } from './form-text.js';
 import { authorizationDiagnostic } from './authorization-diagnostics.js';
 import { binding, isObject, projectRoot, result, validateBase, type StateDependencies } from './handlers/state-services.js';
 import { withProjectOperation } from './project-reset.js';
@@ -915,7 +916,7 @@ export class InteractiveAccess {
           privileged,
           ...(profile.previous_accounts?.length ? { previous_accounts: profile.previous_accounts } : {}),
           ...(code !== listCode ? { resolution_state: code } : {}),
-        } as ProfileStatusSummary);
+        });
       }
     } finally {
       manager.close();
@@ -1052,7 +1053,7 @@ export class InteractiveAccess {
 
     let formSelectors: AuthProfile['form_selectors'];
     if (isObject(args.form_selectors)) {
-      const fs = args.form_selectors as Record<string, unknown>;
+      const fs = args.form_selectors;
       if (!isSelector(fs.username) || !isSelector(fs.password) || !isSelector(fs.submit)) {
         return interactiveBlocked('invalid_auth_context');
       }
@@ -1179,7 +1180,7 @@ export class InteractiveAccess {
       patch.post_login_condition = cond;
     }
     if (isObject(args.form_selectors)) {
-      const fs = args.form_selectors as Record<string, unknown>;
+      const fs = args.form_selectors;
       if (!isSelector(fs.username) || !isSelector(fs.password) || !isSelector(fs.submit)) return interactiveBlocked('invalid_auth_context');
       patch.form_selectors = { username: fs.username, password: fs.password, submit: fs.submit };
     }
@@ -1448,9 +1449,9 @@ export class InteractiveAccess {
 
     const details = [
       'Acción: copiar una referencia de credencial entre dos workspaces ya autorizados.',
-      'Origen: ' + sourceRoot + ' / aplicación ' + sourceProfile.application_id + ' / perfil ' + sourceProfile.id,
-      'Destino: ' + scope.projectRoot + ' / aplicación ' + destinationProfile.application_id + ' / perfil ' + destinationProfile.id,
-      'Cuenta: ' + destinationProfile.username,
+      'Origen: ' + oneLine(sourceRoot) + ' / aplicación ' + sourceProfile.application_id + ' / perfil ' + sourceProfile.id,
+      'Destino: ' + oneLine(scope.projectRoot) + ' / aplicación ' + destinationProfile.application_id + ' / perfil ' + destinationProfile.id,
+      'Cuenta: ' + oneLine(destinationProfile.username),
       'Alcance de la autorización: una asociación. No autoriza inicio de sesión ni navegación.',
     ].join('\n');
     const decision = await this.authorizer.requestAuthorization({
@@ -1635,7 +1636,7 @@ export class InteractiveAccess {
       const details = ['Método: ' + method, 'Ruta de verificación: ' + verificationUrl, 'Marcador visible: ' + selector,
         ...(configured ? ['Cuenta: ' + configured.username, 'Proveedor: ' + configured.credential_source,
           'Se intentará reutilizar la sesión antes de enviar la credencial.'] : []), ...(role ? ['Rol: ' + role] : [])];
-      const consent = await this.authorize('login', scope, resolvedProfileId, loginUrl, details.join('\n'), signal);
+      const consent = await this.authorize('login', scope, resolvedProfileId, loginUrl, details.map(oneLine).join('\n'), signal);
       // Una revocación hecha mientras el inicio de sesión sigue en curso, aquí o en otro proceso, lo detiene.
       grant = consent.grant;
       const blocked = consent.refused ?? await recheck();

@@ -38,6 +38,7 @@ import {
   isValidRoleName,
   filterValidRoles,
   normalizeSlug,
+  redactSensitiveTexts,
   type AuthProfile,
   type CanonicalExecutionSummary,
   type ModuleLifecycleState,
@@ -96,6 +97,8 @@ import {
   type IWorkspaceAuthorizer,
 } from './workspace-authorizer.js';
 import type { IDiscoveryAuthorizer } from './discovery-authorizer.js';
+import { hideSecretsInOutput } from './output-redaction.js';
+import { warnTcpConnectCrash } from './node-tcp-crash.js';
 import {
   type IAuthAuthorizer,
   type PersistedAuthAuthorization,
@@ -155,6 +158,18 @@ import {
   ClientElicitationTestAuthorizer,
   ClientElicitationWorkspaceAuthorizer,
 } from './client-elicitation-authorizers.js';
+import { isObservedRuleBatch, saveObservedKnowledge } from './handlers/observed-knowledge.js';
+import { withoutCredentials, withNotice, type CredentialNotice } from './handlers/memory-guard.js';
+import { askProjectDeletion, askPrune } from './person-confirmation.js';
+import { ChatTestAuthorizer } from './roles/chat-test-authorizer.js';
+import { PermissionStore } from './roles/permission-store.js';
+import { queryOpener, type OpenQueries } from './queries/query-source.js';
+import { parseRole } from './roles/policy.js';
+import { noWindowAccessAuthorizer, noWindowLogin, noWindowPrompt, noWindowWorkspaceAuthorizer } from './roles/no-windows.js';
+import { projectDirectory } from './roles/project-directory.js';
+import { RoleTransport } from './roles/role-transport.js';
+import { effectsEnabled } from './effects/flow-tool.js';
+import { flowSource } from './effects/flow-source.js';
 import { acknowledgeProjectInitialization, ProjectOperationError, ProjectReset, readProjectResetState, type ResetAuthorizer } from './project-reset.js';
 import { windowsProjectResetAuthorizer } from './project-reset-dialog.js';
 import { classifyQapFailure, conversationLogPath, isConversationId, isQapFailureResult, QapEventLog, type QapFailureCause } from './qap-event-log.js';
@@ -338,6 +353,10 @@ export interface McpServerOptions extends StateDependencies {
   readonly handlers?: readonly IMcpToolHandler[];
   readonly workspaceAuthorizer?: IWorkspaceAuthorizer;
   readonly preferHostWorkspaceAuthorizer?: boolean;
+  /** El servidor no puede abrir ninguna ventana: ni navegador visible para entrar ni diálogo de contraseña. */
+  readonly noWindows?: boolean;
+  /** Lo invoca el CLI: la persona ya escribió la orden de limpiar en su terminal. No afecta al borrado de proyectos. */
+  readonly operatorCli?: boolean;
   readonly configuredWorkspaceRoot?: string;
   readonly configuredWorkspaceRootUnavailable?: { readonly rawPath: string; readonly reason: string };
   readonly multiProjectRuntime?: boolean;
@@ -350,6 +369,8 @@ export interface McpServerOptions extends StateDependencies {
   readonly hostAuthRegistryPath?: string;
   readonly authAuthorizations?: readonly PersistedAuthAuthorization[];
   readonly allowSpaReadOnly?: boolean;
+  /** Solo con el rol explorador. */
+  readonly openQueries?: OpenQueries;
   readonly authorizationPersistencePath?: string;
   readonly sessionPersistenceKey?: string;
   readonly authorizationTtlMs?: number;
@@ -402,6 +423,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   const provisionAuthorizer = options.interactiveAccessAuthorizer || options.discoveryAuthorizer || options.interactiveAccessEnabled
     ? new ClientElicitationDiscoveryAuthorizer(serverProvider, options.interactiveAccessAuthorizer ?? options.discoveryAuthorizer, authorizationDiagnosticSink)
     : undefined;
+  const secretWindow = options.noWindows ? noWindowPrompt : undefined;
   const preparationCommand = `"${process.execPath}" "${resolveHelperScriptPath('qap-authorize-workspace.mjs')}" <workspace-absoluto>`;
   const configuredRoots = [...(options.projectRoots ?? (options.clientWorkspaceRoots ? [] : [process.cwd()]))];
   const pendingDeleteCleanup = new Map<string, { root: string; token: string; receipt: unknown; cleaned: boolean }>();
@@ -511,9 +533,11 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     ...(applicationService ? { applicationService } : {}),
     ruleReviewGateway,
     askPerson: (message, fields, signal) => askInChat(serverProvider(), message, fields, signal),
+    confirmProjectDeletion: (project, signal) => askProjectDeletion(server)(project, signal),
     provisionalInventory: options.provisionalInventory ?? Boolean(options.workspaceBootstrap),
     allowSpaReadOnly: options.allowSpaReadOnly ?? Boolean(options.workspaceBootstrap || applicationService),
     silentBoundScope: options.silentBoundScope,
+    ...(options.openQueries ? { openQueries: options.openQueries } : {}),
     enforceSessionWorkspace,
     multiProjectRuntime,
     getActiveContext: () => {
@@ -609,7 +633,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     options.interactiveAccessEnabled ||
     (options.interactiveAccessAuthorizer && !options.authAuthorizer && !options.silentBoundScope)
   );
-  const windowCapture: typeof captureVerifiedHandoff = async (request, signal) =>
+  const windowCapture: typeof captureVerifiedHandoff = options.noWindows ? noWindowLogin : async (request, signal) =>
     await requestVisibleBrowser(server, 'para que inicies sesión', signal) === 'approved'
       ? captureVerifiedHandoff(request, signal) : { code: 'visible_browser_not_authorized' };
   const interactiveAccess = interactiveAuthMode
@@ -617,7 +641,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         dependencies,
         provisionAuthorizer ?? discoveryAuthorizer,
         windowCapture,
-        undefined,
+        secretWindow,
         interactivePolicy
       )
     : undefined;
@@ -625,14 +649,14 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     !options.authAuthorizer &&
     !options.silentBoundScope &&
     Boolean(options.knowledgeBindings?.length)
-      ? new InteractiveAccess(dependencies, undefined, windowCapture, undefined, interactivePolicy)
+      ? new InteractiveAccess(dependencies, undefined, windowCapture, secretWindow, interactivePolicy)
       : undefined;
   const provisionAccess = provisionAuthorizer
     ? new InteractiveAccess(
         dependencies,
         provisionAuthorizer,
         windowCapture,
-        undefined,
+        secretWindow,
         interactivePolicy
       )
     : undefined;
@@ -938,6 +962,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     let resetState: ReturnType<typeof readProjectResetState>;
     let guardedRoot: string | undefined;
     let inFlightRootKey: string | undefined;
+    let credentialNotice: CredentialNotice | undefined;
     let startEnvironmentConfigured = false;
     /** The folder and the login were accepted in one question, for this system. */
     let chatConsentOrigin: string | undefined;
@@ -982,7 +1007,20 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     };
     const operation = (async (): Promise<CallToolResult> => {
     const { name, arguments: { conversation_id, ...argsWithoutConversation } = {} } = request.params;
-    const rawArgs = request.params.arguments === undefined ? undefined : argsWithoutConversation;
+    let rawArgs = request.params.arguments === undefined ? undefined : argsWithoutConversation;
+    if (rawArgs) {
+      // Antes de nada: ninguna herramienta recibe, guarda ni anota un texto que lleve una credencial.
+      const folder = [rawArgs.targetPath, rawArgs.canonical_root].find((item): item is string => typeof item === 'string') ?? contextManager.getActiveContext()?.canonicalRoot;
+      const guarded = await withoutCredentials(name, rawArgs, applicationService, folder);
+      if ('refused' in guarded) {
+        request.params.arguments = {};
+        return canonicalResult(guarded.refused, guarded.isError);
+      }
+      rawArgs = guarded.args;
+      // El registro de llamadas lee de aquí: que no quede el texto original si algo falla antes de seguir.
+      request.params.arguments = rawArgs;
+      credentialNotice = guarded.notice;
+    }
     const sourceRef = rawArgs?.source_of_truth;
     if (name === 'qap_context_set' && ((typeof sourceRef === 'string' && sourceRef.trim()) || (sourceRef && typeof sourceRef === 'object' && 'ref' in sourceRef && sourceRef.ref && !/^doc-[a-f0-9]{8}$/.test(String(sourceRef.ref))))) {
       return canonicalResult({ status: 'error', code: 'direct_document_path_unavailable', error: 'La lectura directa de documentos por ruta no está disponible en este corte. Proporciona el contenido mediante docContent.' }, true);
@@ -1731,7 +1769,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
       let state = JSON.parse(status.content[0].text) as Record<string, unknown>;
       const project = applicationService?.findActiveProjectByRoot(eventWorkspace);
       const document = project && eventBinding && applicationService.withProjectOperation(() =>
-        options.workspaceBootstrap!.validateBinding(eventBinding!) ? indexReadme(applicationService!, project.project_id, eventWorkspace!) : undefined);
+        options.workspaceBootstrap!.validateBinding(eventBinding!) ? indexReadme(applicationService, project.project_id, eventWorkspace!) : undefined);
       let snapshot = project && applicationService?.resumeProject(project.project_id);
       const environment = snapshot?.environment;
       const baseUrl = environment?.base_url;
@@ -1835,7 +1873,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           const renew = async () => {
             const args = { targetPath: eventWorkspace!, profile: profile.label, action: 'login', method: 'auto' };
             if (!await runScopedLogin(args, profile.label)) return false;
-            localProfile = readProfiles(eventWorkspace!).find(item => item.id === profile.label && item.env === environment.name);
+            localProfile = readProfiles(eventWorkspace).find(item => item.id === profile.label && item.env === environment.name);
             return true;
           };
           const localOrigin = entryUrl.origin;
@@ -1906,7 +1944,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         ? await runCampaign(inventory, options.syntheticReads, scope, designed, eventBinding, dependencies, invocation, testOptions)
         : undefined;
       const startWorkspace = eventWorkspace;
-      return applicationService!.withProjectOperation(() => {
+      return applicationService.withProjectOperation(() => {
       if (!eventBinding || !options.workspaceBootstrap!.validateBinding(eventBinding)) return canonicalResult({ status: 'blocked', code: 'workspace_persistent_authority_required' }, true);
       // A cached public login barrier is historical evidence, never permission to navigate anonymously.
       const publicRevisions = revisions.filter(revision => revision.profile_id === null &&
@@ -2033,7 +2071,7 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
         try {
           cleanupDeletedRoot(pending.root);
           pendingDeleteCleanup.delete(projectId!);
-          return canonicalResult(pending.receipt as Record<string, unknown>, false);
+          return canonicalResult(pending.receipt, false);
         } catch { return canonicalResult({ status: 'blocked', code: 'project_delete_registry_cleanup_failed' }, true); }
       }
       // The service removes its tombstone during recovery, so capture its canonical root first.
@@ -2595,7 +2633,8 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           }
 
           const suggestedModules = extractedRoutes.map((r) => {
-            const cleanName = r.replace(/^\//, '').replace(/\//g, '-').replace(/[^a-zA-Z0-9_-]/g, '') || 'modulo';
+            // El nombre pasa a ser la clave del módulo: sin la consulta ni un secreto de la ruta, que ya no se podrían ocultar.
+            const cleanName = redactSensitiveTexts(r.replace(/[?#].*$/, '')).replace(/^\//, '').replace(/\//g, '-').replace(/[^a-zA-Z0-9_-]/g, '') || 'modulo';
             return {
               module: cleanName,
               path: r.startsWith('/') ? r : `/${r}`,
@@ -3946,8 +3985,15 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           };
         }
 
-        case 'qap_prune':
+        case 'qap_prune': {
+          if (!options.operatorCli && args.dryRun !== true) {
+            const audit = await executePrune({ ...args, dryRun: true }, rootDir, dependencies);
+            if (audit.isError) return audit;
+            const refused = await askPrune(server, rootDir, JSON.parse((audit.content[0] as { text: string }).text), context.signal);
+            if (refused) return refused;
+          }
           return await executePrune(request.params.arguments, rootDir, dependencies);
+        }
 
         case 'qap_rules_set': {
           // Explicit route. No legacy fallback or dual write after canonical errors.
@@ -4092,6 +4138,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
           // Canonical discovery cannot materialize this legacy prerequisite.
           if (!hasLegacyViewContext(rootDir, moduleName, typeof args.view === 'string' && args.view ? args.view : 'default') &&
               modEntry.state !== 'waived' && modEntry.state !== 'closed') {
+            const observed = applicationService && isObservedRuleBatch(args)
+              ? saveObservedKnowledge(applicationService, rootDir, moduleName, args.rules) : undefined;
+            if (observed) return canonicalResult(observed, observed.status === 'blocked');
             return legacyInterviewBlocked(modEntry.state === 'planned');
           }
 
@@ -5672,8 +5721,9 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
     return await (resolvedWorkspace && resolvedRootKey
       ? callWorkspaceScope.run({ canonicalRoot: resolvedWorkspace, rootKey: resolvedRootKey }, executeToolBody)
       : executeToolBody());
-    })().then(result => {
-      if (request.params.name === 'qap_project_reset') return result;
+    })().then(outcome => {
+      if (request.params.name === 'qap_project_reset') return outcome;
+      const result = credentialNotice ? withNotice(outcome, credentialNotice) : outcome;
       if (request.params.name === 'qap_init' && !result.isError && resetState?.state === 'complete' && guardedRoot && options.workspaceBootstrap) {
         acknowledgeProjectInitialization(options.workspaceBootstrap.directory, guardedRoot, resetState);
       }
@@ -5717,17 +5767,29 @@ export function createMcpServer(options: McpServerOptions = {}): Server {
   });
 
   /* eslint-enable */
-  return server;
+  return hideSecretsInOutput(server);
 }
 
 export async function startMcpServer(options?: McpServerOptions): Promise<void> {
+  warnTcpConnectCrash();
+  const role = parseRole(process.env.QAP_ROLE);
   // Programmatic hosts can inject independently owned review gateways. The
   // standard Stdio entrypoint uses an explicit, host-owned manifest if present.
   const composition = options
     ? { options, close: () => undefined }
     : await loadHostComposition();
   try {
-    const server = createMcpServer(composition.options);
+    const connected: { server?: Server } = {};
+    const service = composition.options.applicationService;
+    const permissions = role && service ? PermissionStore.fromEnv(process.env, service.credentialProvider) : undefined;
+    const server = createMcpServer(role
+      ? {
+        ...composition.options, noWindows: true, preferHostWorkspaceAuthorizer: false, workspaceAuthorizer: noWindowWorkspaceAuthorizer,
+        interactiveAccessAuthorizer: noWindowAccessAuthorizer, testAuthorizer: new ChatTestAuthorizer(() => connected.server),
+        ...(role === 'explorador' && service && permissions ? { openQueries: queryOpener(permissions, service.credentialProvider) } : {}),
+      }
+      : composition.options);
+    connected.server = server;
     let shuttingDown = false;
     const orderlyShutdown = async (origin: string) => {
       if (shuttingDown) return;
@@ -5768,8 +5830,11 @@ export async function startMcpServer(options?: McpServerOptions): Promise<void> 
       void orderlyShutdown('SIGTERM');
     });
 
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
+    const stdio = new StdioServerTransport();
+    if (role && !service) throw new Error('QAP_ROLE necesita el registro de proyectos de QAP.');
+    await server.connect(role && service && permissions
+      ? new RoleTransport(stdio, role, permissions, server, projectDirectory(service),
+        effectsEnabled(process.env) ? flowSource(service) : undefined) : stdio);
     console.error('[QAP MCP Server] Stdio ready', {
       pid: process.pid,
       build: process.env.QAP_BUILD_REVISION ?? 'development',
