@@ -56,6 +56,14 @@ describe('un dato no puede hacerse pasar por otra línea de la pregunta', () => 
     expect(seen('a\tb\nc\rd\u200B')).toBe('a\tb\nc ⏎ d�');
   });
 
+  it('enseña lo que parece un espacio sin serlo, y deja los emojis', () => {
+    for (const blank of ['\u3164', '\u2800', '\u115F', '\u1160', '\uFFA0', '\u034F', '\u17B4', '\uFE00', '\u{E0100}']) {
+      expect(oneLine('a' + blank.repeat(3) + 'b'), blank.codePointAt(0)!.toString(16)).toBe('a���b');
+      expect(seen('a' + blank + 'b')).toBe('a�b');
+    }
+    for (const text of ['Aviso ⚠️ de pago', '한국어 ⠃']) { expect(oneLine(text)).toBe(text); expect(seen(text)).toBe(text); }
+  });
+
   it('tapa el secreto antes de juntar sus líneas', () => {
     expect(oneLine('password:\nFicticio9x7')).not.toContain('Ficticio');
     expect(indented('password:\nFicticio9x7')).not.toContain('Ficticio');
